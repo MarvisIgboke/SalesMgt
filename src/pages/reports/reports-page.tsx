@@ -68,7 +68,7 @@ const REPORT_GROUPS: ReportGroup[] = [
   {
     label: 'Sales',
     icon: <BarChart3 className="h-4 w-4" />,
-    reports: ['sales', 'revenue', 'profit', 'cash-variance', 'reconciliation'],
+    reports: ['sales', 'revenue', 'profit', 'cash-variance', 'stock-variance', 'reconciliation'],
   },
   {
     label: 'Inventory',

@@ -10,12 +10,16 @@ import {
   ShieldCheck,
   Store,
   UserRound,
+  FileBarChart,
 } from 'lucide-react'
 import {
   shiftApi,
   saleSessionApi,
   type Shift,
+  type StockConfirmationPayload,
 } from '@/lib/api/endpoints/shifts'
+import { StockConfirmationDialog } from '@/features/sale-sessions/stock-confirmation-dialog'
+import { StockVarianceReportDialog } from '@/features/sale-sessions/stock-variance-report'
 import { staffApi } from '@/lib/api/endpoints/staff'
 import { ShiftHistoryPage } from './shift-history-page'
 import { useAppStore } from '@/stores/app'
@@ -185,8 +189,12 @@ function ManagerView() {
   })
 
   const setConfig = useMutation({
-    mutationFn: (input: Partial<{ shifts_enabled: boolean; require_cash_reconciliation: boolean; require_sale_session: boolean }>) =>
-      shiftApi.setConfig(input),
+    mutationFn: (input: Partial<{
+      shifts_enabled: boolean
+      require_cash_reconciliation: boolean
+      require_sale_session: boolean
+      require_stock_confirmation: boolean
+    }>) => shiftApi.setConfig(input),
     onSuccess: () => {
       toast.success('Settings updated')
       void queryClient.invalidateQueries({ queryKey: ['shifts', 'config'] })
@@ -401,6 +409,13 @@ function ManagerView() {
                 disabled={setConfig.isPending}
                 onChange={(next) => setConfig.mutate({ require_sale_session: next })}
               />
+              <ConfigRow
+                label="Require physical stock confirmation"
+                hint="Reps must count department stock when opening and closing a sale."
+                checked={config.data.data.require_stock_confirmation ?? true}
+                disabled={setConfig.isPending}
+                onChange={(next) => setConfig.mutate({ require_stock_confirmation: next })}
+              />
               {config.isFetching && !config.isLoading && (
                 <Button variant="ghost" size="sm" className="w-full" onClick={() => config.refetch()}>
                   <RefreshCw className="h-3.5 w-3.5" />
@@ -507,7 +522,9 @@ function ManagerView() {
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="close-notes">Notes (optional)</Label>
+              <Label htmlFor="close-notes">
+                Notes {Math.abs(Number(actualCash || 0) - Number(currentShift?.expected_cash ?? 0)) >= 0.005 ? '(required)' : '(optional)'}
+              </Label>
               <Input
                 id="close-notes"
                 value={closeNotes}
@@ -524,7 +541,11 @@ function ManagerView() {
               variant="success"
               size="sm"
               loading={closeShift.isPending}
-              disabled={!currentShift}
+              disabled={
+                !currentShift ||
+                (Math.abs(Number(actualCash || 0) - Number(currentShift.expected_cash)) >= 0.005 &&
+                  closeNotes.trim() === '')
+              }
               onClick={() =>
                 currentShift &&
                 closeShift.mutate({
@@ -620,6 +641,9 @@ function MySalePanel({ shift }: { shift: Shift }) {
   const [openingBalance, setOpeningBalance] = useState('0')
   const [closingAmount, setClosingAmount] = useState('0')
   const [closeNotes, setCloseNotes] = useState('')
+  const [stockPhase, setStockPhase] = useState<'open' | 'close' | null>(null)
+  const [pendingCloseNotes, setPendingCloseNotes] = useState('')
+  const [reportPhase, setReportPhase] = useState<'open' | 'close' | null>(null)
 
   const sessionQuery = useQuery({
     queryKey: ['sale-sessions', 'current', branchId],
@@ -631,11 +655,15 @@ function MySalePanel({ shift }: { shift: Shift }) {
   const session = sessionQuery.data?.data ?? null
 
   const openSale = useMutation({
-    mutationFn: (input: { shift_id?: number; opening_balance: number }) =>
-      saleSessionApi.open(input),
+    mutationFn: (input: {
+      shift_id?: number
+      opening_balance: number
+      stock_confirmation: StockConfirmationPayload
+    }) => saleSessionApi.open(input),
     onSuccess: () => {
       toast.success('Sale opened')
       setOpenDialog(false)
+      setStockPhase(null)
       setOpeningBalance('0')
       void queryClient.invalidateQueries({ queryKey: ['sale-sessions'] })
       void queryClient.invalidateQueries({ queryKey: ['shifts'] })
@@ -648,11 +676,21 @@ function MySalePanel({ shift }: { shift: Shift }) {
   })
 
   const closeSale = useMutation({
-    mutationFn: (input: { id: number; closing_amount: number; notes?: string }) =>
-      saleSessionApi.close(input.id, { closing_amount: input.closing_amount, notes: input.notes }),
+    mutationFn: (input: {
+      id: number
+      closing_amount: number
+      notes?: string
+      stock_confirmation: StockConfirmationPayload
+    }) =>
+      saleSessionApi.close(input.id, {
+        closing_amount: input.closing_amount,
+        notes: input.notes,
+        stock_confirmation: input.stock_confirmation,
+      }),
     onSuccess: () => {
       toast.success('Sale closed')
       setCloseDialog(false)
+      setStockPhase(null)
       void queryClient.invalidateQueries({ queryKey: ['sale-sessions'] })
       void queryClient.invalidateQueries({ queryKey: ['shifts'] })
     },
@@ -713,6 +751,18 @@ function MySalePanel({ shift }: { shift: Shift }) {
               />
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
+              {session.stock_counts?.some((count) => count.phase === 'open') && (
+                <Button variant="outline" size="sm" onClick={() => setReportPhase('open')}>
+                  <FileBarChart className="h-4 w-4" />
+                  Opening stock report
+                </Button>
+              )}
+              {session.stock_counts?.some((count) => count.phase === 'close') && (
+                <Button variant="outline" size="sm" onClick={() => setReportPhase('close')}>
+                  <FileBarChart className="h-4 w-4" />
+                  Closing stock report
+                </Button>
+              )}
               <Button variant="outline" onClick={() => navigate(`/sale-sessions/${session.id}`)}>
                 <ArrowUpRight className="h-4 w-4" />
                 View my sale
@@ -760,15 +810,12 @@ function MySalePanel({ shift }: { shift: Shift }) {
             <Button
               variant="success"
               size="sm"
-              loading={openSale.isPending}
-              onClick={() =>
-                openSale.mutate({
-                  shift_id: shift.id,
-                  opening_balance: Number(openingBalance) || 0,
-                })
-              }
+              onClick={() => {
+                setOpenDialog(false)
+                setStockPhase('open')
+              }}
             >
-              Open sale
+              Continue to stock confirmation
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -796,7 +843,9 @@ function MySalePanel({ shift }: { shift: Shift }) {
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="sale-close-notes">Notes (optional)</Label>
+              <Label htmlFor="sale-close-notes">
+                Notes {Math.abs(Number(closingAmount || 0) - Number(session?.expected_cash ?? 0)) >= 0.005 ? '(required)' : '(optional)'}
+              </Label>
               <Input
                 id="sale-close-notes"
                 value={closeNotes}
@@ -813,21 +862,59 @@ function MySalePanel({ shift }: { shift: Shift }) {
               variant="success"
               size="sm"
               loading={closeSale.isPending}
-              disabled={!session}
-              onClick={() =>
-                session &&
-                closeSale.mutate({
-                  id: session.id,
-                  closing_amount: Number(closingAmount) || 0,
-                  notes: closeNotes.trim() || undefined,
-                })
+              disabled={
+                !session ||
+                (Math.abs(Number(closingAmount || 0) - Number(session.expected_cash)) >= 0.005 &&
+                  closeNotes.trim() === '')
               }
+              onClick={() => {
+                if (!session) return
+                setPendingCloseNotes(closeNotes.trim())
+                setCloseDialog(false)
+                setStockPhase('close')
+              }}
             >
-              Close sale
+              Continue to stock confirmation
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {stockPhase && (
+        <StockConfirmationDialog
+          open
+          onOpenChange={(value) => !value && setStockPhase(null)}
+          shiftId={shift.id}
+          sessionId={stockPhase === 'close' ? session?.id : undefined}
+          phase={stockPhase}
+          pending={openSale.isPending || closeSale.isPending}
+          onConfirm={(stock_confirmation) => {
+            if (stockPhase === 'open') {
+              openSale.mutate({
+                shift_id: shift.id,
+                opening_balance: Number(openingBalance) || 0,
+                stock_confirmation,
+              })
+            } else if (session) {
+              closeSale.mutate({
+                id: session.id,
+                closing_amount: Number(closingAmount) || 0,
+                notes: pendingCloseNotes || undefined,
+                stock_confirmation,
+              })
+            }
+          }}
+        />
+      )}
+
+      {session && reportPhase && (
+        <StockVarianceReportDialog
+          open
+          onOpenChange={(value) => !value && setReportPhase(null)}
+          sessionId={session.id}
+          phase={reportPhase}
+        />
+      )}
     </>
   )
 }

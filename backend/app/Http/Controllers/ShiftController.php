@@ -33,12 +33,14 @@ class ShiftController extends Controller
             'shifts_enabled' => ['nullable', 'boolean'],
             'require_cash_reconciliation' => ['nullable', 'boolean'],
             'require_sale_session' => ['nullable', 'boolean'],
+            'require_stock_confirmation' => ['nullable', 'boolean'],
         ]);
 
         $config = $this->shifts->setConfig(
             $data['shifts_enabled'] ?? null,
             $data['require_cash_reconciliation'] ?? null,
             $data['require_sale_session'] ?? null,
+            $data['require_stock_confirmation'] ?? null,
         );
 
         AuditLog::record('shifts.config_updated', 'business_setting', null, $config);
@@ -126,6 +128,10 @@ class ShiftController extends Controller
                 throw new ApiException('SHIFT_REP_INVALID', 'Only sales representatives can be assigned to a shift.', 422);
             }
 
+            if (! $rep->is_active) {
+                throw new ApiException('SHIFT_REP_INACTIVE', 'Inactive sales representatives cannot be assigned to a shift.', 422);
+            }
+
             $branchIds = array_map('intval', is_array($rep->branch_ids) ? $rep->branch_ids : []);
 
             if (! in_array($branchId, $branchIds, true)) {
@@ -162,16 +168,22 @@ class ShiftController extends Controller
             throw new ApiException('BRANCH_ACCESS', 'You do not have access to this branch.', 403);
         }
 
-        [$closed, $reconciliation] = $this->shifts->close($shift, isset($data['actual_cash']) ? (float) $data['actual_cash'] : null, $data['notes'] ?? null);
+        [$closed, $reconciliation] = $this->shifts->close(
+            $shift,
+            isset($data['actual_cash']) ? (float) $data['actual_cash'] : null,
+            $data['notes'] ?? null,
+            $request->user()->id,
+        );
 
         AuditLog::record('shift.closed', 'shift', $closed->id, [
             'expected_cash' => $closed->expected_cash,
             'actual_cash' => $closed->actual_cash,
             'variance' => $closed->variance,
+            'closed_by' => $request->user()->id,
         ]);
 
         return ApiResponse::success(
-            [...$this->present($closed->load(['branch', 'user'])), 'reconciliation' => $reconciliation],
+            [...$this->present($closed->load(['branch', 'user', 'closedBy'])), 'reconciliation' => $reconciliation],
             'Shift closed.',
         );
     }
@@ -180,7 +192,7 @@ class ShiftController extends Controller
     {
         abort_unless($request->user()->can('shifts.view') || $request->user()->can('shifts.operate'), 403);
 
-        $shift->load(['branch', 'user']);
+        $shift->load(['branch.business', 'user', 'closedBy']);
 
         return ApiResponse::success($this->shifts->detail($shift));
     }
@@ -224,7 +236,7 @@ class ShiftController extends Controller
         abort_unless($request->user()->can('shifts.view') || $request->user()->can('shifts.operate'), 403);
 
         $paginator = Shift::query()
-            ->with(['branch', 'user'])
+            ->with(['branch', 'user', 'closedBy'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
             ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->integer('branch_id')))
             ->orderByDesc('id')
@@ -370,6 +382,7 @@ class ShiftController extends Controller
             'user_id' => $shift->user_id,
             'user_name' => $shift->user?->name ?? '',
             'user_role' => $shift->user?->getRoleNames()->first() ?? 'Staff',
+            'closed_by_name' => $shift->closedBy?->name,
             'assigned_user_ids' => $shift->assignedUserIds(),
             'status' => $shift->status,
             'opened_at' => $shift->opened_at?->toIso8601String() ?? $shift->created_at?->toIso8601String(),

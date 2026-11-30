@@ -5,15 +5,19 @@ namespace App\Http\Controllers;
 use App\Exceptions\ApiException;
 use App\Models\AuditLog;
 use App\Models\SaleSession;
+use App\Models\SaleSessionStockCount;
 use App\Services\SaleSessionService;
+use App\Services\StockConfirmationService;
 use App\Support\ApiResponse;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
 
 class SaleSessionController extends Controller
 {
-    public function __construct(private readonly SaleSessionService $sessions)
-    {
+    public function __construct(
+        private readonly SaleSessionService $sessions,
+        private readonly StockConfirmationService $stocks,
+    ) {
     }
 
     public function current(Request $request)
@@ -25,22 +29,23 @@ class SaleSessionController extends Controller
 
         $session = $this->sessions->currentForUser($userId, $branchId);
 
-        return ApiResponse::success($session ? $this->sessions->present($session->load(['shift', 'branch', 'user'])) : null);
+        return ApiResponse::success($session ? $this->sessions->present($session->load(['shift', 'branch', 'user', 'stockCounts'])) : null);
     }
 
     public function open(Request $request)
     {
         abort_unless($request->user()->can('sales.session') || $request->user()->can('shifts.operate'), 403);
 
-        $data = $request->validate([
+        $data = $request->validate($this->stockRules([
             'shift_id' => ['nullable', 'integer'],
             'opening_balance' => ['nullable', 'numeric', 'min:0'],
-        ]);
+        ]));
 
         $session = $this->sessions->open(
             $request->user(),
             isset($data['shift_id']) ? (int) $data['shift_id'] : null,
             (float) ($data['opening_balance'] ?? 0),
+            $data['stock_confirmation'] ?? [],
         );
 
         AuditLog::record('sale.opened', 'sale_session', $session->id, [
@@ -61,16 +66,17 @@ class SaleSessionController extends Controller
             throw new ApiException('FORBIDDEN', 'Only the owning sales representative can close this sale.', 403);
         }
 
-        $data = $request->validate([
+        $data = $request->validate($this->stockRules([
             'closing_amount' => ['required', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string', 'max:255'],
-        ]);
+        ]));
 
         [$closed, $reconciliation] = $this->sessions->close(
             $saleSession,
             (float) $data['closing_amount'],
             $data['notes'] ?? null,
             $request->user(),
+            $data['stock_confirmation'] ?? [],
         );
 
         AuditLog::record('sale.closed', 'sale_session', $closed->id, [
@@ -98,7 +104,7 @@ class SaleSessionController extends Controller
         abort_unless($request->user()->can('sales.session') || $request->user()->can('sales.view') || $request->user()->can('shifts.view') || $request->user()->can('shifts.operate'), 403);
 
         $paginator = SaleSession::query()
-            ->with(['shift', 'branch', 'user'])
+            ->with(['shift', 'branch', 'user', 'stockCounts'])
             ->when($request->filled('shift_id'), fn ($q) => $q->where('shift_id', $request->integer('shift_id')))
             ->when($request->filled('user_id'), fn ($q) => $q->where('user_id', $request->integer('user_id')))
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
@@ -106,6 +112,141 @@ class SaleSessionController extends Controller
             ->paginate($this->perPage($request));
 
         return ApiResponse::paginator($paginator, map: fn (SaleSession $session) => $this->sessions->present($session));
+    }
+
+    public function stockTemplate(Request $request)
+    {
+        abort_unless(
+            $request->user()->can('sales.session') || $request->user()->can('shifts.view') || $request->user()->can('shifts.operate'),
+            403,
+        );
+
+        $data = $request->validate([
+            'shift_id' => ['nullable', 'integer'],
+            'sale_session_id' => ['nullable', 'integer'],
+            'phase' => ['required', 'in:open,close'],
+        ]);
+
+        $session = isset($data['sale_session_id'])
+            ? SaleSession::query()->findOrFail((int) $data['sale_session_id'])
+            : null;
+
+        return ApiResponse::success($this->stocks->template(
+            $request->user(),
+            isset($data['shift_id']) ? (int) $data['shift_id'] : null,
+            $data['phase'],
+            $session,
+        ));
+    }
+
+    public function stockReport(Request $request, SaleSession $saleSession)
+    {
+        abort_unless(
+            $request->user()->can('sales.session') || $request->user()->can('shifts.view') || $request->user()->can('shifts.operate') || $request->user()->can('reports.view'),
+            403,
+        );
+
+        $data = $request->validate([
+            'phase' => ['required', 'in:open,close'],
+            'format' => ['nullable', 'in:json,csv'],
+        ]);
+
+        $count = $saleSession->stockCounts()
+            ->where('phase', $data['phase'])
+            ->firstOrFail();
+
+        $report = $this->stocks->report($count);
+
+        if (($data['format'] ?? 'json') !== 'csv') {
+            return ApiResponse::success($report);
+        }
+
+        $handle = fopen('php://temp', 'w+');
+        fwrite($handle, "\xEF\xBB\xBF");
+        fputcsv($handle, ['Reference', $report['reference']]);
+        fputcsv($handle, ['Phase', ucfirst($report['phase'])]);
+        fputcsv($handle, ['Shift', $report['shift_reference'] ?? '']);
+        fputcsv($handle, ['Sale session', $report['sale_session_reference'] ?? '']);
+        fputcsv($handle, ['Branch', $report['branch_name']]);
+        fputcsv($handle, ['Department', $report['department_name'] ?? 'Shared']);
+        fputcsv($handle, ['Confirmed by', $report['confirmed_by_name'] ?? '']);
+        fputcsv($handle, ['Confirmed at', $report['confirmed_at'] ?? '']);
+        fputcsv($handle, ['Audit hash', $report['audit_hash']]);
+        fputcsv($handle, []);
+        fputcsv($handle, ['Product', 'SKU', 'Unit', 'System qty', 'Counted qty', 'Variance qty', 'Unit cost', 'System value', 'Counted value', 'Variance value', 'Auto accepted', 'Note']);
+
+        foreach ($report['lines'] as $line) {
+            fputcsv($handle, [
+                $line['product_name'],
+                $line['sku'],
+                $line['unit'],
+                $line['system_qty'],
+                $line['counted_qty'],
+                $line['variance_qty'],
+                $line['unit_cost'],
+                $line['system_value'],
+                $line['counted_value'],
+                $line['variance_value'],
+                $line['auto_accepted'] ? 'yes' : 'no',
+                $line['note'],
+            ]);
+        }
+
+        fputcsv($handle, []);
+        fputcsv($handle, ['Totals', 'System qty', $report['totals']['system_qty'], 'Counted qty', $report['totals']['counted_qty']]);
+        fputcsv($handle, ['Variance qty', $report['totals']['variance_qty'], 'Variance value', $report['totals']['variance_value']]);
+        fputcsv($handle, ['Discrepancies', $report['totals']['discrepancy_count'], 'Lines', $report['totals']['line_count']]);
+
+        if ($report['phase'] === 'close') {
+            fputcsv($handle, ['Expected closing qty', $report['totals']['expected_closing_qty']]);
+            fputcsv($handle, ['Variance vs expected', $report['totals']['variance_vs_expected_qty']]);
+            fputcsv($handle, ['System drift', $report['totals']['system_drift_qty']]);
+        }
+
+        rewind($handle);
+        $content = stream_get_contents($handle);
+        fclose($handle);
+
+        $filename = 'stock-variance-'.$report['reference'].'.csv';
+
+        return response($content, 200, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+        ]);
+    }
+
+    public function postStockAdjustments(Request $request, SaleSession $saleSession, SaleSessionStockCount $stockCount)
+    {
+        abort_unless($request->user()->can('inventory.adjust'), 403);
+
+        if ((int) $stockCount->sale_session_id !== (int) $saleSession->id) {
+            abort(404);
+        }
+
+        $adjustments = $this->stocks->postAdjustments($stockCount, $request->user());
+
+        return ApiResponse::success(
+            ['adjustments' => $adjustments, 'count' => $this->stocks->present($stockCount->fresh())],
+            'Stock discrepancies posted as adjustments.',
+        );
+    }
+
+    /**
+     * @param  array<string, array<int, string>>  $rules
+     * @return array<string, array<int, string>>
+     */
+    private function stockRules(array $rules): array
+    {
+        return $rules + [
+            'stock_confirmation' => ['nullable', 'array'],
+            'stock_confirmation.snapshot_at' => ['nullable', 'string'],
+            'stock_confirmation.notes' => ['nullable', 'string', 'max:255'],
+            'stock_confirmation.lines' => ['nullable', 'array'],
+            'stock_confirmation.lines.*.product_id' => ['required', 'integer'],
+            'stock_confirmation.lines.*.variant_id' => ['nullable', 'integer'],
+            'stock_confirmation.lines.*.counted_qty' => ['nullable', 'numeric', 'min:0'],
+            'stock_confirmation.lines.*.note' => ['nullable', 'string', 'max:255'],
+        ];
     }
 
     private function perPage(Request $request): int

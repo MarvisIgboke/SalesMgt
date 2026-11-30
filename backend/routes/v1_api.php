@@ -157,8 +157,14 @@ Route::post('/shifts/{shift}/movements', [ShiftController::class, 'storeMovement
 // Sale sessions (a sales rep opens/closes a sale within an open shift).
 Route::get('/sale-sessions', [SaleSessionController::class, 'index']);
 Route::get('/sale-sessions/current', [SaleSessionController::class, 'current']);
+Route::get('/sale-sessions/stock-count-template', [SaleSessionController::class, 'stockTemplate']);
 Route::post('/sale-sessions/open', [SaleSessionController::class, 'open'])->middleware('idempotent');
 Route::post('/sale-sessions/{saleSession}/close', [SaleSessionController::class, 'close'])->middleware('idempotent')->whereNumber('saleSession');
+Route::get('/sale-sessions/{saleSession}/stock-report', [SaleSessionController::class, 'stockReport'])->whereNumber('saleSession');
+Route::post('/sale-sessions/{saleSession}/stock-counts/{stockCount}/post-adjustments', [SaleSessionController::class, 'postStockAdjustments'])
+    ->middleware('idempotent')
+    ->whereNumber('saleSession')
+    ->whereNumber('stockCount');
 Route::get('/sale-sessions/{saleSession}', [SaleSessionController::class, 'show'])->whereNumber('saleSession');
 
 // Inventory.

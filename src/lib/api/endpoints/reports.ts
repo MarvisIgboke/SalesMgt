@@ -17,6 +17,7 @@ export type ReportType =
   | 'payables'
   | 'reconciliation'
   | 'cash-variance'
+  | 'stock-variance'
 
 export interface ReportParams {
   report_type?: ReportType

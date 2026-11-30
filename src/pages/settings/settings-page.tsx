@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Moon, Monitor, Sun, BellRing, ShieldCheck, ImageOff, Gem } from 'lucide-react'
+import { Monitor, Sun, BellRing, ShieldCheck, ImageOff, Gem } from 'lucide-react'
 import { useAppStore, type Theme } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { PageHeader } from '@/components/common/page-header'
@@ -13,10 +13,9 @@ import { toast } from '@/components/ui/sonner'
 import type { LucideIcon } from 'lucide-react'
 
 const themeOptions: Array<{ value: Theme; label: string; description: string; icon: LucideIcon }> = [
-  { value: 'dark', label: 'Dark', description: 'Midnight', icon: Moon },
-  { value: 'light', label: 'Light', description: 'Daylight', icon: Sun },
+  { value: 'light', label: 'Midnight Violet', description: 'Deep purple & orange', icon: Sun },
   { value: 'emerald', label: 'Emerald', description: 'Ink & champagne', icon: Gem },
-  { value: 'system', label: 'System', description: 'Match device', icon: Monitor },
+  { value: 'system', label: 'System', description: 'Violet default', icon: Monitor },
 ]
 
 export function SettingsPage() {
@@ -41,10 +40,10 @@ export function SettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle>Appearance</CardTitle>
-          <CardDescription>Premium dark theme is the default experience.</CardDescription>
+          <CardDescription>Choose a bright palette — vibrant by default.</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {themeOptions.map((option) => {
               const Icon = option.icon
               const active = theme === option.value

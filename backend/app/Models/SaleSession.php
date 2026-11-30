@@ -16,6 +16,8 @@ class SaleSession extends Model
         'opened_at', 'closed_at',
         'opening_balance', 'closing_amount', 'expected_cash', 'variance',
         'opening_stock_qty', 'opening_stock_value', 'closing_stock_qty', 'closing_stock_value', 'stock_variance',
+        'opening_counted_qty', 'opening_counted_value', 'opening_variance_qty', 'opening_variance_value',
+        'closing_counted_qty', 'closing_counted_value', 'closing_variance_qty', 'closing_variance_value',
         'sales_total', 'sales_count', 'notes',
     ];
 
@@ -33,6 +35,14 @@ class SaleSession extends Model
             'closing_stock_qty' => 'float',
             'closing_stock_value' => 'float',
             'stock_variance' => 'float',
+            'opening_counted_qty' => 'float',
+            'opening_counted_value' => 'float',
+            'opening_variance_qty' => 'float',
+            'opening_variance_value' => 'float',
+            'closing_counted_qty' => 'float',
+            'closing_counted_value' => 'float',
+            'closing_variance_qty' => 'float',
+            'closing_variance_value' => 'float',
             'sales_total' => 'float',
             'sales_count' => 'integer',
         ];
@@ -67,5 +77,10 @@ class SaleSession extends Model
     public function movements(): HasMany
     {
         return $this->hasMany(ShiftCashMovement::class);
+    }
+
+    public function stockCounts(): HasMany
+    {
+        return $this->hasMany(SaleSessionStockCount::class);
     }
 }

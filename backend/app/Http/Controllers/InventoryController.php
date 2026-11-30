@@ -28,7 +28,9 @@ class InventoryController extends Controller
 
     public function dashboard(Request $request)
     {
-        $this->authorize($request, ['inventory.view']);
+        // This read-only summary also powers the Products Catalog stats, so any
+        // role that can view products may read it (authorize() uses OR semantics).
+        $this->authorize($request, ['inventory.view', 'products.view']);
 
         $branchId = $this->branchId($request);
 

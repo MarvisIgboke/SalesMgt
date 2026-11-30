@@ -108,6 +108,7 @@ class ShiftPolicyTest extends TestCase
             ->postJson('/api/v1/sale-sessions/open', [
                 'shift_id' => $shiftId,
                 'opening_balance' => 0,
+                'stock_confirmation' => $this->stockConfirmation(),
             ])->assertOk()->json('data.id');
 
         $this->actingAs($manager, 'sanctum')->withHeaders($headers)
@@ -121,6 +122,7 @@ class ShiftPolicyTest extends TestCase
         $this->actingAs($rep, 'sanctum')->withHeaders($headers)
             ->postJson("/api/v1/sale-sessions/{$sessionId}/close", [
                 'closing_amount' => 0,
+                'stock_confirmation' => $this->stockConfirmation(),
             ])->assertOk();
 
         $this->actingAs($manager, 'sanctum')->withHeaders($headers)
@@ -227,6 +229,7 @@ class ShiftPolicyTest extends TestCase
             ->postJson('/api/v1/sale-sessions/open', [
                 'shift_id' => $shiftId,
                 'opening_balance' => 0,
+                'stock_confirmation' => $this->stockConfirmation(),
             ])->assertOk();
 
         $reference = $this->actingAs($manager, 'sanctum')->withHeaders($headers)
@@ -245,11 +248,148 @@ class ShiftPolicyTest extends TestCase
         $this->assertSame(1, Sale::query()->count());
     }
 
-    private function storeManager(Branch $branch): User
+    public function test_cash_count_is_required_to_close_a_shift(): void
+    {
+        [$branch] = $this->boot();
+        $headers = ['Accept' => 'application/json', 'X-Branch-Id' => (string) $branch->id];
+        $manager = $this->storeManager($branch);
+
+        $shiftId = $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/shifts/open', [
+                'branch_id' => $branch->id,
+                'opening_cash' => 1000,
+            ])->assertOk()->json('data.id');
+
+        $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/shifts/close', ['shift_id' => $shiftId])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'CASH_COUNT_REQUIRED');
+
+        $this->assertSame('open', Shift::query()->find($shiftId)->status);
+    }
+
+    public function test_cash_variance_requires_a_note(): void
+    {
+        [$branch] = $this->boot();
+        $headers = ['Accept' => 'application/json', 'X-Branch-Id' => (string) $branch->id];
+        $manager = $this->storeManager($branch);
+
+        $shiftId = $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/shifts/open', [
+                'branch_id' => $branch->id,
+                'opening_cash' => 1000,
+            ])->assertOk()->json('data.id');
+
+        $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/shifts/close', [
+                'shift_id' => $shiftId,
+                'actual_cash' => 900,
+            ])->assertStatus(422)->assertJsonPath('code', 'CASH_VARIANCE_NOTE_REQUIRED');
+
+        $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/shifts/close', [
+                'shift_id' => $shiftId,
+                'actual_cash' => 900,
+                'notes' => 'Cash short by 100, to be investigated.',
+            ])->assertOk()->assertJsonPath('data.variance', -100);
+    }
+
+    public function test_only_one_shift_can_be_open_at_a_branch(): void
+    {
+        [$branch] = $this->boot();
+        $headers = ['Accept' => 'application/json', 'X-Branch-Id' => (string) $branch->id];
+        $first = $this->storeManager($branch);
+        $second = $this->storeManager($branch, 'manager-two@demo.local');
+
+        $this->actingAs($first, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/shifts/open', [
+                'branch_id' => $branch->id,
+                'opening_cash' => 500,
+            ])->assertOk();
+
+        $this->actingAs($second, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/shifts/open', [
+                'branch_id' => $branch->id,
+                'opening_cash' => 500,
+            ])->assertStatus(422)->assertJsonPath('code', 'SHIFT_ALREADY_OPEN');
+
+        $this->assertSame(1, Shift::query()->where('status', 'open')->count());
+    }
+
+    public function test_inactive_rep_cannot_be_assigned_to_a_shift(): void
+    {
+        [$branch] = $this->boot();
+        $headers = ['Accept' => 'application/json', 'X-Branch-Id' => (string) $branch->id];
+        $manager = $this->storeManager($branch);
+
+        $rep = User::query()->where('email', 'cashier@demo.local')->firstOrFail();
+        $rep->forceFill(['branch_ids' => [$branch->id], 'is_active' => false])->save();
+
+        $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/shifts/open', [
+                'branch_id' => $branch->id,
+                'opening_cash' => 0,
+                'assigned_user_ids' => [$rep->id],
+            ])->assertStatus(422)->assertJsonPath('code', 'SHIFT_REP_INACTIVE');
+    }
+
+    public function test_closing_a_shift_records_closed_by_and_stock_snapshot(): void
+    {
+        [$branch] = $this->boot();
+        $headers = ['Accept' => 'application/json', 'X-Branch-Id' => (string) $branch->id];
+        $manager = $this->storeManager($branch);
+
+        $shiftId = $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/shifts/open', [
+                'branch_id' => $branch->id,
+                'opening_cash' => 1000,
+            ])->assertOk()->json('data.id');
+
+        $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/shifts/close', [
+                'shift_id' => $shiftId,
+                'actual_cash' => 1000,
+            ])->assertOk();
+
+        $shift = Shift::query()->findOrFail($shiftId);
+        $this->assertSame($manager->id, (int) $shift->closed_by);
+        $this->assertEquals(10, (float) $shift->opening_stock_qty);
+        $this->assertEquals(10, (float) $shift->closing_stock_qty);
+        $this->assertEquals(0, (float) $shift->stock_variance);
+
+        $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/shifts/{$shiftId}")
+            ->assertOk()
+            ->assertJsonPath('data.closed_by_name', 'Store Manager');
+    }
+
+    public function test_cash_reconciliation_can_be_disabled_for_the_business(): void
+    {
+        [$branch] = $this->boot();
+        $headers = ['Accept' => 'application/json', 'X-Branch-Id' => (string) $branch->id];
+
+        $this->putJson('/api/v1/shifts/config', ['require_cash_reconciliation' => false])
+            ->assertOk()
+            ->assertJsonPath('data.require_cash_reconciliation', false);
+
+        $manager = $this->storeManager($branch);
+        $shiftId = $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/shifts/open', [
+                'branch_id' => $branch->id,
+                'opening_cash' => 1000,
+            ])->assertOk()->json('data.id');
+
+        $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/shifts/close', ['shift_id' => $shiftId])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'closed');
+    }
+
+    private function storeManager(Branch $branch, string $email = 'manager@demo.local'): User
     {
         $manager = User::create([
             'name' => 'Store Manager',
-            'email' => 'manager@demo.local',
+            'email' => $email,
             'password' => 'password',
             'business_id' => $branch->business_id,
             'is_active' => true,
@@ -262,8 +402,10 @@ class ShiftPolicyTest extends TestCase
     private function sellOnSale(User $rep, array $headers, Product $product, int $quantity): void
     {
         $this->actingAs($rep, 'sanctum')->withHeaders($headers)
-            ->postJson('/api/v1/sale-sessions/open', ['opening_balance' => 0])
-            ->assertOk();
+            ->postJson('/api/v1/sale-sessions/open', [
+                'opening_balance' => 0,
+                'stock_confirmation' => $this->stockConfirmation(),
+            ])->assertOk();
 
         $reference = $this->actingAs($rep, 'sanctum')->withHeaders($headers)
             ->postJson('/api/v1/pos/cart/items', [

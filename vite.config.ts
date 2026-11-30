@@ -23,7 +23,7 @@ export default defineConfig(({ mode }) => {
           short_name: 'SalesMgt',
           description:
             'Premium multi-branch sales management ecosystem for retail, supermarkets, pharmacies, restaurants and more.',
-          theme_color: '#0a0a0b',
+          theme_color: '#f4f8fb',
           background_color: '#f4f8fb',
           display: 'standalone',
           orientation: 'any',

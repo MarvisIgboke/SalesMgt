@@ -7,12 +7,14 @@ use App\Models\BusinessSetting;
 use App\Models\Payment;
 use App\Models\Refund;
 use App\Models\Sale;
+use App\Models\SaleItem;
 use App\Models\SaleSession;
 use App\Models\Shift;
 use App\Models\ShiftCashMovement;
 use App\Models\User;
 use App\Support\ReferenceGenerator;
 use App\Support\TenantContext;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -24,11 +26,15 @@ class ShiftService
 
     public const SETTING_REQUIRE_SALE_SESSION = 'require_sale_session';
 
+    public const SETTING_REQUIRE_STOCK_CONFIRMATION = 'require_stock_confirmation';
+
     /** @var array<int, Collection<int, int>> */
     private array $saleIdCache = [];
 
-    public function __construct(private readonly SaleSessionService $saleSessions)
-    {
+    public function __construct(
+        private readonly SaleSessionService $saleSessions,
+        private readonly InventoryService $inventory,
+    ) {
     }
 
     /**
@@ -57,10 +63,21 @@ class ShiftService
             'shifts_enabled' => BusinessSetting::bool(self::SETTING_ENABLED, true, null),
             'require_cash_reconciliation' => BusinessSetting::bool(self::SETTING_REQUIRE_RECONCILIATION, true, null),
             'require_sale_session' => BusinessSetting::bool(self::SETTING_REQUIRE_SALE_SESSION, true, null),
+            'require_stock_confirmation' => self::stockConfirmationRequired(),
         ];
     }
 
-    public function setConfig(bool $shiftsEnabled = null, bool $requireReconciliation = null, bool $requireSaleSession = null): array
+    public static function stockConfirmationRequired(): bool
+    {
+        return BusinessSetting::bool(self::SETTING_REQUIRE_STOCK_CONFIRMATION, true, null);
+    }
+
+    public function setConfig(
+        bool $shiftsEnabled = null,
+        bool $requireReconciliation = null,
+        bool $requireSaleSession = null,
+        bool $requireStockConfirmation = null,
+    ): array
     {
         $businessId = TenantContext::businessId();
 
@@ -76,12 +93,44 @@ class ShiftService
             $this->store($businessId, null, self::SETTING_REQUIRE_SALE_SESSION, $requireSaleSession);
         }
 
+        if ($requireStockConfirmation !== null) {
+            $this->store($businessId, null, self::SETTING_REQUIRE_STOCK_CONFIRMATION, $requireStockConfirmation);
+        }
+
         return $this->config();
     }
 
     public function enabled(?int $branchId = null): bool
     {
         return BusinessSetting::bool(self::SETTING_ENABLED, true, null);
+    }
+
+    /**
+     * Enforce the business-wide "require cash reconciliation" rule. Both shift
+     * closes and sale-session closes go through here so the setting cannot be
+     * bypassed by calling one service directly.
+     */
+    public static function assertCashCount(?float $actual, float $expected, ?string $notes): void
+    {
+        if (! BusinessSetting::bool(self::SETTING_REQUIRE_RECONCILIATION, true, null)) {
+            return;
+        }
+
+        if ($actual === null) {
+            throw new ApiException(
+                'CASH_COUNT_REQUIRED',
+                'A physical cash count is required to close this shift or sale.',
+                422,
+            );
+        }
+
+        if (round($actual - $expected, 2) !== 0.0 && trim((string) $notes) === '') {
+            throw new ApiException(
+                'CASH_VARIANCE_NOTE_REQUIRED',
+                'A note explaining the cash variance is required.',
+                422,
+            );
+        }
     }
 
     /**
@@ -115,31 +164,43 @@ class ShiftService
      */
     public function open(int $userId, int $branchId, float $openingCash = 0, array $assignedUserIds = []): Shift
     {
-        $existing = Shift::query()
-            ->where('user_id', $userId)
-            ->where('branch_id', $branchId)
-            ->where('status', 'open')
-            ->first();
-
-        if ($existing !== null) {
-            throw new ApiException('SHIFT_ALREADY_OPEN', 'You already have an open shift at this branch.', 422);
+        // Only one trading window may be open per branch, regardless of which
+        // manager opened it. The DB unique index backs this check against races.
+        if ($this->currentForBranch($branchId) !== null) {
+            throw new ApiException('SHIFT_ALREADY_OPEN', 'This branch already has an open shift.', 422);
         }
 
-        return Shift::create([
-            'business_id' => TenantContext::businessId(),
-            'branch_id' => $branchId,
-            'reference' => ReferenceGenerator::make('SHF'),
-            'user_id' => $userId,
-            'status' => 'open',
-            'assigned_user_ids' => array_values(array_map('intval', $assignedUserIds)),
-            'opened_at' => now(),
-            'opening_cash' => round($openingCash, 2),
-            'expected_cash' => round($openingCash, 2),
-        ]);
+        $snapshot = $this->inventory->branchSnapshot($branchId);
+
+        try {
+            return Shift::create([
+                'business_id' => TenantContext::businessId(),
+                'branch_id' => $branchId,
+                'reference' => ReferenceGenerator::make('SHF'),
+                'user_id' => $userId,
+                'status' => 'open',
+                'assigned_user_ids' => array_values(array_map('intval', $assignedUserIds)),
+                'opened_at' => now(),
+                'opening_cash' => round($openingCash, 2),
+                'expected_cash' => round($openingCash, 2),
+                'opening_stock_qty' => $snapshot['quantity'],
+                'opening_stock_value' => $snapshot['value'],
+            ]);
+        } catch (QueryException $exception) {
+            if (str_starts_with((string) $exception->getCode(), '23')) {
+                throw new ApiException('SHIFT_ALREADY_OPEN', 'This branch already has an open shift.', 422);
+            }
+
+            throw $exception;
+        }
     }
 
-    public function close(Shift $shift, ?float $actualCash, ?string $notes): array
+    public function close(Shift $shift, ?float $actualCash, ?string $notes, int $userId): array
     {
+        if ($shift->status !== 'open') {
+            throw new ApiException('SHIFT_CLOSED', 'This shift is already closed.', 422);
+        }
+
         $openSales = SaleSession::query()
             ->where('shift_id', $shift->id)
             ->where('status', 'open')
@@ -154,13 +215,26 @@ class ShiftService
         }
 
         $reconciliation = $this->reconciliation($shift);
+        self::assertCashCount($actualCash, $reconciliation['expected_cash'], $notes);
+
+        // Shift-level stock figures are a roll-up of the branch at open and at
+        // close. Individual sale sessions keep their own snapshots for COGS.
+        $snapshot = $this->inventory->branchSnapshot((int) $shift->branch_id);
+        $cogs = (float) SaleItem::query()
+            ->whereIn('sale_id', $this->shiftSaleIds($shift))
+            ->selectRaw('COALESCE(SUM(cost_price * quantity), 0) AS cogs')
+            ->value('cogs');
 
         $shift->forceFill([
             'status' => 'closed',
             'closed_at' => now(),
+            'closed_by' => $userId,
             'expected_cash' => $reconciliation['expected_cash'],
             'actual_cash' => $actualCash,
             'variance' => $actualCash === null ? null : round($actualCash - $reconciliation['expected_cash'], 2),
+            'closing_stock_qty' => $snapshot['quantity'],
+            'closing_stock_value' => $snapshot['value'],
+            'stock_variance' => round((float) $shift->opening_stock_value - $cogs - $snapshot['value'], 2),
             'notes' => $notes ?? $shift->notes,
         ])->save();
 
@@ -329,6 +403,7 @@ class ShiftService
 
         return [
             'business_id' => (int) $shift->business_id,
+            'business_name' => $shift->branch?->business?->name ?? '',
             'id' => (int) $shift->id,
             'branch_id' => (int) $shift->branch_id,
             'branch_name' => $shift->branch?->name ?? '',
@@ -337,6 +412,17 @@ class ShiftService
             'user_id' => (int) $shift->user_id,
             'user_name' => $shift->user?->name ?? '',
             'user_role' => $this->roleFor($shift->user),
+            'closed_by_name' => $shift->closedBy?->name,
+            'assigned_reps' => User::query()
+                ->whereIn('id', $shift->assignedUserIds())
+                ->get(['id', 'name'])
+                ->map(fn (User $rep) => [
+                    'id' => (int) $rep->id,
+                    'name' => $rep->name,
+                    'role' => $this->roleFor($rep),
+                ])
+                ->values()
+                ->all(),
             'status' => $shift->status,
             'opened_at' => $shift->opened_at?->toIso8601String() ?? $shift->created_at?->toIso8601String(),
             'closed_at' => $shift->closed_at?->toIso8601String(),

@@ -136,8 +136,9 @@ export function ShiftsSection() {
         columns={['Setting', 'What it does', 'Default']}
         rows={[
           ['Shifts enabled', 'Require an open shift before any selling can happen at a branch.', 'On'],
-          ['Require cash reconciliation', 'Force a cash count when a shift or sale is closed.', 'On'],
-          ['Require an open sale to charge', 'Reps must open their own sale before taking a payment.', 'Off'],
+          ['Require cash reconciliation', 'Force a cash count when a shift or sale is closed, plus a note when the count differs.', 'On'],
+          ['Require an open sale to charge', 'Reps must open their own sale before taking a payment.', 'On'],
+          ['Require physical stock confirmation', 'Reps count department stock at session open and close, with a variance report for each.', 'On'],
         ]}
       />
       <Callout tone="warning" title="Branch representatives">

@@ -7,13 +7,20 @@ import {
   Calculator,
   ChevronLeft,
   CircleDollarSign,
+  FileBarChart,
   LogOut,
   ReceiptText,
   ShieldCheck,
   UserRound,
   Wallet,
 } from 'lucide-react'
-import { saleSessionApi, type SaleSessionDetail } from '@/lib/api/endpoints/shifts'
+import {
+  saleSessionApi,
+  type SaleSessionDetail,
+  type StockConfirmationPayload,
+} from '@/lib/api/endpoints/shifts'
+import { StockConfirmationDialog } from '@/features/sale-sessions/stock-confirmation-dialog'
+import { StockVarianceReportDialog } from '@/features/sale-sessions/stock-variance-report'
 import { cn, formatCurrency, formatDate, formatDateTime } from '@/lib/utils'
 import { usePermissions } from '@/lib/use-permissions'
 import { Button } from '@/components/ui/button'
@@ -44,6 +51,9 @@ export function SaleSessionPage() {
   const [closeOpen, setCloseOpen] = useState(false)
   const [closingAmount, setClosingAmount] = useState('0')
   const [notes, setNotes] = useState('')
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [pendingNotes, setPendingNotes] = useState('')
+  const [reportPhase, setReportPhase] = useState<'open' | 'close' | null>(null)
 
   const query = useQuery({
     queryKey: ['sale-sessions', 'detail', sessionId],
@@ -74,11 +84,15 @@ export function SaleSessionPage() {
   }, [detail])
 
   const closeSale = useMutation({
-    mutationFn: (input: { closing_amount: number; notes?: string }) =>
-      saleSessionApi.close(sessionId, input),
+    mutationFn: (input: {
+      closing_amount: number
+      notes?: string
+      stock_confirmation: StockConfirmationPayload
+    }) => saleSessionApi.close(sessionId, input),
     onSuccess: () => {
       toast.success('Sale closed')
       setCloseOpen(false)
+      setConfirmOpen(false)
       void queryClient.invalidateQueries({ queryKey: ['sale-sessions'] })
       void queryClient.invalidateQueries({ queryKey: ['shifts'] })
     },
@@ -108,21 +122,34 @@ export function SaleSessionPage() {
             {detail ? `${detail.user_name} • ${detail.user_role}` : 'Loading…'}
           </p>
         </div>
-        {isOpen && canClose && (
-          <Button
-            variant="success"
-            size="sm"
-            className="ml-auto shrink-0"
-            onClick={() => {
-              setClosingAmount(String(detail?.expected_cash ?? 0))
-              setNotes('')
-              setCloseOpen(true)
-            }}
-          >
-            <LogOut className="h-4 w-4" />
-            Close sale
-          </Button>
-        )}
+        <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">
+          {detail?.stock_counts?.some((count) => count.phase === 'open') && (
+            <Button variant="outline" size="sm" onClick={() => setReportPhase('open')}>
+              <FileBarChart className="h-4 w-4" />
+              Opening stock report
+            </Button>
+          )}
+          {detail?.stock_counts?.some((count) => count.phase === 'close') && (
+            <Button variant="outline" size="sm" onClick={() => setReportPhase('close')}>
+              <FileBarChart className="h-4 w-4" />
+              Closing stock report
+            </Button>
+          )}
+          {isOpen && canClose && (
+            <Button
+              variant="success"
+              size="sm"
+              onClick={() => {
+                setClosingAmount(String(detail?.expected_cash ?? 0))
+                setNotes('')
+                setCloseOpen(true)
+              }}
+            >
+              <LogOut className="h-4 w-4" />
+              Close sale
+            </Button>
+          )}
+        </div>
       </div>
 
       {query.isError && <ErrorState error={query.error} onRetry={() => query.refetch()} />}
@@ -249,7 +276,9 @@ export function SaleSessionPage() {
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="ss-notes">Notes (optional)</Label>
+              <Label htmlFor="ss-notes">
+                Notes {Math.abs(Number(closingAmount || 0) - Number(detail?.expected_cash ?? 0)) >= 0.005 ? '(required)' : '(optional)'}
+              </Label>
               <Input
                 id="ss-notes"
                 value={notes}
@@ -266,18 +295,48 @@ export function SaleSessionPage() {
               variant="success"
               size="sm"
               loading={closeSale.isPending}
-              onClick={() =>
-                closeSale.mutate({
-                  closing_amount: Number(closingAmount) || 0,
-                  notes: notes.trim() || undefined,
-                })
+              disabled={
+                Math.abs(Number(closingAmount || 0) - Number(detail?.expected_cash ?? 0)) >= 0.005 &&
+                notes.trim() === ''
               }
+              onClick={() => {
+                setPendingNotes(notes.trim())
+                setCloseOpen(false)
+                setConfirmOpen(true)
+              }}
             >
               Close sale
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {detail && confirmOpen && (
+        <StockConfirmationDialog
+          open
+          onOpenChange={(value) => !value && setConfirmOpen(false)}
+          shiftId={detail.shift_id}
+          sessionId={detail.id}
+          phase="close"
+          pending={closeSale.isPending}
+          onConfirm={(stock_confirmation) =>
+            closeSale.mutate({
+              closing_amount: Number(closingAmount) || 0,
+              notes: pendingNotes || undefined,
+              stock_confirmation,
+            })
+          }
+        />
+      )}
+
+      {detail && reportPhase && (
+        <StockVarianceReportDialog
+          open
+          onOpenChange={(value) => !value && setReportPhase(null)}
+          sessionId={detail.id}
+          phase={reportPhase}
+        />
+      )}
     </div>
   )
 }

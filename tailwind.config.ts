@@ -2,7 +2,6 @@ import type { Config } from 'tailwindcss'
 import animate from 'tailwindcss-animate'
 
 const config: Config = {
-  darkMode: ['class'],
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     container: {
@@ -64,6 +63,11 @@ const config: Config = {
           DEFAULT: 'hsl(var(--card))',
           foreground: 'hsl(var(--card-foreground))',
         },
+        brand: {
+          purple: 'hsl(var(--brand-purple))',
+          violet: 'hsl(var(--brand-violet))',
+          orange: 'hsl(var(--brand-orange))',
+        },
       },
       borderRadius: {
         lg: 'var(--radius)',
@@ -77,10 +81,10 @@ const config: Config = {
         mono: ['var(--font-mono)', 'ui-monospace', 'monospace'],
       },
       boxShadow: {
-        glow: '0 0 0 1px hsl(var(--border)), 0 8px 32px -8px hsl(var(--primary) / 0.25)',
-        card: '0 1px 2px hsl(0 0% 0% / 0.4), 0 8px 24px -12px hsl(0 0% 0% / 0.6)',
+        glow: '0 0 0 1px hsl(var(--primary) / 0.18), 0 8px 32px -8px hsl(var(--primary) / 0.3)',
+        card: '0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px -14px rgb(0 0 0 / 0.65)',
         'card-hover':
-          '0 2px 4px hsl(0 0% 0% / 0.4), 0 16px 40px -16px hsl(0 0% 0% / 0.7)',
+          '0 2px 6px rgb(0 0 0 / 0.4), 0 20px 48px -18px rgb(0 0 0 / 0.75)',
       },
       backgroundImage: {
         'grid-fade':

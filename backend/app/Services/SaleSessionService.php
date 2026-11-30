@@ -14,11 +14,14 @@ use App\Models\User;
 use App\Support\ReferenceGenerator;
 use App\Support\TenantContext;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 class SaleSessionService
 {
-    public function __construct(private readonly InventoryService $inventory)
-    {
+    public function __construct(
+        private readonly InventoryService $inventory,
+        private readonly StockConfirmationService $stockConfirmations,
+    ) {
     }
 
     public function currentForUser(int $userId, ?int $branchId): ?SaleSession
@@ -37,8 +40,21 @@ class SaleSessionService
         return $this->currentForUser($userId, $branchId);
     }
 
-    public function open(User $rep, ?int $shiftId, float $openingBalance): SaleSession
+    /**
+     * @param  array<string, mixed>  $stockConfirmation
+     */
+    public function open(User $rep, ?int $shiftId, float $openingBalance, array $stockConfirmation = []): SaleSession
     {
+        $required = ShiftService::stockConfirmationRequired();
+
+        if ($required && $stockConfirmation === []) {
+            throw new ApiException(
+                'STOCK_CONFIRMATION_REQUIRED',
+                'Confirm your physical stock before opening a sale.',
+                422,
+            );
+        }
+
         $branchId = TenantContext::branchId()
             ?? (is_array($rep->branch_ids) ? ($rep->branch_ids[0] ?? null) : null);
 
@@ -78,60 +94,105 @@ class SaleSessionService
             throw new ApiException('SALE_ALREADY_OPEN', 'You already have an open sale on this shift.', 422);
         }
 
-        $snapshot = $this->inventory->branchSnapshot((int) $shift->branch_id);
+        $session = DB::transaction(function () use ($rep, $shift, $openingBalance, $stockConfirmation, $required) {
+            $snapshot = $this->inventory->branchSnapshot((int) $shift->branch_id);
 
-        $session = SaleSession::create([
-            'business_id' => TenantContext::businessId(),
-            'branch_id' => $shift->branch_id,
-            'shift_id' => $shift->id,
-            'user_id' => $rep->id,
-            'reference' => ReferenceGenerator::make('SES'),
-            'status' => 'open',
-            'opened_at' => now(),
-            'opening_balance' => round($openingBalance, 2),
-            'expected_cash' => round($openingBalance, 2),
-            'opening_stock_qty' => $snapshot['quantity'],
-            'opening_stock_value' => $snapshot['value'],
-        ]);
+            $session = SaleSession::create([
+                'business_id' => TenantContext::businessId(),
+                'branch_id' => $shift->branch_id,
+                'shift_id' => $shift->id,
+                'user_id' => $rep->id,
+                'reference' => ReferenceGenerator::make('SES'),
+                'status' => 'open',
+                'opened_at' => now(),
+                'opening_balance' => round($openingBalance, 2),
+                'expected_cash' => round($openingBalance, 2),
+                'opening_stock_qty' => $snapshot['quantity'],
+                'opening_stock_value' => $snapshot['value'],
+            ]);
 
-        return $session->fresh(['shift', 'branch', 'user']);
+            if ($required || $stockConfirmation !== []) {
+                $count = $this->stockConfirmations->record($session, 'open', $rep, $stockConfirmation);
+                $session->forceFill([
+                    'opening_counted_qty' => $count->counted_qty_total,
+                    'opening_counted_value' => $count->counted_value_total,
+                    'opening_variance_qty' => $count->variance_qty_total,
+                    'opening_variance_value' => $count->variance_value_total,
+                ])->save();
+            }
+
+            return $session;
+        });
+
+        return $session->fresh(['shift', 'branch', 'user', 'stockCounts']);
     }
 
     /**
      * @return array{0: SaleSession, 1: array}
      */
-    public function close(SaleSession $session, float $closingAmount, ?string $notes, User $user): array
+    /**
+     * @param  array<string, mixed>  $stockConfirmation
+     */
+    public function close(SaleSession $session, float $closingAmount, ?string $notes, User $user, array $stockConfirmation = []): array
     {
         if ($session->status !== 'open') {
             throw new ApiException('SALE_CLOSED', 'This sale is already closed.', 422);
         }
 
-        $reconciliation = $this->reconciliation($session);
+        $required = ShiftService::stockConfirmationRequired();
 
-        $snapshot = $this->inventory->branchSnapshot((int) $session->branch_id);
+        if ($required && $stockConfirmation === []) {
+            throw new ApiException(
+                'STOCK_CONFIRMATION_REQUIRED',
+                'Confirm your physical stock before closing a sale.',
+                422,
+            );
+        }
 
-        $stockVariance = round((float) $session->opening_stock_value - $reconciliation['cogs'] - $snapshot['value'], 2);
+        [$session, $reconciliation] = DB::transaction(function () use ($session, $closingAmount, $notes, $user, $stockConfirmation, $required) {
+            $reconciliation = $this->reconciliation($session);
+            ShiftService::assertCashCount($closingAmount, $reconciliation['expected_cash'], $notes);
 
-        $session->forceFill([
-            'status' => 'closed',
-            'closed_at' => now(),
-            'closed_by' => $user->id,
-            'closing_amount' => round($closingAmount, 2),
-            'expected_cash' => $reconciliation['expected_cash'],
-            'variance' => round($closingAmount - $reconciliation['expected_cash'], 2),
-            'closing_stock_qty' => $snapshot['quantity'],
-            'closing_stock_value' => $snapshot['value'],
-            'stock_variance' => $stockVariance,
-            'sales_total' => $reconciliation['sales_total'],
-            'sales_count' => $reconciliation['sales_count'],
-            'notes' => $notes ?? $session->notes,
-        ])->save();
+            $snapshot = $this->inventory->branchSnapshot((int) $session->branch_id);
+            $count = null;
+
+            if ($required || $stockConfirmation !== []) {
+                $count = $this->stockConfirmations->record($session, 'close', $user, $stockConfirmation);
+            }
+
+            $openedValue = $count !== null
+                ? (float) ($session->opening_counted_value ?? $count->counted_value_total)
+                : (float) $session->opening_stock_value;
+            $closedValue = $count !== null ? (float) $count->counted_value_total : $snapshot['value'];
+            $stockVariance = round($openedValue - $reconciliation['cogs'] - $closedValue, 2);
+
+            $session->forceFill([
+                'status' => 'closed',
+                'closed_at' => now(),
+                'closed_by' => $user->id,
+                'closing_amount' => round($closingAmount, 2),
+                'expected_cash' => $reconciliation['expected_cash'],
+                'variance' => round($closingAmount - $reconciliation['expected_cash'], 2),
+                'closing_stock_qty' => $snapshot['quantity'],
+                'closing_stock_value' => $snapshot['value'],
+                'stock_variance' => $stockVariance,
+                'closing_counted_qty' => $count?->counted_qty_total,
+                'closing_counted_value' => $count?->counted_value_total,
+                'closing_variance_qty' => $count?->variance_qty_total,
+                'closing_variance_value' => $count?->variance_value_total,
+                'sales_total' => $reconciliation['sales_total'],
+                'sales_count' => $reconciliation['sales_count'],
+                'notes' => $notes ?? $session->notes,
+            ])->save();
+
+            return [$session, $reconciliation];
+        });
 
         $reconciliation['closing_amount'] = (float) $session->closing_amount;
         $reconciliation['variance'] = (float) $session->variance;
-        $reconciliation['stock_variance'] = $stockVariance;
+        $reconciliation['stock_variance'] = (float) $session->stock_variance;
 
-        return [$session->fresh(['shift', 'branch', 'user', 'closedBy']), $reconciliation];
+        return [$session->fresh(['shift', 'branch', 'user', 'closedBy', 'stockCounts']), $reconciliation];
     }
 
     public function reconciliation(SaleSession $session): array
@@ -208,7 +269,7 @@ class SaleSessionService
 
     public function detail(SaleSession $session): array
     {
-        $session->load(['shift', 'branch.business', 'user', 'closedBy']);
+        $session->load(['shift', 'branch.business', 'user', 'closedBy', 'stockCounts']);
 
         $reconciliation = $this->reconciliation($session);
 
@@ -266,6 +327,17 @@ class SaleSessionService
             'closing_stock_qty' => $session->closing_stock_qty === null ? null : (float) $session->closing_stock_qty,
             'closing_stock_value' => $session->closing_stock_value === null ? null : (float) $session->closing_stock_value,
             'stock_variance' => $session->stock_variance === null ? null : (float) $session->stock_variance,
+            'opening_counted_qty' => $session->opening_counted_qty === null ? null : (float) $session->opening_counted_qty,
+            'opening_counted_value' => $session->opening_counted_value === null ? null : (float) $session->opening_counted_value,
+            'opening_variance_qty' => $session->opening_variance_qty === null ? null : (float) $session->opening_variance_qty,
+            'opening_variance_value' => $session->opening_variance_value === null ? null : (float) $session->opening_variance_value,
+            'closing_counted_qty' => $session->closing_counted_qty === null ? null : (float) $session->closing_counted_qty,
+            'closing_counted_value' => $session->closing_counted_value === null ? null : (float) $session->closing_counted_value,
+            'closing_variance_qty' => $session->closing_variance_qty === null ? null : (float) $session->closing_variance_qty,
+            'closing_variance_value' => $session->closing_variance_value === null ? null : (float) $session->closing_variance_value,
+            'stock_counts' => $session->relationLoaded('stockCounts')
+                ? $session->stockCounts->map(fn ($count) => $this->stockConfirmations->present($count))->values()->all()
+                : [],
             'sales_total' => (float) $session->sales_total,
             'sales_count' => (int) $session->sales_count,
             'notes' => $session->notes,

@@ -2,9 +2,30 @@
 
 namespace Tests;
 
+use App\Models\Product;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 
 abstract class TestCase extends BaseTestCase
 {
-    //
+    /**
+     * Minimal explicit stock confirmation payload. Counts are mandatory by
+     * default, so feature tests must supply one when opening or closing a
+     * sale session.
+     *
+     * @return array<string, mixed>
+     */
+    protected function stockConfirmation(): array
+    {
+        $product = Product::query()->firstOrFail();
+
+        return [
+            'lines' => [
+                [
+                    'product_id' => $product->id,
+                    'variant_id' => null,
+                    'counted_qty' => 0,
+                ],
+            ],
+        ];
+    }
 }

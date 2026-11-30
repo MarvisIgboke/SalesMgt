@@ -415,6 +415,7 @@ class ApiFlowTest extends TestCase
         $this->postJson('/api/v1/sale-sessions/open', [
             'shift_id' => $shift->id,
             'opening_balance' => 0,
+            'stock_confirmation' => $this->stockConfirmation(),
         ])->assertOk();
 
         return [$admin, $branch, $product];

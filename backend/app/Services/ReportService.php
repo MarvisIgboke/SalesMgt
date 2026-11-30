@@ -10,6 +10,7 @@ use App\Models\Payment;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Models\SaleSessionStockCount;
 use App\Models\Shift;
 use App\Models\StockBatch;
 use App\Models\StockTransfer;
@@ -33,6 +34,7 @@ class ReportService
             'revenue' => $this->revenue($from, $to, $branchId, $groupBy),
             'profit' => $this->profit($from, $to, $branchId),
             'cash-variance' => $this->cashVariance($from, $to, $branchId),
+            'stock-variance' => $this->stockVariance($from, $to, $branchId),
             'reconciliation' => $this->reconciliation($from, $to, $branchId),
             'inventory-valuation' => $this->inventoryValuation($branchId),
             'inventory-movement' => $this->inventoryMovement($from, $to, $branchId),
@@ -494,6 +496,61 @@ class ReportService
             'quarter' => $date->format('Y').'-Q'.$date->quarter,
             default => $date->toDateString(),
         };
+    }
+
+    /**
+     * Physical stock confirmations at sale-session open and close.
+     *
+     * @return array{summary: array<string, float|int>, rows: array<int, array<string, mixed>>, columns: array<int, string>}
+     */
+    private function stockVariance(Carbon $from, Carbon $to, ?int $branchId): array
+    {
+        $counts = SaleSessionStockCount::query()
+            ->with(['saleSession', 'branch', 'confirmedBy'])
+            ->whereBetween('confirmed_at', [$from, $to])
+            ->when($branchId, fn ($query) => $query->where('branch_id', $branchId))
+            ->orderByDesc('confirmed_at')
+            ->limit(1000)
+            ->get();
+
+        $rows = $counts->map(fn (SaleSessionStockCount $count) => [
+            'reference' => $count->reference,
+            'date' => $count->confirmed_at?->toIso8601String(),
+            'phase' => $count->phase,
+            'branch' => $count->branch?->name ?? '',
+            'sale_session' => $count->saleSession?->reference ?? '',
+            'department' => $count->department_name ?? 'Shared',
+            'confirmed_by' => $count->confirmedBy?->name ?? '',
+            'lines' => (int) $count->line_count,
+            'discrepancies' => (int) $count->discrepancy_count,
+            'counted_qty' => round((float) $count->counted_qty_total, 3),
+            'variance_qty' => round((float) $count->variance_qty_total, 3),
+            'variance_value' => round((float) $count->variance_value_total, 2),
+            'variance_vs_expected' => $count->variance_vs_expected_qty === null
+                ? null
+                : round((float) $count->variance_vs_expected_qty, 3),
+            'system_drift' => $count->system_drift_qty === null
+                ? null
+                : round((float) $count->system_drift_qty, 3),
+            'adjustments_posted' => $count->adjustments_posted_at === null ? 'No' : 'Yes',
+        ])->all();
+
+        return [
+            'summary' => [
+                'counts' => $counts->count(),
+                'discrepancies' => (int) $counts->sum('discrepancy_count'),
+                'counted_qty' => round((float) $counts->sum('counted_qty_total'), 3),
+                'variance_qty' => round((float) $counts->sum('variance_qty_total'), 3),
+                'variance_value' => round((float) $counts->sum('variance_value_total'), 2),
+                'adjustments_posted' => $counts->filter(fn ($count) => $count->adjustments_posted_at !== null)->count(),
+            ],
+            'rows' => $rows,
+            'columns' => [
+                'reference', 'date', 'phase', 'branch', 'sale_session', 'department',
+                'confirmed_by', 'lines', 'discrepancies', 'counted_qty', 'variance_qty',
+                'variance_value', 'variance_vs_expected', 'system_drift', 'adjustments_posted',
+            ],
+        ];
     }
 
     private function title(string $type): string

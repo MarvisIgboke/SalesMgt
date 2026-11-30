@@ -249,7 +249,8 @@ export function MockShift() {
         {[
           ['Shifts enabled', 'Reps must operate inside a store shift before taking sales.', true],
           ['Require cash reconciliation', 'Mandatory cash count when closing a shift or sale.', true],
-          ['Require an open sale to charge', 'Reps must open a sale before taking a payment.', false],
+          ['Require an open sale to charge', 'Reps must open a sale before taking a payment.', true],
+          ['Require physical stock confirmation', 'Reps count department stock at open and close.', true],
         ].map(([title, body, on]) => (
           <div key={title as string} className="flex items-start justify-between gap-3">
             <div>

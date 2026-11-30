@@ -32,21 +32,15 @@ export interface Shift {
 }
 
 export interface ShiftReconciliation {
-  from: string
-  to: string
   expected_cash: number
   actual_cash: number
   variance: number
-  cash_sales: number
-  digital_sales: number
+  sales_total: number
+  transaction_count: number
   refunds_total: number
   drops_total: number
   payouts_total: number
-  sales_total: number
-  sales_count: number
-  cogs: number
   expected_drawer: number
-  stock_variance?: number
   payment_breakdown: Array<{ method: string; amount: number; count: number }>
 }
 
@@ -91,6 +85,15 @@ export interface SaleSessionSummary {
   closing_stock_qty: number | null
   closing_stock_value: number | null
   stock_variance: number | null
+  opening_counted_qty?: number | null
+  opening_counted_value?: number | null
+  opening_variance_qty?: number | null
+  opening_variance_value?: number | null
+  closing_counted_qty?: number | null
+  closing_counted_value?: number | null
+  closing_variance_qty?: number | null
+  closing_variance_value?: number | null
+  stock_counts?: SaleSessionStockCount[]
   sales_total: number
   sales_count: number
   notes?: string | null
@@ -141,22 +144,17 @@ export interface ShiftDetail extends Shift {
   assigned_reps: AssignedRep[]
   kpis: {
     opening_float: number
-    sales_total: number
-    sales_count: number
-    cash_sales: number
-    digital_sales: number
+    gross_cash_sales: number
+    cash_transactions: number
+    net_cash_sales: number
+    digital_pos: number
+    digital_transactions: number
     refunds_total: number
     drops_total: number
     payouts_total: number
-    expected_cash: number
-    sale_count: number
     gross_sales: number
-    net_cash_sales: number
-    digital_pos: number
-    expected_drawer: number
     sales_transactions: number
-    cash_transactions: number
-    digital_transactions: number
+    expected_drawer: number
   }
   reconciliation: ShiftReconciliation
   journal: ShiftJournalEvent[]
@@ -178,6 +176,101 @@ export interface ShiftConfig {
   shifts_enabled: boolean
   require_cash_reconciliation: boolean
   require_sale_session: boolean
+  require_stock_confirmation: boolean
+}
+
+export interface StockCountLine {
+  product_id: number
+  variant_id: number | null
+  product_name: string
+  variant_name?: string | null
+  sku: string | null
+  unit: string | null
+  department_id: number | null
+  department_name?: string | null
+  system_qty: number
+  unit_cost: number
+  system_value: number
+  sold_qty?: number | null
+  opening_counted_qty?: number | null
+  counted_qty?: number
+  variance_qty?: number
+  variance_value?: number
+  auto_accepted?: boolean
+  note?: string | null
+}
+
+export interface StockCountTotals {
+  system_qty: number
+  counted_qty: number
+  variance_qty: number
+  system_value: number
+  counted_value: number
+  variance_value: number
+  line_count: number
+  discrepancy_count: number
+  expected_closing_qty?: number | null
+  variance_vs_expected_qty?: number | null
+  system_drift_qty?: number | null
+}
+
+export interface StockCountTemplate {
+  shift_id: number
+  shift_reference: string | null
+  sale_session_id?: number | null
+  branch_id: number
+  branch_name: string
+  department_id: number | null
+  department_name: string | null
+  phase: 'open' | 'close'
+  required: boolean
+  lines: StockCountLine[]
+  totals: StockCountTotals
+  snapshot_at: string
+}
+
+export interface SaleSessionStockCount {
+  id: number
+  reference: string
+  phase: 'open' | 'close'
+  department_name: string | null
+  system_qty_total: number
+  counted_qty_total: number
+  variance_qty_total: number
+  variance_value_total: number
+  line_count: number
+  discrepancy_count: number
+  expected_closing_qty?: number | null
+  variance_vs_expected_qty?: number | null
+  system_drift_qty?: number | null
+  confirmed_by_name?: string | null
+  confirmed_at?: string | null
+  adjustments_posted_at?: string | null
+  adjustment_ids?: number[]
+  stale_snapshot?: boolean
+}
+
+export interface StockVarianceReport {
+  id: number
+  reference: string
+  phase: 'open' | 'close'
+  shift_reference: string | null
+  sale_session_reference: string | null
+  branch_id: number
+  branch_name: string
+  department_id: number | null
+  department_name: string | null
+  confirmed_by_name: string | null
+  confirmed_at: string | null
+  snapshot_at: string | null
+  stale_snapshot: boolean
+  notes: string | null
+  adjustments_posted_at: string | null
+  adjustments_posted_by_name: string | null
+  adjustment_ids: number[]
+  totals: StockCountTotals
+  lines: StockCountLine[]
+  audit_hash: string
 }
 
 export interface ShiftSummary {
@@ -259,18 +352,54 @@ export const shiftApi = {
     http.post<ApiEnvelope<ShiftReconciliation>>('/shifts/reconcile', input),
 }
 
+export interface StockConfirmationPayload {
+  snapshot_at?: string
+  notes?: string
+  lines: Array<{
+    product_id: number
+    variant_id?: number | null
+    counted_qty: number | null
+    note?: string
+  }>
+}
+
 export const saleSessionApi = {
   current: (params?: { user_id?: number; branch_id?: number }) =>
     http.get<ApiEnvelope<SaleSessionSummary | null>>('/sale-sessions/current', { params }),
 
-  open: (input: { shift_id?: number; opening_balance?: number }) =>
+  stockTemplate: (params: { shift_id?: number; sale_session_id?: number; phase: 'open' | 'close' }) =>
+    http.get<ApiEnvelope<StockCountTemplate>>('/sale-sessions/stock-count-template', { params }),
+
+  stockReport: (
+    sessionId: number | string,
+    params: { phase: 'open' | 'close' },
+  ) =>
+    http.get<ApiEnvelope<StockVarianceReport>>(`/sale-sessions/${sessionId}/stock-report`, { params }),
+
+  open: (input: { shift_id?: number; opening_balance?: number; stock_confirmation?: StockConfirmationPayload }) =>
     http.post<ApiEnvelope<SaleSessionSummary>>('/sale-sessions/open', input),
 
-  close: (sessionId: number | string, input: { closing_amount: number; notes?: string }) =>
+  close: (
+    sessionId: number | string,
+    input: { closing_amount: number; notes?: string; stock_confirmation?: StockConfirmationPayload },
+  ) =>
     http.post<ApiEnvelope<SaleSessionSummary & { reconciliation: SaleSessionReconciliation }>>(
       `/sale-sessions/${sessionId}/close`,
       input,
     ),
+
+  postStockAdjustments: (sessionId: number | string, countId: number | string) =>
+    http.post<ApiEnvelope<{
+      adjustments: Array<{
+        id: number
+        reference: string
+        product_id: number
+        product_name: string
+        quantity: number
+        status: string
+      }>
+      count: SaleSessionStockCount
+    }>>(`/sale-sessions/${sessionId}/stock-counts/${countId}/post-adjustments`),
 
   detail: (sessionId: number | string) =>
     http.get<ApiEnvelope<SaleSessionDetail>>(`/sale-sessions/${sessionId}`),

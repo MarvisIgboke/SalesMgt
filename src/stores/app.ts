@@ -3,7 +3,7 @@ import { businessApi, type ActiveContext, type Branch } from '@/lib/api/endpoint
 import { setRequestContext } from '@/lib/api/context'
 import type { AuthSession } from '@/lib/api/endpoints/auth'
 
-export type Theme = 'dark' | 'light' | 'emerald' | 'system'
+export type Theme = 'light' | 'emerald' | 'system'
 
 interface AppState {
   theme: Theme
@@ -23,14 +23,11 @@ interface AppState {
 
 function applyTheme(theme: Theme) {
   const root = document.documentElement
-  const resolved =
-    theme === 'system'
-      ? window.matchMedia('(prefers-color-scheme: dark)').matches
-        ? 'dark'
-        : 'light'
-      : theme
+  // Dark mode has been removed; the system preference always resolves to the
+  // bright default theme.
+  const resolved = theme === 'system' ? 'light' : theme
 
-  root.classList.remove('light', 'dark', 'emerald')
+  root.classList.remove('light', 'emerald')
   root.classList.add(resolved)
 
   try {
@@ -40,15 +37,17 @@ function applyTheme(theme: Theme) {
   }
 
   const meta = document.querySelector('meta[name="theme-color"]')
-  const themeColor = resolved === 'dark' ? '#0a0a0b' : resolved === 'emerald' ? '#064E3B' : '#ffffff'
+  const themeColor = resolved === 'emerald' ? '#F8E7C9' : '#080522'
   if (meta) meta.setAttribute('content', themeColor)
 }
 
 function initialTheme(): Theme {
   try {
-    return (localStorage.getItem('salesmgt.theme') as Theme) || 'dark'
+    const stored = localStorage.getItem('salesmgt.theme')
+    if (stored === 'light' || stored === 'emerald' || stored === 'system') return stored
+    return 'light'
   } catch {
-    return 'dark'
+    return 'light'
   }
 }
 

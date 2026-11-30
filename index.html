@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="light">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/favicon.png" />
@@ -8,11 +8,13 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=5.0"
     />
-    <meta name="theme-color" content="#0a0a0b" />
-    <meta name="color-scheme" content="dark light" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <meta name="theme-color" content="#080522" />
+    <meta name="color-scheme" content="light" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="SalesMgt" />
     <meta
       name="description"
@@ -26,7 +28,7 @@
         z-index: 9999;
         display: grid;
         place-items: center;
-        background: #f4f8fb;
+        background: #080522;
         transition: opacity 0.35s ease;
         animation: app-splash-auto 0.4s ease 4s forwards;
       }
@@ -34,6 +36,10 @@
         width: min(74vw, 460px);
         height: auto;
         display: block;
+        background: #fff;
+        border-radius: 24px;
+        padding: 12px;
+        box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
       }
       #app-splash.app-splash--hidden {
         opacity: 0;
