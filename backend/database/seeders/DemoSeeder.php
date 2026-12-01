@@ -8,6 +8,7 @@ use App\Models\Brand;
 use App\Models\Branch;
 use App\Models\Business;
 use App\Models\Category;
+use App\Models\Department;
 use App\Models\Product;
 use App\Models\ProductBarcode;
 use App\Models\ProductVariant;
@@ -165,6 +166,15 @@ class DemoSeeder extends Seeder
             ],
         ];
 
+        $generalDepartment = Department::query()->firstOrCreate(
+            ['business_id' => $business->id, 'name' => 'General'],
+            [
+                'code' => 'GEN',
+                'description' => 'Default department for unclassified staff and products.',
+                'is_active' => true,
+            ],
+        );
+
         foreach ($products as $i => $item) {
             $barcodes = $item['barcodes'] ?? [];
             unset($item['barcodes']);
@@ -174,6 +184,7 @@ class DemoSeeder extends Seeder
                 [
                     ...$item,
                     'business_id' => $business->id,
+                    'department_id' => $generalDepartment->id,
                     'requires_expiry' => $item['requires_expiry'] ?? false,
                     'is_active' => true,
                 ],

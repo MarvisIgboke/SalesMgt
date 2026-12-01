@@ -1028,6 +1028,11 @@ function MemberDialog({
     setSelectedRoles((prev) =>
       prev.includes(value) ? prev.filter((item) => item !== value) : [...prev, value],
     )
+
+    if (value === 'Sales Representative' && !selectedRoles.includes(value) && departmentId == null) {
+      const first = departments.data?.data?.[0]
+      if (first) setDepartmentId(first.id)
+    }
   }
 
   const toggleBranch = (value: number) => {
@@ -1053,7 +1058,11 @@ function MemberDialog({
     save.mutate(input)
   }
 
-  const canSave = name.trim().length > 0 && email.trim().length > 0
+  const needsDepartment = selectedRoles.includes('Sales Representative')
+  const canSave =
+    name.trim().length > 0 &&
+    email.trim().length > 0 &&
+    (!needsDepartment || departmentId != null)
 
   return (
     <Dialog open onOpenChange={onClose}>
@@ -1159,7 +1168,9 @@ function MemberDialog({
                 <SelectValue placeholder="Unassigned" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__none">Unassigned</SelectItem>
+                <SelectItem value="__none" disabled={selectedRoles.includes('Sales Representative')}>
+                  Unassigned
+                </SelectItem>
                 {(departments.data?.data ?? []).map((department) => (
                   <SelectItem key={department.id} value={String(department.id)}>
                     {department.name}

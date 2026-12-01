@@ -25,7 +25,7 @@ class StockConfirmationTest extends TestCase
         $this->seed(\Database\Seeders\DatabaseSeeder::class);
     }
 
-    public function test_template_includes_department_and_shared_products_only(): void
+    public function test_template_includes_only_products_in_the_rep_department(): void
     {
         [$branch, $product, $rep, $headers, $shiftId] = $this->boot();
 
@@ -36,11 +36,11 @@ class StockConfirmationTest extends TestCase
         $excluded = Product::query()->where('id', '!=', $product->id)->firstOrFail();
         $excluded->forceFill(['department_id' => $otherDepartment->id])->save();
 
-        $shared = Product::query()
+        $inScope = Product::query()
             ->where('id', '!=', $product->id)
             ->where('id', '!=', $excluded->id)
             ->firstOrFail();
-        $shared->forceFill(['department_id' => null])->save();
+        $inScope->forceFill(['department_id' => $product->department_id])->save();
 
         $response = $this->actingAs($rep, 'sanctum')->withHeaders($headers)
             ->getJson("/api/v1/sale-sessions/stock-count-template?shift_id={$shiftId}&phase=open")
@@ -49,7 +49,7 @@ class StockConfirmationTest extends TestCase
         $productIds = collect($response->json('data.lines'))->pluck('product_id')->all();
 
         $this->assertContains($product->id, $productIds);
-        $this->assertContains($shared->id, $productIds);
+        $this->assertContains($inScope->id, $productIds);
         $this->assertNotContains($excluded->id, $productIds);
         $this->assertSame($rep->department_id, $response->json('data.department_id'));
         $this->assertTrue($response->json('data.required'));

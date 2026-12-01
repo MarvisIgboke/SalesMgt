@@ -234,6 +234,12 @@ export function ProductsPage() {
     placeholderData: (prev) => prev,
   })
 
+  const departmentsList = useQuery({
+    queryKey: ['departments', { with_counts: false }],
+    queryFn: () => departmentsApi.list(),
+    staleTime: 60_000,
+  })
+
   const { data, isFetching, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['products', { search, page, branchId, category }],
     queryFn: () =>
@@ -303,7 +309,7 @@ export function ProductsPage() {
 
   const openCreate = () => {
     setEditing(null)
-    setForm(EMPTY_FORM)
+    setForm({ ...EMPTY_FORM, department_id: departmentsList.data?.data?.[0]?.id ?? null })
     setEditorOpen(true)
   }
 
@@ -1261,14 +1267,13 @@ function ProductEditorDialog({
           <div className="grid gap-2">
             <Label>Department</Label>
             <Select
-              value={form.department_id != null ? String(form.department_id) : '__none'}
-              onValueChange={(v) => set({ department_id: v === '__none' ? null : Number(v) })}
+              value={form.department_id != null ? String(form.department_id) : ''}
+              onValueChange={(v) => set({ department_id: Number(v) })}
             >
               <SelectTrigger>
-                <SelectValue placeholder="Unassigned" />
+                <SelectValue placeholder="Select a department" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__none">Unassigned</SelectItem>
                 {departmentOptions.map((option) => (
                   <SelectItem key={option.id} value={String(option.id)}>
                     {option.name}

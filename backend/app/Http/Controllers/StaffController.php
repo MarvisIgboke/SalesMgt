@@ -261,6 +261,9 @@ class StaffController extends Controller
             'department_id' => ['nullable', 'integer'],
         ]);
 
+        $roles = $this->allowedRoles($data['roles'] ?? []);
+        $this->assertDepartmentForSalesRep($roles, $data['department_id'] ?? null);
+
         $user = User::create([
             'business_id' => $businessId,
             'name' => $data['name'],
@@ -272,8 +275,8 @@ class StaffController extends Controller
             'is_active' => true,
         ]);
 
-        if (! empty($data['roles'])) {
-            $user->syncRoles($this->allowedRoles($data['roles']));
+        if ($roles !== []) {
+            $user->syncRoles($roles);
         }
 
         $allocations->attachUser($businessId, $user->id);
@@ -312,11 +315,19 @@ class StaffController extends Controller
             'phone' => $data['phone'] ?? null,
         ], fn ($value) => $value !== null));
 
+        $roles = array_key_exists('roles', $data) && $data['roles'] !== null
+            ? $this->allowedRoles($data['roles'])
+            : $user->getRoleNames()->values()->all();
+        $departmentId = array_key_exists('department_id', $data)
+            ? $this->resolveDepartment($data['department_id'])
+            : $user->department_id;
+        $this->assertDepartmentForSalesRep($roles, $departmentId);
+
         if (array_key_exists('branch_ids', $data)) {
             $user->branch_ids = $data['branch_ids'] ?? [];
         }
         if (array_key_exists('department_id', $data)) {
-            $user->department_id = $this->resolveDepartment($data['department_id']);
+            $user->department_id = $departmentId;
         }
         if (array_key_exists('is_active', $data)) {
             $user->is_active = $data['is_active'];
@@ -328,7 +339,7 @@ class StaffController extends Controller
         $user->save();
 
         if (array_key_exists('roles', $data) && $data['roles'] !== null) {
-            $user->syncRoles($this->allowedRoles($data['roles']));
+            $user->syncRoles($roles);
         }
 
         AuditLog::record('staff.updated', 'user', $user->id, $user->only(['name', 'email']));
@@ -527,6 +538,25 @@ class StaffController extends Controller
         }
 
         return (int) $department->id;
+    }
+
+    /**
+     * Sales representatives work against department-scoped stock, so they must
+     * always have a department. Other roles may remain unassigned.
+     *
+     * @param  array<int, string>  $roles
+     */
+    private function assertDepartmentForSalesRep(array $roles, mixed $departmentId): void
+    {
+        if (! in_array('Sales Representative', $roles, true)) {
+            return;
+        }
+
+        if ($departmentId === null || $departmentId === '') {
+            throw new ApiException('DEPARTMENT_REQUIRED', 'Sales representatives must be assigned to a department.', 422, [
+                'department_id' => ['Sales representatives must be assigned to a department.'],
+            ]);
+        }
     }
 
     private function present(User $user): array

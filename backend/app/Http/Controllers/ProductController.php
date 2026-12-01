@@ -76,7 +76,7 @@ class ProductController extends Controller
             'category_id' => $this->resolveCategory($data['category'] ?? null),
             'brand_id' => $this->resolveBrand($data['brand'] ?? null),
             'unit_id' => $this->resolveUnit($data['unit'] ?? null),
-            'department_id' => $this->resolveDepartment($data['department_id'] ?? null),
+            'department_id' => $this->resolveDepartment($data['department_id']),
             'image_url' => $this->storeImage($request) ?? ($data['image_url'] ?? null),
             'cost_price' => $data['cost_price'] ?? 0,
             'selling_price' => $data['selling_price'] ?? 0,
@@ -272,7 +272,7 @@ class ProductController extends Controller
             'brand' => ['nullable', 'string', 'max:120'],
             'category' => ['nullable', 'string', 'max:120'],
             'unit' => ['nullable', 'string', 'max:60'],
-            'department_id' => ['nullable', 'integer'],
+            'department_id' => [$required, 'integer'],
             'barcodes' => ['nullable', 'array'],
             'barcodes.*' => ['string', 'max:64'],
             'cost_price' => ['nullable', 'numeric', 'min:0'],
@@ -321,10 +321,12 @@ class ProductController extends Controller
         )->id;
     }
 
-    private function resolveDepartment(mixed $id): ?int
+    private function resolveDepartment(mixed $id): int
     {
-        if ($id === null || $id === '' ) {
-            return null;
+        if ($id === null || $id === '') {
+            throw new ApiException('DEPARTMENT_REQUIRED', 'Every product must belong to a department.', 422, [
+                'department_id' => ['Every product must belong to a department.'],
+            ]);
         }
 
         $department = Department::query()->find((int) $id);
