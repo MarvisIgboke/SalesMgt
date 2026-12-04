@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\ApiException;
 use App\Models\Sale;
 use App\Services\PosService;
 use App\Support\ApiResponse;
@@ -24,6 +25,9 @@ class PosController extends Controller
             $this->perPage($request),
             $request->query('category') ? (string) $request->query('category') : null,
             $request->user(),
+            $request->query('department_id') !== null && $request->query('department_id') !== ''
+                ? (int) $request->query('department_id')
+                : null,
         );
 
         return ApiResponse::paginator($paginator);
@@ -116,6 +120,10 @@ class PosController extends Controller
     public function charge(Request $request)
     {
         $this->authorize($request, ['sales.create']);
+
+        if (! $request->user()->hasRole('Sales Representative')) {
+            throw new ApiException('SALES_REP_ONLY', 'Only a Sales Representative can make a sale.', 403);
+        }
 
         $data = $request->validate([
             'reference' => ['nullable', 'string'],

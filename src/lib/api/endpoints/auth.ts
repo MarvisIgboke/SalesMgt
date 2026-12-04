@@ -10,6 +10,7 @@ export interface AuthUser {
   roles: string[]
   permissions: string[]
   business_id: number
+  department_id?: number | null
   branch_ids: number[]
 }
 

@@ -33,7 +33,14 @@ class PosService
     ) {
     }
 
-    public function search(string $term, ?int $branchId, int $perPage, ?string $category = null, ?User $user = null): LengthAwarePaginator
+    public function search(
+        string $term,
+        ?int $branchId,
+        int $perPage,
+        ?string $category = null,
+        ?User $user = null,
+        ?int $requestedDepartmentId = null,
+    ): LengthAwarePaginator
     {
         $query = Product::query()
             ->where('is_active', true)
@@ -47,6 +54,14 @@ class PosService
 
         if ($departmentId !== null) {
             $query->where(fn ($x) => $x->where('department_id', $departmentId)->orWhereNull('department_id'));
+        }
+
+        if ($requestedDepartmentId !== null) {
+            if ($departmentId !== null && $requestedDepartmentId !== $departmentId) {
+                throw new ApiException('DEPT_FORBIDDEN', 'You can only search your own department.', 403);
+            }
+
+            $query->where('department_id', $requestedDepartmentId);
         }
 
         if ($term !== '') {

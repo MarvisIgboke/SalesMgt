@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { posApi, type CartItem, type HeldSale, type SellableProduct } from '@/lib/api/endpoints/pos'
 import { catalogApi } from '@/lib/api/endpoints/products'
+import { departmentsApi } from '@/lib/api/endpoints/departments'
 import { customersApi, type Customer } from '@/lib/api/endpoints/customers'
 import { shiftApi, type Shift } from '@/lib/api/endpoints/shifts'
 import { saleSessionApi } from '@/lib/api/endpoints/shifts'
@@ -47,6 +48,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { toast } from '@/components/ui/sonner'
 import { cn, formatCurrency, formatNumber } from '@/lib/utils'
 
@@ -62,6 +70,7 @@ export function PosPage() {
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [category, setCategory] = useState<string | null>(null)
+  const [departmentId, setDepartmentId] = useState<number | null>(null)
   const [scannerOpen, setScannerOpen] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
   const [cartOpen, setCartOpen] = useState(false)
@@ -77,6 +86,10 @@ export function PosPage() {
   const context = useAppStore((s) => s.context)
   const branchId = context?.branch?.id
   const userName = useAuthStore((s) => s.session?.user.name)
+  const roles = useAuthStore((s) => s.session?.user.roles ?? [])
+  const userDepartmentId = useAuthStore((s) => s.session?.user.department_id ?? null)
+  const canSell = roles.includes('Sales Representative')
+  const canBrowseAllDepartments = roles.includes('Super Admin') || roles.includes('Store Manager') || roles.includes('Business Admin')
 
   const { cart, addItem, updateItem, removeItem, setCustomer, clearCart, applyCart } = usePosCart()
 
@@ -86,11 +99,12 @@ export function PosPage() {
   }, [query])
 
   const results = useQuery({
-    queryKey: ['pos-search', debouncedQuery, category],
+    queryKey: ['pos-search', debouncedQuery, category, departmentId],
     queryFn: () =>
       posApi.searchProducts({
         q: debouncedQuery || undefined,
         category: category || undefined,
+        department_id: departmentId ?? undefined,
         per_page: 24,
       }),
     placeholderData: (prev) => prev,
@@ -99,6 +113,12 @@ export function PosPage() {
   const categoriesQuery = useQuery({
     queryKey: ['pos-categories'],
     queryFn: () => catalogApi.categories(),
+    staleTime: 5 * 60 * 1000,
+  })
+
+  const departmentsQuery = useQuery({
+    queryKey: ['pos-departments'],
+    queryFn: () => departmentsApi.list(),
     staleTime: 5 * 60 * 1000,
   })
 
@@ -137,7 +157,8 @@ export function PosPage() {
   const branchShift =
     (branchShiftQuery.data?.data ?? []).find((item: Shift) => item.branch_id === branchId) ?? null
   const shiftBlocked = shiftsEnabled && !!branchId && !branchShift
-  const payBlocked = shiftBlocked || needsSession
+  const notSalesRep = !canSell
+  const payBlocked = shiftBlocked || needsSession || notSalesRep
 
   const customerQuery = useQuery({
     queryKey: ['customer', cart?.customer_id],
@@ -274,6 +295,15 @@ export function PosPage() {
         onCustomerClick={() => setCustomerOpen(true)}
       />
 
+      {notSalesRep && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2">
+          <span className="flex items-center gap-1.5 text-sm font-medium text-destructive">
+            <ShieldAlert className="h-4 w-4" />
+            Only a Sales Representative can make a sale. Payments are disabled for your role.
+          </span>
+        </div>
+      )}
+
       {shiftBlocked && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2">
           <span className="flex items-center gap-1.5 text-sm font-medium text-destructive">
@@ -352,6 +382,31 @@ export function PosPage() {
                 {c.name}
               </CategoryChip>
             ))}
+          </div>
+
+          {/* Department filter */}
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Department
+            </span>
+            <Select
+              value={departmentId != null ? String(departmentId) : 'all'}
+              onValueChange={(value) => setDepartmentId(value === 'all' ? null : Number(value))}
+            >
+              <SelectTrigger className="h-9 w-[200px]">
+                <SelectValue placeholder="All departments" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All departments</SelectItem>
+                {(departmentsQuery.data?.data ?? [])
+                  .filter((department) => canBrowseAllDepartments || department.id === userDepartmentId)
+                  .map((department) => (
+                    <SelectItem key={department.id} value={String(department.id)}>
+                      {department.name}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
           </div>
 
           {matched && (
@@ -433,11 +488,13 @@ export function PosPage() {
                 paying={false}
                 blocked={payBlocked}
                 blockedReason={
-                  shiftBlocked
-                    ? 'Open a shift before charging this sale.'
-                    : needsSession
-                      ? 'Open your sale before charging.'
-                      : undefined
+                  notSalesRep
+                    ? 'Only Sales Representatives can charge sales.'
+                    : shiftBlocked
+                      ? 'Open a shift before charging this sale.'
+                      : needsSession
+                        ? 'Open your sale before charging.'
+                        : undefined
                 }
               />
             </div>
@@ -787,6 +844,11 @@ function ProductCard({
             {product.category && (
               <span className="rounded bg-accent px-1.5 py-0.5 font-mono text-[9px] text-primary">
                 {product.category}
+              </span>
+            )}
+            {product.department && (
+              <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
+                {product.department}
               </span>
             )}
             <StockNote product={product} lowThreshold={lowThreshold} />

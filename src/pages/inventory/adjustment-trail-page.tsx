@@ -27,6 +27,7 @@ import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
 import { cn, debounce, formatDateTime, formatNumber } from '@/lib/utils'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
 import { usePermissions } from '@/lib/use-permissions'
 import { inventoryApi, type StockAdjustmentTrail } from '@/lib/api/endpoints/inventory'
 
@@ -44,7 +45,10 @@ export function AdjustmentTrailPage() {
   const branches = useAppStore((s) => s.branches)
   const contextBranch = useAppStore((s) => s.context?.branch?.id)
   const { can } = usePermissions()
-  const canApprove = can('inventory.approve')
+  const roles = useAuthStore((s) => s.session?.user.roles ?? [])
+  const canApprove =
+    can('inventory.approve') &&
+    (roles.includes('Business Admin') || roles.includes('Super Admin'))
 
   const [branchId, setBranchId] = useState<string>(contextBranch ? String(contextBranch) : '')
   const [status, setStatus] = useState<StatusFilter>('all')

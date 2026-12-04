@@ -398,6 +398,7 @@ export const saleSessionApi = {
         quantity: number
         status: string
       }>
+      skipped_increases: number
       count: SaleSessionStockCount
     }>>(`/sale-sessions/${sessionId}/stock-counts/${countId}/post-adjustments`),
 

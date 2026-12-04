@@ -260,6 +260,11 @@ class InventoryService
         });
     }
 
+    /**
+     * Stock increases are only allowed through Purchasing (goods received).
+     * Adjustments are reductions that must be approved by a Business Admin
+     * before the balance is touched.
+     */
     public function adjust(
         int $branchId,
         int $productId,
@@ -267,35 +272,32 @@ class InventoryService
         float $quantity,
         ?string $reason,
         int $userId,
-        bool $canApprove,
     ): StockAdjustment {
         if ($quantity === 0.0) {
             throw new ApiException('validation_error', 'Adjustment quantity cannot be zero.', 422);
         }
 
-        return DB::transaction(function () use ($branchId, $productId, $variantId, $quantity, $reason, $userId, $canApprove) {
-            $balanceBefore = $canApprove ? (float) $this->balance($branchId, $productId, $variantId)->quantity : null;
+        if ($quantity > 0) {
+            throw new ApiException(
+                'STOCK_INCREASE_PURCHASING_ONLY',
+                'Stock can only be increased through Purchasing (goods received). Use an adjustment to reduce stock.',
+                422,
+            );
+        }
 
+        return DB::transaction(function () use ($branchId, $productId, $variantId, $quantity, $reason, $userId) {
             $adjustment = StockAdjustment::create([
                 'business_id' => TenantContext::businessId(),
                 'branch_id' => $branchId,
                 'product_id' => $productId,
                 'variant_id' => $variantId,
                 'quantity' => $quantity,
-                'balance_before' => $balanceBefore,
                 'reason' => $reason,
-                'status' => $canApprove ? 'approved' : 'pending',
+                'status' => 'pending',
                 'created_by' => $userId,
-                'decided_by' => $canApprove ? $userId : null,
-                'decided_at' => $canApprove ? now() : null,
             ]);
 
-            if ($canApprove) {
-                $this->move($branchId, $productId, $variantId, $quantity, 'adjustment', $reason ?? 'Stock adjustment', 'ADJ-'.$adjustment->id, null, $userId);
-                $adjustment->forceFill([
-                    'balance_after' => (float) $this->balance($branchId, $productId, $variantId)->quantity,
-                ])->save();
-            }
+            $this->notifyAdjustmentRequest($adjustment, $userId);
 
             return $adjustment;
         });
@@ -350,8 +352,78 @@ class InventoryService
                 'decision_notes' => $notes,
             ])->save();
 
+            $this->notifyAdjustmentDecision($adjustment, $userId, $decision);
+
             return $adjustment;
         });
+    }
+
+    /**
+     * Notify every active Business Admin (plus Super Admins) in the business
+     * that a reduction is awaiting their approval.
+     */
+    private function notifyAdjustmentRequest(StockAdjustment $adjustment, int $requesterId): void
+    {
+        $businessId = (int) ($adjustment->business_id ?: TenantContext::businessId());
+        $product = Product::query()->find($adjustment->product_id);
+        $productName = $product?->name ?? 'Product #'.$adjustment->product_id;
+
+        $admins = User::withoutGlobalScope('tenant-business')
+            ->where('business_id', $businessId)
+            ->where('is_active', true)
+            ->get()
+            ->filter(fn (User $user) => $user->isSuperAdmin() || $user->hasRole('Business Admin'))
+            ->filter(fn (User $user) => $user->hasBranchAccess((int) $adjustment->branch_id));
+
+        foreach ($admins as $admin) {
+            if ((int) $admin->id === $requesterId) {
+                continue;
+            }
+
+            Notification::notify(
+                (int) $admin->id,
+                'inventory.adjustment_pending',
+                'Pending stock adjustment approval',
+                sprintf(
+                    '%s requested a reduction of %s units on %s. Review before it takes effect.',
+                    User::query()->whereKey($requesterId)->value('name') ?? 'A staff member',
+                    rtrim(rtrim(number_format(abs((float) $adjustment->quantity), 3, '.', ''), '0'), '.'),
+                    $productName,
+                ),
+                [
+                    'adjustment_id' => (int) $adjustment->id,
+                    'product_id' => (int) $adjustment->product_id,
+                    'branch_id' => (int) $adjustment->branch_id,
+                    'quantity' => (float) $adjustment->quantity,
+                ],
+                (int) $adjustment->branch_id,
+            );
+        }
+    }
+
+    private function notifyAdjustmentDecision(StockAdjustment $adjustment, int $deciderId, string $decision): void
+    {
+        $requesterId = (int) $adjustment->created_by;
+
+        if ($requesterId === 0 || $requesterId === $deciderId) {
+            return;
+        }
+
+        Notification::notify(
+            $requesterId,
+            'inventory.adjustment_decided',
+            $decision === 'approved' ? 'Stock adjustment approved' : 'Stock adjustment rejected',
+            sprintf(
+                'Your stock adjustment for %s was %s.',
+                Product::query()->whereKey($adjustment->product_id)->value('name') ?? 'a product',
+                $decision === 'approved' ? 'approved and applied' : 'rejected',
+            ),
+            [
+                'adjustment_id' => (int) $adjustment->id,
+                'status' => $decision,
+            ],
+            (int) $adjustment->branch_id,
+        );
     }
 
     /**

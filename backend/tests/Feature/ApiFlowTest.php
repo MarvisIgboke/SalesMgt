@@ -404,6 +404,9 @@ class ApiFlowTest extends TestCase
     private function scene(string $sku): array
     {
         $admin = User::query()->where('email', 'owner@demo.local')->firstOrFail();
+        // The scene exercises the POS charge flow, which is restricted to
+        // Sales Representatives. Keep the admin's other permissions intact.
+        $admin->assignRole('Sales Representative');
         $branch = Branch::query()->where('code', 'HQ')->firstOrFail();
         $product = Product::query()->where('sku', $sku)->firstOrFail();
 

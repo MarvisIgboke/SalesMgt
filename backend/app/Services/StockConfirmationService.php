@@ -269,18 +269,25 @@ class StockConfirmationService
             throw new ApiException('ADJUSTMENTS_ALREADY_POSTED', 'Adjustments have already been posted for this count.', 422);
         }
 
-        $discrepancies = $count->lines()
+        $allDiscrepancies = $count->lines()
             ->where('auto_accepted', false)
             ->whereRaw('ABS(variance_qty) >= 0.001')
             ->get();
 
+        // Increases cannot be posted as adjustments: only purchasing may add
+        // stock. Those lines stay flagged for investigation/purchasing.
+        $skippedIncreases = $allDiscrepancies->filter(fn ($line) => (float) $line->variance_qty > 0)->count();
+        $discrepancies = $allDiscrepancies->filter(fn ($line) => (float) $line->variance_qty < 0);
+
         if ($discrepancies->isEmpty()) {
-            throw new ApiException('NO_STOCK_DISCREPANCIES', 'This count has no discrepancies to post.', 422);
+            throw new ApiException(
+                'NO_STOCK_DISCREPANCIES',
+                'This count has no reductions to post as adjustments.',
+                422,
+            );
         }
 
-        $canApprove = $user->can('inventory.approve');
-
-        $adjustments = DB::transaction(function () use ($count, $discrepancies, $user, $canApprove) {
+        $adjustments = DB::transaction(function () use ($count, $discrepancies, $user) {
             $posted = [];
 
             foreach ($discrepancies as $line) {
@@ -298,7 +305,6 @@ class StockConfirmationService
                     round((float) $line->variance_qty, 3),
                     mb_substr($reason, 0, 255),
                     $user->id,
-                    $canApprove,
                 );
 
                 $posted[] = [
@@ -328,7 +334,7 @@ class StockConfirmationService
             return $posted;
         });
 
-        return $adjustments;
+        return ['adjustments' => $adjustments, 'skipped_increases' => $skippedIncreases];
     }
 
     public function report(SaleSessionStockCount $count): array

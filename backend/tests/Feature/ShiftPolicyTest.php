@@ -395,6 +395,9 @@ class ShiftPolicyTest extends TestCase
             'is_active' => true,
         ]);
         $manager->assignRole('Store Manager');
+        // POS charge tests using this helper exercise the sale flow, which is
+        // restricted to Sales Representatives.
+        $manager->assignRole('Sales Representative');
 
         return $manager;
     }
@@ -427,6 +430,9 @@ class ShiftPolicyTest extends TestCase
     private function boot(string $sku = 'WTR-75'): array
     {
         $admin = User::query()->where('email', 'owner@demo.local')->firstOrFail();
+        // These tests exercise the POS charge flow, which now requires the
+        // Sales Representative role in addition to the create-sale permission.
+        $admin->assignRole('Sales Representative');
         $branch = Branch::query()->where('code', 'HQ')->firstOrFail();
         $product = Product::query()->where('sku', $sku)->firstOrFail();
 

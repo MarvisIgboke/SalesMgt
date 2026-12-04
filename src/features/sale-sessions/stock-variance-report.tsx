@@ -43,9 +43,15 @@ export function StockVarianceReportDialog({ open, onOpenChange, sessionId, phase
   const postAdjustments = useMutation({
     mutationFn: () => saleSessionApi.postStockAdjustments(sessionId, report!.id),
     onSuccess: (response) => {
-      toast.success(`${response.data.adjustments.length} stock adjustment(s) created`, {
-        description: 'Managers can review them in Inventory → Adjustments.',
-      })
+      toast.success(
+        `${response.data.adjustments.length} stock reduction(s) submitted for approval`,
+        {
+          description:
+            response.data.skipped_increases > 0
+              ? `${response.data.skipped_increases} increase(s) were skipped — only Purchasing can add stock.`
+              : 'The business admin must approve them in Inventory → Adjustments.',
+        },
+      )
       void queryClient.invalidateQueries({ queryKey: ['stock-report', sessionId, phase] })
       void queryClient.invalidateQueries({ queryKey: ['inventory'] })
     },

@@ -20,6 +20,7 @@ export interface SellableProduct {
   sku: string
   brand?: string | null
   category?: string | null
+  department?: string | null
   unit?: string | null
   image_url?: string | null
   price: number
@@ -159,8 +160,13 @@ export interface HeldSale {
 }
 
 export const posApi = {
-  searchProducts: (params: { q?: string; category?: string; page?: number; per_page?: number }) =>
-    http.get<Paginated<SellableProduct>>('/pos/search', { params }),
+  searchProducts: (params: {
+    q?: string
+    category?: string
+    department_id?: number
+    page?: number
+    per_page?: number
+  }) => http.get<Paginated<SellableProduct>>('/pos/search', { params }),
 
   lookupBarcode: (barcode: string) =>
     http.get<ApiEnvelope<SellableProduct>>(`/pos/barcode/${encodeURIComponent(barcode)}`),

@@ -223,11 +223,15 @@ class SaleSessionController extends Controller
             abort(404);
         }
 
-        $adjustments = $this->stocks->postAdjustments($stockCount, $request->user());
+        $result = $this->stocks->postAdjustments($stockCount, $request->user());
 
         return ApiResponse::success(
-            ['adjustments' => $adjustments, 'count' => $this->stocks->present($stockCount->fresh())],
-            'Stock discrepancies posted as adjustments.',
+            [
+                'adjustments' => $result['adjustments'],
+                'skipped_increases' => $result['skipped_increases'],
+                'count' => $this->stocks->present($stockCount->fresh()),
+            ],
+            'Stock reductions submitted for business admin approval.',
         );
     }
 

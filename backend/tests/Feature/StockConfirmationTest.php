@@ -7,6 +7,7 @@ use App\Models\Branch;
 use App\Models\Department;
 use App\Models\InventoryBalance;
 use App\Models\Product;
+use App\Models\StockBatch;
 use App\Models\StockAdjustment;
 use App\Models\SaleSession;
 use App\Models\SaleSessionStockCount;
@@ -251,12 +252,32 @@ class StockConfirmationTest extends TestCase
     {
         [$branch, $product, $rep, $headers, $shiftId] = $this->boot();
 
+        StockBatch::create([
+            'business_id' => $product->business_id,
+            'branch_id' => $branch->id,
+            'product_id' => $product->id,
+            'variant_id' => null,
+            'batch_number' => 'COUNT-VAR-TEST',
+            'quantity_received' => 10,
+            'quantity_available' => 10,
+            'cost_price' => (float) $product->cost_price,
+            'status' => 'available',
+        ]);
+        InventoryBalance::create([
+            'business_id' => $product->business_id,
+            'branch_id' => $branch->id,
+            'product_id' => $product->id,
+            'variant_id' => null,
+            'quantity' => 10,
+            'low_stock_threshold' => (float) $product->low_stock_threshold,
+        ]);
+
         $template = $this->template($rep, $headers, $shiftId, 'open');
         $response = $this->actingAs($rep, 'sanctum')->withHeaders($headers)
             ->postJson('/api/v1/sale-sessions/open', [
                 'shift_id' => $shiftId,
                 'opening_balance' => 0,
-                'stock_confirmation' => $this->payload($template, (int) $product->id, 4),
+                'stock_confirmation' => $this->payload($template, (int) $product->id, -4),
             ])->assertOk();
 
         $sessionId = $response->json('data.id');
@@ -282,7 +303,8 @@ class StockConfirmationTest extends TestCase
 
         $this->assertCount(1, $posted->json('data.adjustments'));
         $this->assertSame(1, StockAdjustment::query()->count());
-        $this->assertEquals(4, (float) StockAdjustment::query()->first()->quantity);
+        $this->assertEquals(-4, (float) StockAdjustment::query()->first()->quantity);
+        $this->assertSame('pending', StockAdjustment::query()->first()->status);
         $this->assertNotNull($count->fresh()->adjustments_posted_at);
 
         $this->actingAs($manager, 'sanctum')->withHeaders($headers)

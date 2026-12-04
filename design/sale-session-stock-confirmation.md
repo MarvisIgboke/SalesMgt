@@ -149,7 +149,7 @@ Validation rules:
 
 Outputs: on-screen detail in the session page, browser print window (thermal/A4), CSV download, and PDF via the existing hand-rolled `buildPdf()` writer. A fleet-wide **Stock Variance** dataset is also available in the Reports module.
 
-Confirmations are audited (`sale.stock_confirmed`), and managers with `inventory.adjust` can turn flagged discrepancies into ordinary `StockAdjustment` records through `POST /sale-sessions/{id}/stock-counts/{countId}/post-adjustments` (`sale.stock_adjustments_posted`). These follow the existing approval rules and can only be posted once.
+Confirmations are audited (`sale.stock_confirmed`), and managers with `inventory.adjust` can turn flagged **reductions** into ordinary `StockAdjustment` records through `POST /sale-sessions/{id}/stock-counts/{countId}/post-adjustments` (`sale.stock_adjustments_posted`). Increases are skipped — only Purchasing (goods received) may add stock. All adjustments are created as pending and take effect only after a **Business Admin** approves them; the admin is notified (`inventory.adjustment_pending`) and the requester is notified of the decision (`inventory.adjustment_decided`). Posting can only happen once per count.
 
 ---
 

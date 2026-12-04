@@ -978,7 +978,7 @@ function AdjustDialog({
   })
 
   const handleSubmit = () => {
-    if (!productId || !branchIdState || !quantity) return
+    if (!productId || !branchIdState || !quantity || Number(quantity) >= 0) return
     mutate.mutate({
       product_id: Number(productId),
       branch_id: Number(branchIdState),
@@ -1031,14 +1031,20 @@ function AdjustDialog({
             </div>
           )}
           <div className="grid gap-2">
-            <Label htmlFor="adjust-qty">Quantity (negative for out)</Label>
+            <Label htmlFor="adjust-qty">Quantity to remove</Label>
             <Input
               id="adjust-qty"
               type="number"
+              max={-0.001}
+              step="0.001"
               value={quantity}
               onChange={(event) => setQuantity(event.target.value)}
-              placeholder="e.g. 10 or -5"
+              placeholder="e.g. -5"
             />
+            <p className="text-xs text-muted-foreground">
+              Adjustments only reduce stock and require business admin approval. To add stock, use Purchasing →
+              Goods Received.
+            </p>
           </div>
           <div className="grid gap-2">
             <Label htmlFor="adjust-reason">Reason</Label>
@@ -1054,8 +1060,13 @@ function AdjustDialog({
           <Button variant="outline" size="sm" onClick={onClose} disabled={mutate.isPending}>
             Cancel
           </Button>
-          <Button size="sm" onClick={handleSubmit} loading={mutate.isPending} disabled={mutate.isPending}>
-            Save
+          <Button
+            size="sm"
+            onClick={handleSubmit}
+            loading={mutate.isPending}
+            disabled={mutate.isPending || !quantity || Number(quantity) >= 0}
+          >
+            Submit for approval
           </Button>
         </DialogFooter>
       </DialogContent>

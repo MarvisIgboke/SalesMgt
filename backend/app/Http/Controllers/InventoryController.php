@@ -268,7 +268,6 @@ class InventoryController extends Controller
             (float) $data['quantity'],
             $data['reason'] ?? null,
             $request->user()->id,
-            $request->user()->can('inventory.approve'),
         );
 
         AuditLog::record('inventory.adjusted', 'stock_adjustment', $adjustment->id, [
@@ -279,9 +278,10 @@ class InventoryController extends Controller
 
         $adjustment->load(['product', 'variant']);
 
-        return ApiResponse::success($this->presentAdjustmentMovement($adjustment), $adjustment->status === 'pending'
-            ? 'Adjustment submitted for approval.'
-            : 'Stock adjusted.');
+        return ApiResponse::success(
+            $this->presentAdjustmentMovement($adjustment),
+            'Adjustment submitted for business admin approval.',
+        );
     }
 
     public function transfer(Request $request)
@@ -618,6 +618,12 @@ class InventoryController extends Controller
     public function approve(Request $request, int $adjustment)
     {
         $this->authorize($request, ['inventory.approve']);
+
+        $actor = $request->user();
+
+        if (! $actor->hasRole('Business Admin') && ! $actor->isSuperAdmin()) {
+            abort(403, 'Only a Business Admin can decide stock adjustments.');
+        }
 
         $data = $request->validate([
             'decision' => ['required', 'in:approved,rejected'],
