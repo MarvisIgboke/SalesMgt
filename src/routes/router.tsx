@@ -122,6 +122,9 @@ const ReceiptSettingsPage = lazy(() =>
 const ProfilePage = lazy(() =>
   import('@/pages/settings/profile-page').then((m) => ({ default: m.ProfilePage })),
 )
+const KpiAppendixPage = lazy(() =>
+  import('@/pages/reference/kpi-appendix-page').then((m) => ({ default: m.KpiAppendixPage })),
+)
 const NotFoundPage = lazy(() =>
   import('@/pages/not-found-page').then((m) => ({ default: m.NotFoundPage })),
 )
@@ -517,6 +520,14 @@ export const router = createBrowserRouter([
                 element: (
                   <Page variant="cards">
                     <SettingsPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/kpi-appendix',
+                element: (
+                  <Page variant="cards">
+                    <KpiAppendixPage />
                   </Page>
                 ),
               },

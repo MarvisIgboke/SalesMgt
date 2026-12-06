@@ -191,7 +191,7 @@ final class PermissionCatalog
             'finance.view',
             'expenses.create',
             'purchases.create', 'purchases.receive',
-            'staff.view', 'staff.create', 'staff.edit',
+            'staff.view',
             'shifts.view', 'shifts.operate', 'shifts.reconcile',
             'departments.view', 'departments.manage',
             'settings.receipt',

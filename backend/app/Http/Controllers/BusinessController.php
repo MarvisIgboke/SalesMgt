@@ -30,8 +30,11 @@ class BusinessController extends Controller
     {
         abort_unless($request->user()->can('dashboard.view') || $request->user()->can('sales.view'), 403);
 
+        $branchId = TenantContext::branchId()
+            ?? ($request->user()->branch_ids[0] ?? null);
+
         return ApiResponse::success(
-            $this->context->context(TenantContext::branchId()),
+            $this->context->context($branchId !== null ? (int) $branchId : null),
         );
     }
 

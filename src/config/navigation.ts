@@ -13,7 +13,6 @@ import {
   ReceiptText,
   UserCog,
   Clock4,
-  BarChart3,
   Landmark,
   Bell,
   Settings,
@@ -23,6 +22,7 @@ import {
   Building2,
   Layers,
   ClipboardList,
+  BookOpen,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -91,7 +91,7 @@ export const navSections: NavSection[] = [
     id: 'system',
     title: 'System',
     items: [
-      { label: 'Reports', path: '/reports', icon: BarChart3, section: 'system', permissions: ['reports.view'] },
+      { label: 'KPI Appendix', path: '/kpi-appendix', icon: BookOpen, section: 'system' },
       { label: 'Financial Report', path: '/reports/financial', icon: Landmark, section: 'system', permissions: ['reports.view'] },
       { label: 'Receipt Settings', path: '/settings/receipt', icon: ReceiptText, section: 'system', permissions: ['settings.receipt'] },
       { label: 'Notifications', path: '/notifications', icon: Bell, section: 'system', permissions: ['notifications.view'] },

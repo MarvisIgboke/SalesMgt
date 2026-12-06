@@ -73,6 +73,10 @@ export function UserMenu() {
           <BookOpen />
           Documentation
         </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => navigate('/kpi-appendix')}>
+          <BookOpen />
+          Statistics appendix
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           className="text-destructive focus:bg-destructive/10 focus:text-destructive"

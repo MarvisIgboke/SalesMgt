@@ -39,6 +39,16 @@ class SetTenancyContext
 
         TenantContext::setBusinessId($businessId);
 
+        // A user tied to exactly one branch works in that branch by default,
+        // even when the client has not sent an explicit X-Branch-Id yet.
+        if ($assertedBranchId === null) {
+            $allowedBranchIds = array_values(array_map('intval', $user->branch_ids ?? []));
+
+            if (count($allowedBranchIds) === 1) {
+                TenantContext::setBranchId($allowedBranchIds[0]);
+            }
+        }
+
         if ($assertedBranchId !== null) {
             $branch = Branch::query()
                 ->whereKey($assertedBranchId)
