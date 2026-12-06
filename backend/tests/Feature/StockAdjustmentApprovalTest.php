@@ -62,6 +62,15 @@ class StockAdjustmentApprovalTest extends TestCase
             ->firstOrFail();
 
         $this->assertSame($response->json('data.id'), $notification->data['adjustment_id']);
+
+        $trail = $this->actingAs($admin, 'sanctum')->withHeaders($this->headers($branch))
+            ->getJson('/api/v1/inventory/adjustments?status=pending')
+            ->assertOk();
+
+        $pending = collect($trail->json('data'))->firstWhere('id', $response->json('data.id'));
+
+        $this->assertNotNull($pending);
+        $this->assertEquals(10, $pending['current_stock_qty']);
     }
 
     public function test_business_admin_approval_applies_reduction_and_notifies_requester(): void

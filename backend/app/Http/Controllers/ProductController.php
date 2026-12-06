@@ -15,7 +15,6 @@ use App\Support\ApiResponse;
 use App\Support\TenantContext;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class ProductController extends Controller
@@ -39,6 +38,10 @@ class ProductController extends Controller
             })
             ->when($request->filled('category'), fn ($q) => $q->whereHas('category', fn ($c) => $c->where('name', $request->string('category'))))
             ->when($request->filled('brand'), fn ($q) => $q->whereHas('brand', fn ($b) => $b->where('name', $request->string('brand'))))
+            ->when(
+                $request->filled('department_id'),
+                fn ($q) => $q->where('department_id', (int) $request->query('department_id')),
+            )
             ->orderByDesc('id')
             ->paginate($perPage);
 
@@ -367,6 +370,6 @@ class ProductController extends Controller
 
         $path = $request->file('image')->store('products', 'public');
 
-        return Storage::disk('public')->url($path);
+        return '/storage/'.$path;
     }
 }

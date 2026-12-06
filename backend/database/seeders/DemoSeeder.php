@@ -101,10 +101,19 @@ class DemoSeeder extends Seeder
         );
 
         // Catalog
-        $categories = ['Beverages', 'Pharmacy', 'Household', 'Electronics', 'Food'];
+        $categories = [
+            'Beverages' => '/images/categories/beverages.svg',
+            'Pharmacy' => '/images/categories/pharmacy.svg',
+            'Household' => '/images/categories/household.svg',
+            'Electronics' => '/images/categories/electronics.svg',
+            'Food' => '/images/categories/groceries.svg',
+        ];
         $categoryMap = [];
-        foreach ($categories as $name) {
-            $categoryMap[$name] = Category::updateOrCreate(['business_id' => $business->id, 'name' => $name])->id;
+        foreach ($categories as $name => $imageUrl) {
+            $categoryMap[$name] = Category::updateOrCreate(
+                ['business_id' => $business->id, 'name' => $name],
+                ['image_url' => $imageUrl],
+            )->id;
         }
 
         $brands = ['Nestle', 'Coca-Cola', 'Emzor', 'Samsung'];

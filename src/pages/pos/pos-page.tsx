@@ -820,9 +820,9 @@ function ProductCard({
 
       <div className="flex items-start gap-3">
         <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-surface">
-          {product.image_url ? (
+          {product.image_url || product.category_image_url ? (
             <img
-              src={product.image_url}
+              src={product.image_url || product.category_image_url || ''}
               alt={product.name}
               loading="lazy"
               className="h-full w-full object-cover"
@@ -964,8 +964,12 @@ function MatchedProduct({
   return (
     <div className="flex animate-slide-up items-center gap-4 rounded-2xl border border-primary/30 bg-primary/[0.05] p-4 shadow-glow">
       <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl border border-border/70 bg-surface text-xl font-bold text-primary">
-        {product.image_url ? (
-          <img src={product.image_url} alt={product.name} className="h-full w-full object-cover" />
+        {product.image_url || product.category_image_url ? (
+          <img
+            src={product.image_url || product.category_image_url || ''}
+            alt={product.name}
+            className="h-full w-full object-cover"
+          />
         ) : (
           product.name.charAt(0).toUpperCase()
         )}

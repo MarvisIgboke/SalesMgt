@@ -9,5 +9,5 @@ class Category extends Model
 {
     use BelongsToBusiness;
 
-    protected $fillable = ['business_id', 'name'];
+    protected $fillable = ['business_id', 'name', 'image_url'];
 }

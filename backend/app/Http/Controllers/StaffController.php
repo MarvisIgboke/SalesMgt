@@ -28,6 +28,12 @@ class StaffController extends Controller
 
         $paginator = User::query()
             ->where('business_id', TenantContext::businessId())
+            // Platform operators are not part of the business workforce.
+            ->whereDoesntHave('roles', fn ($q) => $q->where('name', 'Super Admin'))
+            ->when(
+                $request->filled('department_id'),
+                fn ($q) => $q->where('department_id', (int) $request->query('department_id')),
+            )
             ->with(['roles', 'department'])
             ->when($request->filled('search'), function ($query) use ($request) {
                 $term = '%'.$request->string('search').'%';
@@ -52,9 +58,12 @@ class StaffController extends Controller
         abort_unless($user->can('staff.view') || $user->can('staff.edit'), 403);
 
         $businessId = TenantContext::businessId();
+        $departmentId = $request->filled('department_id') ? (int) $request->query('department_id') : null;
 
         $members = User::query()
             ->where('business_id', $businessId)
+            ->whereDoesntHave('roles', fn ($q) => $q->where('name', 'Super Admin'))
+            ->when($departmentId !== null, fn ($q) => $q->where('department_id', $departmentId))
             ->with(['roles.permissions', 'permissions', 'department'])
             ->orderBy('name')
             ->get();

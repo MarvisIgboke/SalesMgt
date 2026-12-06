@@ -319,6 +319,34 @@ function DepartmentCard({
             </div>
           </div>
         </div>
+
+        <div className="mt-3 border-t border-border/60 pt-3">
+          <p className="mb-2 font-mono text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Staff in this department
+          </p>
+          {(department.staff_members ?? []).length === 0 ? (
+            <p className="text-xs text-muted-foreground">No staff assigned yet.</p>
+          ) : (
+            <ul className="space-y-2">
+              {department.staff_members!.map((member) => (
+                <li key={member.id} className="flex items-center gap-2 text-xs">
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-foreground">
+                      {member.name}
+                      {!member.is_active && (
+                        <span className="ml-1.5 font-mono text-[9px] uppercase text-muted-foreground">
+                          inactive
+                        </span>
+                      )}
+                    </p>
+                    <p className="truncate font-mono text-[10px] text-muted-foreground">{member.email}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
     </div>
   )

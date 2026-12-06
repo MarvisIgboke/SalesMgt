@@ -182,6 +182,7 @@ class PosService
             'department' => $product->relationLoaded('department') ? $product->department?->name : null,
             'unit' => $product->unit?->name,
             'image_url' => $product->image_url,
+            'category_image_url' => $product->category?->image_url,
             'price' => (float) $product->selling_price,
             'cost_price' => (float) $product->cost_price,
             'discount' => 0.0,

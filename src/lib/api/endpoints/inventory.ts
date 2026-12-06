@@ -65,6 +65,7 @@ export interface StockAdjustmentTrail {
   branch_id: number
   branch_name?: string | null
   quantity: number
+  current_stock_qty?: number
   balance_before?: number | null
   balance_after?: number | null
   reason?: string | null

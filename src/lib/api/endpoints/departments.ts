@@ -8,6 +8,12 @@ export interface Department {
   description?: string | null
   is_active: boolean
   staff_count?: number
+  staff_members?: Array<{
+    id: number
+    name: string
+    email: string
+    is_active: boolean
+  }>
   products_count?: number
   created_at?: string | null
   updated_at?: string | null

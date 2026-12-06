@@ -54,7 +54,18 @@ class Department extends Model
         ];
 
         if ($withCounts) {
-            $data['staff_count'] = (int) $this->staff()->count();
+            $staff = $this->staff()
+                ->whereDoesntHave('roles', fn ($query) => $query->where('name', 'Super Admin'))
+                ->orderBy('name')
+                ->get(['id', 'name', 'email', 'is_active']);
+
+            $data['staff_count'] = $staff->count();
+            $data['staff_members'] = $staff->map(fn (User $user) => [
+                'id' => (int) $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'is_active' => (bool) $user->is_active,
+            ])->values()->all();
             $data['products_count'] = (int) $this->products()->count();
         }
 

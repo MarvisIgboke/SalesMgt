@@ -91,6 +91,7 @@ class Product extends Model
             'department' => $this->relationLoaded('department') ? $this->department?->name : null,
             'unit' => $this->unit?->name,
             'image_url' => $this->image_url,
+            'category_image_url' => $this->relationLoaded('category') ? $this->category?->image_url : null,
             'barcodes' => $this->relationLoaded('barcodes')
                 ? $this->barcodes->pluck('barcode')->values()->all()
                 : [],

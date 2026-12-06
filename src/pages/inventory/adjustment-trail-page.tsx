@@ -392,8 +392,14 @@ function TrailCard({
           sub={formatDateTime(row.created_at)}
         />
         <Detail
-          label="On hand"
-          value={hasBalance ? `${formatNumber(row.balance_before!)} → ${formatNumber(row.balance_after!)}` : 'Not applied'}
+          label={row.status === 'pending' ? 'Current stock' : 'On hand'}
+          value={
+            row.status === 'pending'
+              ? `${formatNumber(row.current_stock_qty ?? 0)} units`
+              : hasBalance
+                ? `${formatNumber(row.balance_before!)} → ${formatNumber(row.balance_after!)}`
+                : 'Not applied'
+          }
         />
         <Detail
           label={row.status === 'rejected' ? 'Rejected by' : 'Approved by'}

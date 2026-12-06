@@ -100,6 +100,7 @@ interface ProductFormState {
   expiry_date: string
   is_active: boolean
   barcodes: string
+  image: File | null
 }
 
 const EMPTY_FORM: ProductFormState = {
@@ -117,6 +118,7 @@ const EMPTY_FORM: ProductFormState = {
   expiry_date: '',
   is_active: true,
   barcodes: '',
+  image: null,
 }
 
 function toForm(product: Product): ProductFormState {
@@ -136,6 +138,7 @@ function toForm(product: Product): ProductFormState {
     expiry_date: product.expiry_date ? product.expiry_date.slice(0, 10) : '',
     is_active: product.is_active,
     barcodes: '',
+    image: null,
   }
 }
 
@@ -218,6 +221,7 @@ export function ProductsPage() {
   const [view, setView] = useState<CatalogView>('catalog')
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState<string | null>(null)
+  const [departmentFilter, setDepartmentFilter] = useState<number | null>(null)
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [scannerOpen, setScannerOpen] = useState(false)
@@ -241,11 +245,12 @@ export function ProductsPage() {
   })
 
   const { data, isFetching, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['products', { search, page, branchId, category }],
+    queryKey: ['products', { search, page, branchId, category, departmentFilter }],
     queryFn: () =>
       productsApi.list({
         search: search || undefined,
         category: category ?? undefined,
+        department_id: departmentFilter ?? undefined,
         page,
         per_page: 12,
         branch_id: branchId,
@@ -401,6 +406,31 @@ export function ProductsPage() {
               setCategory(value)
             }}
           />
+
+          <div className="flex items-center gap-2 px-1">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Department
+            </span>
+            <Select
+              value={departmentFilter != null ? String(departmentFilter) : 'all'}
+              onValueChange={(value) => {
+                setPage(1)
+                setDepartmentFilter(value === 'all' ? null : Number(value))
+              }}
+            >
+              <SelectTrigger className="h-9 w-[200px]">
+                <SelectValue placeholder="All departments" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All departments</SelectItem>
+                {(departmentsList.data?.data ?? []).map((department) => (
+                  <SelectItem key={department.id} value={String(department.id)}>
+                    {department.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
 
           <div className="flex items-center justify-between px-1">
             <div className="flex items-center gap-2">
@@ -888,9 +918,9 @@ function ProductCard({
       <div className="flex items-start gap-3">
         <div className="relative shrink-0">
           <div className="grid h-16 w-16 place-items-center overflow-hidden rounded-lg border border-border/70 bg-surface text-lg font-semibold text-muted-foreground">
-            {product.image_url ? (
+            {product.image_url || product.category_image_url ? (
               <img
-                src={product.image_url}
+                src={product.image_url || product.category_image_url || ''}
                 alt={product.name}
                 className="h-full w-full object-cover"
                 loading="lazy"
@@ -1139,7 +1169,7 @@ function ProductEditorDialog({
   const departmentOptions = departmentsQuery.data?.data ?? []
 
   const save = useMutation({
-    mutationFn: (input: ProductInput) =>
+    mutationFn: (input: ProductInput | FormData) =>
       product ? productsApi.update(product.id, input) : productsApi.create(input),
     onSuccess: () => {
       toast.success(product ? 'Product updated' : 'Product created')
@@ -1176,7 +1206,23 @@ function ProductEditorDialog({
       is_active: form.is_active,
     }
     if (!product) input.barcodes = parseBarcodes(form.barcodes)
-    save.mutate(input)
+
+    if (!form.image) {
+      save.mutate(input)
+      return
+    }
+
+    const data = new FormData()
+    Object.entries(input).forEach(([key, value]) => {
+      if (value === null || value === undefined) return
+      if (Array.isArray(value)) {
+        value.forEach((item) => data.append(`${key}[]`, String(item)))
+        return
+      }
+      data.append(key, typeof value === 'boolean' ? (value ? '1' : '0') : String(value))
+    })
+    data.append('image', form.image)
+    save.mutate(data)
   }
 
   return (
@@ -1200,6 +1246,26 @@ function ProductEditorDialog({
               placeholder="e.g. Peak Milk 850g"
               autoFocus
             />
+          </div>
+
+          <div className="grid gap-2">
+            <Label htmlFor="product-image">Product image</Label>
+            {product?.image_url && (
+              <img
+                src={product.image_url}
+                alt={product.name}
+                className="h-24 w-full rounded-lg border border-border object-cover"
+              />
+            )}
+            <Input
+              id="product-image"
+              type="file"
+              accept="image/*"
+              onChange={(e) => set({ image: e.target.files?.[0] ?? null })}
+            />
+            <p className="text-xs text-muted-foreground">
+              Leave empty to use the category image on catalog and POS cards.
+            </p>
           </div>
 
           <div className="grid grid-cols-2 gap-3">

@@ -777,6 +777,11 @@ class InventoryController extends Controller
             'branch_id' => $adjustment->branch_id,
             'branch_name' => $adjustment->branch?->name,
             'quantity' => (float) $adjustment->quantity,
+            'current_stock_qty' => round((float) (InventoryBalance::query()
+                ->where('branch_id', $adjustment->branch_id)
+                ->where('product_id', $adjustment->product_id)
+                ->where('variant_id', $adjustment->variant_id)
+                ->value('quantity') ?? 0), 3),
             'balance_before' => $adjustment->balance_before === null ? null : (float) $adjustment->balance_before,
             'balance_after' => $adjustment->balance_after === null ? null : (float) $adjustment->balance_after,
             'reason' => $adjustment->reason,

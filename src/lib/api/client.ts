@@ -14,7 +14,6 @@ export const client: AxiosInstance = axios.create({
   baseURL: env.apiBaseUrl,
   headers: {
     Accept: 'application/json',
-    'Content-Type': 'application/json',
     'X-Requested-With': 'XMLHttpRequest',
   },
   timeout: 30000,
@@ -53,8 +52,26 @@ client.interceptors.response.use(
 async function request<T>(
   config: AxiosRequestConfig,
 ): Promise<T> {
+  const isFormData = typeof FormData !== 'undefined' && config.data instanceof FormData
+  type HeaderBag = Record<string, string | number | boolean | undefined>
+  const headers: HeaderBag = { ...((config.headers ?? {}) as HeaderBag) }
+
+  if (isFormData) {
+    // Let the browser set multipart/form-data with the correct boundary.
+    delete headers['Content-Type']
+    delete headers['content-type']
+  } else if (
+    config.data !== undefined &&
+    config.data !== null &&
+    typeof config.data !== 'string' &&
+    !headers['Content-Type'] &&
+    !headers['content-type']
+  ) {
+    headers['Content-Type'] = 'application/json'
+  }
+
   try {
-    const response: AxiosResponse<T> = await client.request<T>(config)
+    const response: AxiosResponse<T> = await client.request<T>({ ...config, headers })
     return response.data
   } catch (error) {
     throw normalizeError(error)

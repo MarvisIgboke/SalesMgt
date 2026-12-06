@@ -88,7 +88,12 @@ export function CatalogPage() {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<TaxonomyFilter>('all')
   const [scannerOpen, setScannerOpen] = useState(false)
-  const [editing, setEditing] = useState<{ id: number | null; kind: Segment; name: string } | null>(null)
+  const [editing, setEditing] = useState<{
+    id: number | null
+    kind: Segment
+    name: string
+    image_url?: string | null
+  } | null>(null)
   const [removing, setRemoving] = useState<{ id: number; kind: Segment; name: string } | null>(null)
 
   const overview = useQuery({
@@ -130,11 +135,11 @@ export function CatalogPage() {
   }
 
   const save = useMutation({
-    mutationFn: (input: { id: number | null; kind: Segment; name: string }) => {
+    mutationFn: (input: { id: number | null; kind: Segment; name: string; image?: File | null }) => {
       if (input.kind === 'categories') {
         return input.id
-          ? catalogApi.updateCategory(input.id, input.name)
-          : catalogApi.createCategory(input.name)
+          ? catalogApi.updateCategory(input.id, { name: input.name, image: input.image })
+          : catalogApi.createCategory({ name: input.name, image: input.image })
       }
       return input.id ? catalogApi.updateBrand(input.id, input.name) : catalogApi.createBrand(input.name)
     },
@@ -185,7 +190,7 @@ export function CatalogPage() {
 
       <ActionRail
         canManage={canManage}
-        onAddCategory={() => setEditing({ id: null, kind: 'categories', name: '' })}
+        onAddCategory={() => setEditing({ id: null, kind: 'categories', name: '', image_url: null })}
         onAddBrand={() => setEditing({ id: null, kind: 'brands', name: '' })}
         onExport={() => {
           if (source.length === 0) {
@@ -271,7 +276,14 @@ export function CatalogPage() {
                   item={item}
                   canManage={canManage}
                   canDelete={canDelete}
-                  onEdit={() => setEditing({ id: item.id, kind: 'categories', name: item.name })}
+                  onEdit={() =>
+                    setEditing({
+                      id: item.id,
+                      kind: 'categories',
+                      name: item.name,
+                      image_url: item.image_url,
+                    })
+                  }
                   onDelete={() => setRemoving({ id: item.id, kind: 'categories', name: item.name })}
                   onProducts={() => navigate('/products')}
                 />
@@ -317,9 +329,12 @@ export function CatalogPage() {
           kind={editing.kind}
           id={editing.id}
           initialName={editing.name}
+          initialImageUrl={editing.image_url}
           saving={save.isPending}
           onClose={() => setEditing(null)}
-          onSave={(name) => save.mutate({ id: editing.id, kind: editing.kind, name })}
+          onSave={(name, image) =>
+            save.mutate({ id: editing.id, kind: editing.kind, name, image })
+          }
         />
       )}
 
@@ -628,8 +643,12 @@ function CategoryCard({
     <div className="space-y-3 rounded-2xl border border-border bg-surface-elevated p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
-          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-surface text-primary">
-            {categoryGlyph(item.name, 'h-5 w-5')}
+          <div className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-surface text-primary">
+            {item.image_url ? (
+              <img src={item.image_url} alt={item.name} className="h-full w-full object-cover" />
+            ) : (
+              categoryGlyph(item.name, 'h-5 w-5')
+            )}
           </div>
           <div className="min-w-0">
             <h2 className="truncate text-sm font-bold text-foreground">{item.name}</h2>
@@ -879,6 +898,7 @@ function TaxonomyDialog({
   kind,
   id,
   initialName,
+  initialImageUrl,
   saving,
   onClose,
   onSave,
@@ -886,16 +906,18 @@ function TaxonomyDialog({
   kind: Segment
   id: number | null
   initialName: string
+  initialImageUrl?: string | null
   saving: boolean
   onClose: () => void
-  onSave: (name: string) => void
+  onSave: (name: string, image?: File | null) => void
 }) {
   const [name, setName] = useState(initialName)
+  const [image, setImage] = useState<File | null>(null)
   const noun = labelFor(kind).toLowerCase()
   const valid = name.trim().length > 0
 
   const submit = () => {
-    if (valid) onSave(name.trim())
+    if (valid) onSave(name.trim(), image)
   }
 
   return (
@@ -928,6 +950,28 @@ function TaxonomyDialog({
             }}
           />
         </div>
+
+        {kind === 'categories' && (
+          <div className="grid gap-2">
+            <Label htmlFor="taxonomy-image">Category image</Label>
+            {initialImageUrl && (
+              <img
+                src={initialImageUrl}
+                alt={name || 'Category'}
+                className="h-20 w-full rounded-lg border border-border object-cover"
+              />
+            )}
+            <Input
+              id="taxonomy-image"
+              type="file"
+              accept="image/*"
+              onChange={(event) => setImage(event.target.files?.[0] ?? null)}
+            />
+            <p className="text-xs text-muted-foreground">
+              Products without their own image will use this category image.
+            </p>
+          </div>
+        )}
 
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={onClose}>

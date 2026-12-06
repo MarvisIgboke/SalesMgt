@@ -50,12 +50,13 @@ class CatalogController extends Controller
             }
         }
 
-        $categories = Category::query()->orderBy('name')->get(['id', 'name'])->map(function (Category $category) use ($byCategory) {
+        $categories = Category::query()->orderBy('name')->get(['id', 'name', 'image_url'])->map(function (Category $category) use ($byCategory) {
             $rows = $byCategory[$category->id] ?? [];
 
             return array_merge([
                 'id' => $category->id,
                 'name' => $category->name,
+                'image_url' => $category->image_url,
             ], $this->aggregate($rows), [
                 'products' => array_slice(array_map(fn ($row) => $row['name'], $rows), 0, 6),
             ]);
@@ -123,7 +124,7 @@ class CatalogController extends Controller
     public function categories(Request $request)
     {
         return ApiResponse::success(
-            Category::query()->orderBy('name')->get(['id', 'name'])->all(),
+            Category::query()->orderBy('name')->get(['id', 'name', 'image_url'])->all(),
         );
     }
 
@@ -133,6 +134,8 @@ class CatalogController extends Controller
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'image' => ['nullable', 'image', 'max:4096'],
+            'image_url' => ['nullable', 'string', 'max:2048'],
         ]);
 
         $category = Category::firstOrCreate(
@@ -140,11 +143,14 @@ class CatalogController extends Controller
                 'business_id' => TenantContext::businessId(),
                 'name' => $data['name'],
             ],
-            ['business_id' => TenantContext::businessId()]
+            [
+                'business_id' => TenantContext::businessId(),
+                'image_url' => $this->storeCategoryImage($request) ?? ($data['image_url'] ?? null),
+            ]
         );
 
         return ApiResponse::success(
-            ['id' => $category->id, 'name' => $category->name],
+            ['id' => $category->id, 'name' => $category->name, 'image_url' => $category->image_url],
             'Category created.'
         );
     }
@@ -155,13 +161,19 @@ class CatalogController extends Controller
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'image' => ['nullable', 'image', 'max:4096'],
+            'image_url' => ['nullable', 'string', 'max:2048'],
         ]);
 
         $category = Category::query()->findOrFail($category);
-        $category->update(['name' => $data['name']]);
+        $image = $this->storeCategoryImage($request);
+        $category->update([
+            'name' => $data['name'],
+            'image_url' => $image ?? ($data['image_url'] ?? $category->image_url),
+        ]);
 
         return ApiResponse::success(
-            ['id' => $category->id, 'name' => $category->name],
+            ['id' => $category->id, 'name' => $category->name, 'image_url' => $category->image_url],
             'Category updated.'
         );
     }
@@ -230,5 +242,16 @@ class CatalogController extends Controller
         $brand->delete();
 
         return ApiResponse::success(null, 'Brand deleted.');
+    }
+
+    private function storeCategoryImage(Request $request): ?string
+    {
+        if (! $request->hasFile('image')) {
+            return null;
+        }
+
+        $path = $request->file('image')->store('categories', 'public');
+
+        return '/storage/'.$path;
     }
 }

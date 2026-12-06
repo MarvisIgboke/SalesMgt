@@ -11,6 +11,7 @@ export interface Product {
   department_id?: number | null
   department?: string | null
   image_url?: string | null
+  category_image_url?: string | null
   barcodes: string[]
   cost_price: number
   selling_price: number
@@ -55,6 +56,7 @@ export interface ProductInput {
   expiry_date?: string | null
   is_active?: boolean
   image?: File | null
+  image_url?: string | null
 }
 
 export interface ProductBarcode {
@@ -65,11 +67,13 @@ export interface ProductBarcode {
 export interface CatalogItem {
   id: number
   name: string
+  image_url?: string | null
 }
 
 export interface CatalogStat {
   id: number
   name: string
+  image_url?: string | null
   sku_count: number
   valuation: number
   margin: number
@@ -94,15 +98,36 @@ export interface CatalogOverview {
   metrics: CatalogMetrics
 }
 
+function toCatalogForm(input: { name: string; image?: File | null }): FormData | { name: string } {
+  if (!input.image) return { name: input.name }
+
+  const form = new FormData()
+  form.append('name', input.name)
+  form.append('image', input.image)
+  return form
+}
+
 export const catalogApi = {
   overview: (params?: { branch_id?: number }) =>
     http.get<ApiEnvelope<CatalogOverview>>('/catalog/overview', { params }),
 
   categories: () => http.get<ApiEnvelope<CatalogItem[]>>('/product-categories'),
-  createCategory: (name: string) =>
-    http.post<ApiEnvelope<CatalogItem>>('/product-categories', { name }),
-  updateCategory: (id: number, name: string) =>
-    http.put<ApiEnvelope<CatalogItem>>(`/product-categories/${id}`, { name }),
+  createCategory: (input: { name: string; image?: File | null }) =>
+    http.post<ApiEnvelope<CatalogItem>>(
+      '/product-categories',
+      toCatalogForm(input),
+    ),
+  updateCategory: (id: number, input: { name: string; image?: File | null }) => {
+    const body = toCatalogForm(input)
+
+    // PHP only parses multipart bodies for POST, so spoof PUT for uploads.
+    if (body instanceof FormData) {
+      body.append('_method', 'PUT')
+      return http.post<ApiEnvelope<CatalogItem>>(`/product-categories/${id}`, body)
+    }
+
+    return http.put<ApiEnvelope<CatalogItem>>(`/product-categories/${id}`, body)
+  },
   deleteCategory: (id: number) => http.delete<ApiEnvelope<null>>(`/product-categories/${id}`),
 
   brands: () => http.get<ApiEnvelope<CatalogItem[]>>('/product-brands'),
@@ -119,15 +144,23 @@ export const productsApi = {
     search?: string
     category?: string
     brand?: string
+    department_id?: number
     branch_id?: number
   }) => http.get<Paginated<Product>>('/products', { params }),
 
   get: (id: number) => http.get<ApiEnvelope<Product>>(`/products/${id}`),
 
-  create: (input: ProductInput) => http.post<ApiEnvelope<Product>>('/products', input),
+  create: (input: ProductInput | FormData) => http.post<ApiEnvelope<Product>>('/products', input),
 
-  update: (id: number, input: Partial<ProductInput>) =>
-    http.put<ApiEnvelope<Product>>(`/products/${id}`, input),
+  update: (id: number, input: Partial<ProductInput> | FormData) => {
+    // PHP only parses multipart bodies for POST, so spoof PUT for uploads.
+    if (input instanceof FormData) {
+      input.append('_method', 'PUT')
+      return http.post<ApiEnvelope<Product>>(`/products/${id}`, input)
+    }
+
+    return http.put<ApiEnvelope<Product>>(`/products/${id}`, input)
+  },
 
   remove: (id: number) => http.delete<ApiEnvelope<null>>(`/products/${id}`),
 

@@ -145,7 +145,8 @@ export const staffApi = {
   list: (params?: { page?: number; per_page?: number; search?: string }) =>
     http.get<Paginated<StaffMember>>('/staff', { params }),
 
-  summary: () => http.get<ApiEnvelope<StaffSummary>>('/staff/summary'),
+  summary: (params?: { department_id?: number }) =>
+    http.get<ApiEnvelope<StaffSummary>>('/staff/summary', { params }),
 
   get: (id: number) => http.get<ApiEnvelope<StaffMember>>(`/staff/${id}`),
 

@@ -167,6 +167,7 @@ export function StaffPage() {
 
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState(ALL)
+  const [departmentFilter, setDepartmentFilter] = useState<number | null>(null)
   const [scannerOpen, setScannerOpen] = useState(false)
   const [memberOpen, setMemberOpen] = useState(false)
   const [editing, setEditing] = useState<StaffSummaryMember | null>(null)
@@ -176,9 +177,15 @@ export function StaffPage() {
   const [toggling, setToggling] = useState<StaffSummaryMember | null>(null)
 
   const summaryQuery = useQuery({
-    queryKey: ['staff', 'summary'],
-    queryFn: () => staffApi.summary(),
+    queryKey: ['staff', 'summary', departmentFilter],
+    queryFn: () => staffApi.summary({ department_id: departmentFilter ?? undefined }),
     refetchInterval: 30_000,
+  })
+
+  const departmentsQuery = useQuery({
+    queryKey: ['departments', { with_counts: false }],
+    queryFn: () => departmentsApi.list(),
+    staleTime: 60_000,
   })
 
   const summary = summaryQuery.data?.data
@@ -293,6 +300,28 @@ export function StaffPage() {
         >
           <ScanLine className="h-4 w-4" />
         </Button>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Department
+        </span>
+        <Select
+          value={departmentFilter != null ? String(departmentFilter) : 'all'}
+          onValueChange={(value) => setDepartmentFilter(value === 'all' ? null : Number(value))}
+        >
+          <SelectTrigger className="h-9 w-[200px]">
+            <SelectValue placeholder="All departments" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All departments</SelectItem>
+            {(departmentsQuery.data?.data ?? []).map((department) => (
+              <SelectItem key={department.id} value={String(department.id)}>
+                {department.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       <FilterPills options={filters} active={filter} onSelect={setFilter} />
@@ -685,6 +714,9 @@ function MemberCard({
             </Avatar>
             <div className="min-w-0">
               <h2 className="truncate font-semibold tracking-tight text-foreground">{member.name}</h2>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground" title={member.email}>
+                {member.email}
+              </p>
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                 <span className="rounded bg-surface-container px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-primary">
                   #{member.employee_code}

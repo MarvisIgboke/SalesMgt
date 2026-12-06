@@ -23,6 +23,7 @@ export interface SellableProduct {
   department?: string | null
   unit?: string | null
   image_url?: string | null
+  category_image_url?: string | null
   price: number
   cost_price: number
   discount?: number | null
