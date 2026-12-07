@@ -21,6 +21,7 @@ class ShiftPolicyTest extends TestCase
     {
         parent::setUp();
         $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->setFinanceMode('verification_only');
     }
 
     public function test_sale_is_blocked_when_no_shift_has_been_opened(): void

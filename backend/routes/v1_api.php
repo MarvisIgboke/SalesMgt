@@ -199,6 +199,7 @@ Route::put('/pos/cart/items/{line}', [PosController::class, 'updateItem'])->wher
 Route::delete('/pos/cart/items/{line}', [PosController::class, 'removeItem'])->whereNumber('line');
 Route::post('/pos/sales/initialize', [PosController::class, 'initialize']);
 Route::post('/pos/sales/charge', [PosController::class, 'charge'])->middleware('idempotent');
+Route::post('/pos/sales/{sale}/receipt', [PosController::class, 'uploadReceipt'])->whereNumber('sale');
     Route::post('/pos/sales/hold', [PosController::class, 'hold']);
     Route::get('/pos/sales/held', [PosController::class, 'held']);
     Route::post('/pos/sales/resume', [PosController::class, 'resume']);
@@ -225,6 +226,9 @@ Route::get('/purchasing/returns', [PurchasingController::class, 'returns']);
 // Finance.
 Route::get('/finance/approvals', [FinanceController::class, 'approvals']);
 Route::post('/finance/approvals/{approval}', [FinanceController::class, 'decide'])->whereNumber('approval');
+Route::get('/finance/requests', [FinanceController::class, 'requests']);
+Route::post('/finance/requests/{approval}/decide', [FinanceController::class, 'decideRequest'])->middleware('idempotent')->whereNumber('approval');
+Route::put('/finance/settings', [FinanceController::class, 'updateSettings']);
 Route::get('/finance/reconciliation', [FinanceController::class, 'reconciliation']);
 Route::get('/finance/receivables-summary', [FinanceController::class, 'receivables']);
 Route::get('/finance/payables-summary', [FinanceController::class, 'payables']);

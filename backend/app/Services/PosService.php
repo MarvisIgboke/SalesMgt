@@ -30,6 +30,7 @@ class PosService
         private readonly RiskService $risk,
         private readonly SaleSessionService $saleSessions,
         private readonly ShiftService $shifts,
+        private readonly FinanceApprovalService $finance,
     ) {
     }
 
@@ -413,7 +414,7 @@ class PosService
         return $cart->fresh();
     }
 
-    public function updateItem(PosCart $cart, int $lineId, float $quantity): PosCart
+    public function updateItem(PosCart $cart, int $lineId, float $quantity, ?float $discount = null): PosCart
     {
         $items = $cart->items ?? [];
 
@@ -427,6 +428,11 @@ class PosService
                         $this->assertStockAvailable($cart, $product, $line['variant_id'] ?? null, $quantity);
                     }
                     $items[$index]['quantity'] = round($quantity, 3);
+
+                    if ($discount !== null) {
+                        $maxDiscount = (float) ($items[$index]['unit_price'] ?? 0) * $quantity;
+                        $items[$index]['discount'] = round(min($discount, $maxDiscount), 2);
+                    }
                 }
                 break;
             }
@@ -593,8 +599,7 @@ class PosService
         $shiftId = $shift?->id;
         $sessionId = $session?->id;
 
-        $requiresApproval = false;
-        $approvalKind = 'credit';
+        $creditLimitExceeded = false;
 
         if ($method === 'credit') {
             if (! $user->can('sales.credit')) {
@@ -606,13 +611,20 @@ class PosService
             }
             $limit = $customer->credit_limit === null ? null : (float) $customer->credit_limit;
             $balance = (float) ($customer->account->balance ?? 0);
-            if ($limit !== null && ($balance + $total) > $limit) {
-                $requiresApproval = true;
-                $approvalKind = 'credit';
-            }
+            $creditLimitExceeded = $limit !== null && ($balance + $total) > $limit;
         }
 
-        $result = DB::transaction(function () use ($cart, $items, $input, $user, $clientRequestId, $method, $total, $customer, $requiresApproval, $approvalKind, $shiftId, $sessionId) {
+        // Full gate: nothing is finalized until finance approves. Verification-only
+        // mode settles ordinary sales immediately but still records a finance
+        // verification request; credit over the limit is always gated.
+        $deferFinalization = FinanceApprovalService::isFullGate() || $creditLimitExceeded;
+        $approvalKind = $method === 'credit'
+            ? FinanceApprovalService::CREDIT_SALE
+            : ((float) $cart->discount_total > 0
+                ? FinanceApprovalService::DISCOUNT_SALE
+                : FinanceApprovalService::SALE_VERIFICATION);
+
+        $result = DB::transaction(function () use ($cart, $items, $input, $user, $clientRequestId, $method, $total, $customer, $deferFinalization, $approvalKind, $shiftId, $sessionId) {
             $sale = Sale::create([
                 'business_id' => TenantContext::businessId(),
                 'branch_id' => $cart->branch_id,
@@ -622,38 +634,53 @@ class PosService
                 'client_request_id' => $clientRequestId,
                 'customer_id' => $cart->customer_id,
                 'user_id' => $user->id,
-                'status' => $requiresApproval ? 'awaiting_approval' : 'completed',
+                'status' => $deferFinalization ? 'awaiting_verification' : 'completed',
+                'verification_status' => 'pending',
                 'subtotal' => $cart->subtotal,
                 'discount_total' => $cart->discount_total,
                 'tax_total' => $cart->tax_total,
                 'total' => $total,
                 'currency' => $cart->currency,
-                'payment_status' => $requiresApproval ? 'pending' : ($method === 'credit' ? 'credit' : 'paid'),
-                'paid_amount' => $requiresApproval ? 0 : ($method === 'credit' ? 0 : $total),
+                'payment_status' => $deferFinalization ? 'pending' : ($method === 'credit' ? 'credit' : 'paid'),
+                'paid_amount' => $deferFinalization ? 0 : ($method === 'credit' ? 0 : $total),
                 'change_due' => 0,
-                'requires_approval' => $requiresApproval,
-                'approval_state' => $requiresApproval ? ['status' => 'pending', 'kind' => $approvalKind, 'method' => $method] : null,
+                'requires_approval' => $deferFinalization,
+                'approval_state' => [
+                    'status' => 'pending',
+                    'kind' => $approvalKind,
+                    'method' => $method,
+                ],
                 'notes' => $input['notes'] ?? null,
             ]);
 
-            if ($requiresApproval) {
+            if ($deferFinalization) {
                 foreach ($items as $line) {
-                    $sale->items()->create($this->saleItemAttributes($line, (float) ($line['unit_price'] ?? 0) * 0));
+                    $sale->items()->create($this->saleItemAttributes($line, 0));
                 }
 
                 SaleApproval::create([
                     'sale_id' => $sale->id,
-                    'kind' => $approvalKind,
+                    'kind' => $method === 'credit' ? 'credit' : 'flagged',
                     'status' => 'pending',
-                    'reason' => 'Sale requires approval.',
+                    'reason' => 'Sale requires finance verification.',
                 ]);
+
+                $this->finance->request(
+                    $user,
+                    'sale',
+                    (int) $sale->id,
+                    $approvalKind,
+                    ['method' => $method, 'finalized_at_request' => false],
+                    [],
+                    'Sale requires finance verification.',
+                );
 
                 $cart->forceFill(['state' => 'converted'])->save();
 
                 return [
-                    'status' => 'awaiting_approval',
+                    'status' => 'awaiting_verification',
                     'sale' => $sale->fresh(['items', 'customer', 'branch', 'user']),
-                    'message' => 'This sale is awaiting approval.',
+                    'message' => 'This sale is awaiting finance verification.',
                 ];
             }
 
@@ -675,12 +702,22 @@ class PosService
             $paymentStatus = $this->settle($sale, $method, $input, $total, $user, $customer);
             $sale->forceFill(['payment_status' => $paymentStatus, 'paid_amount' => $method === 'credit' ? 0 : $total])->save();
 
+            $this->finance->request(
+                $user,
+                'sale',
+                (int) $sale->id,
+                $approvalKind,
+                ['method' => $method, 'finalized_at_request' => true],
+                [],
+                'Sale requires finance verification.',
+            );
+
             $cart->forceFill(['state' => 'converted'])->save();
 
             return [
                 'status' => 'completed',
                 'sale' => $sale->fresh(['items', 'customer', 'branch', 'user', 'payments']),
-                'message' => 'Sale completed.',
+                'message' => 'Sale completed. Awaiting finance verification.',
             ];
         });
 

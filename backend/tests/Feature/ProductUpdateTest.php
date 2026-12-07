@@ -14,6 +14,7 @@ class ProductUpdateTest extends TestCase
     {
         parent::setUp();
         $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->setFinanceMode('verification_only');
     }
 
     public function test_ui_style_product_update(): void

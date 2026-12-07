@@ -2,6 +2,7 @@
 
 namespace Tests;
 
+use App\Models\BusinessSetting;
 use App\Models\Product;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 
@@ -14,6 +15,14 @@ abstract class TestCase extends BaseTestCase
      *
      * @return array<string, mixed>
      */
+    protected function setFinanceMode(string $mode): void
+    {
+        BusinessSetting::query()->updateOrCreate(
+            ['business_id' => 1, 'branch_id' => null, 'setting_key' => 'finance_approval_mode'],
+            ['value' => $mode],
+        );
+    }
+
     protected function stockConfirmation(): array
     {
         $product = Product::query()->firstOrFail();

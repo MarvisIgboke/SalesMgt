@@ -63,6 +63,22 @@ export function PaymentDialog({ open, onOpenChange }: PaymentDialogProps) {
   const [cashReceived, setCashReceived] = useState('')
   const [bankReference, setBankReference] = useState('')
   const [result, setResult] = useState<SaleResult | null>(null)
+  const [receiptFile, setReceiptFile] = useState<File | null>(null)
+
+  const uploadReceipt = useMutation({
+    mutationFn: (file: File) => posApi.uploadReceipt(result!.sale!.id, file),
+    onSuccess: ({ data }) => {
+      setResult((prev) =>
+        prev && prev.sale
+          ? { ...prev, sale: { ...prev.sale, receipt_path: data.receipt_path } }
+          : prev,
+      )
+      setReceiptFile(null)
+      toast.success('Payment evidence attached.')
+    },
+    onError: (error) =>
+      toast.error(error instanceof ApiError ? error.message : 'Could not upload payment evidence.'),
+  })
 
   const charge = useMutation({
     mutationFn: () =>
@@ -86,6 +102,7 @@ export function PaymentDialog({ open, onOpenChange }: PaymentDialogProps) {
     setMethod('cash')
     setCashReceived('')
     setBankReference('')
+    setReceiptFile(null)
   }
 
   const handleClose = () => {
@@ -138,7 +155,9 @@ export function PaymentDialog({ open, onOpenChange }: PaymentDialogProps) {
                   ? 'Sale completed'
                   : result.status === 'awaiting_approval'
                     ? 'Awaiting approval'
-                    : 'Queued'}
+                    : result.status === 'awaiting_verification'
+                      ? 'Awaiting finance verification'
+                      : 'Queued'}
               </DialogTitle>
             </div>
             <DialogDescription>
@@ -149,15 +168,47 @@ export function PaymentDialog({ open, onOpenChange }: PaymentDialogProps) {
             </DialogDescription>
           </DialogHeader>
 
-          {(result.status === 'awaiting_approval' || result.sale?.approval) && (
+          {(result.status === 'awaiting_approval' ||
+            result.status === 'awaiting_verification' ||
+            result.sale?.approval) && (
             <div className="flex items-center gap-2 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-xs text-warning">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>
-                Approval status:{' '}
+                Finance verification:{' '}
                 <strong className="capitalize">
-                  {result.sale?.approval.status.replace(/_/g, ' ')}
+                  {(result.sale?.verification_status ?? 'pending').replace(/_/g, ' ')}
                 </strong>
               </span>
+            </div>
+          )}
+
+          {result.sale && (
+            <div className="space-y-2 rounded-xl border border-border/60 bg-surface-sunken p-3">
+              <p className="text-xs font-semibold text-foreground">Payment evidence (optional)</p>
+              {result.sale.receipt_path && (
+                <a
+                  href={result.sale.receipt_path}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block truncate text-xs text-primary underline"
+                >
+                  View uploaded receipt
+                </a>
+              )}
+              <Input
+                type="file"
+                accept="image/*,.pdf"
+                onChange={(event) => setReceiptFile(event.target.files?.[0] ?? null)}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!receiptFile || uploadReceipt.isPending}
+                loading={uploadReceipt.isPending}
+                onClick={() => receiptFile && uploadReceipt.mutate(receiptFile)}
+              >
+                Upload receipt
+              </Button>
             </div>
           )}
 

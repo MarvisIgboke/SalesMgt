@@ -112,6 +112,8 @@ class SalesService
             'user_id' => $sale->user_id,
             'sales_rep' => $sale->user?->name ?? 'Staff',
             'status' => $sale->status,
+            'verification_status' => $sale->verification_status ?? 'pending',
+            'receipt_path' => $sale->receipt_path,
             'payment_status' => $sale->payment_status,
             'subtotal' => (float) $sale->subtotal,
             'discount_total' => (float) $sale->discount_total,
@@ -277,7 +279,7 @@ class SalesService
      */
     public function refund(Sale $sale, array $lines, ?string $reason, int $userId): array
     {
-        if (! in_array($sale->status, ['completed', 'partially_refunded'], true)) {
+        if (! in_array($sale->status, ['completed', 'verified', 'partially_refunded'], true)) {
             throw new ApiException('invalid_state', 'Only completed sales can be refunded.', 422);
         }
 

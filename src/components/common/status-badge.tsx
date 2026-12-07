@@ -20,6 +20,8 @@ const STATUS_VARIANT: Record<string, StatusVariant> = {
   approved: 'success',
   received: 'success',
   completed: 'success',
+  verified: 'success',
+  awaiting_verification: 'warning',
   partially_received: 'info',
   cancelled: 'destructive',
   rejected: 'destructive',

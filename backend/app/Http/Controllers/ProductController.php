@@ -6,6 +6,7 @@ use App\Exceptions\ApiException;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Department;
+use App\Models\FinanceApproval;
 use App\Models\InventoryBalance;
 use App\Models\Product;
 use App\Models\ProductBarcode;
@@ -15,10 +16,15 @@ use App\Support\ApiResponse;
 use App\Support\TenantContext;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use App\Services\FinanceApprovalService;
 use Illuminate\Support\Str;
 
 class ProductController extends Controller
 {
+    public function __construct(private readonly FinanceApprovalService $finance)
+    {
+    }
+
     public function index(Request $request)
     {
         abort_unless($request->user()->can('products.view') || $request->user()->can('sales.create'), 403);
@@ -104,12 +110,55 @@ class ProductController extends Controller
         $product = $this->find($product);
         $data = $this->validated($request, partial: true);
 
+        $priceFields = [];
+        $oldPriceValues = [];
+
+        foreach (['cost_price', 'selling_price', 'tax_rate'] as $field) {
+            if (! array_key_exists($field, $data)) {
+                continue;
+            }
+
+            $newValue = $data[$field] === null ? null : (float) $data[$field];
+            $oldValue = $product->{$field} === null ? null : (float) $product->{$field};
+
+            if (round((float) ($newValue ?? 0), 4) !== round((float) ($oldValue ?? 0), 4)) {
+                $priceFields[$field] = $newValue;
+                $oldPriceValues[$field] = $oldValue;
+            }
+        }
+
+        if ($priceFields !== [] && FinanceApprovalService::isFullGate()) {
+            $pending = FinanceApproval::query()
+                ->where('subject_type', 'product')
+                ->where('subject_id', $product->id)
+                ->where('status', 'pending')
+                ->exists();
+
+            if (! $pending) {
+                $this->finance->request(
+                    $request->user(),
+                    'product',
+                    (int) $product->id,
+                    FinanceApprovalService::PRICE_CHANGE,
+                    $priceFields,
+                    $oldPriceValues,
+                    'Product price change requires finance approval.',
+                );
+            }
+        }
+
         $product->fill([
             'name' => $data['name'] ?? $product->name,
             'sku' => $data['sku'] ?? $product->sku,
-            'cost_price' => $data['cost_price'] ?? $product->cost_price,
-            'selling_price' => $data['selling_price'] ?? $product->selling_price,
-            'tax_rate' => $data['tax_rate'] ?? $product->tax_rate,
+            'cost_price' => $priceFields !== [] && FinanceApprovalService::isFullGate()
+                ? $product->cost_price
+                : ($data['cost_price'] ?? $product->cost_price),
+            'selling_price' => $priceFields !== [] && FinanceApprovalService::isFullGate()
+                ? $product->selling_price
+                : ($data['selling_price'] ?? $product->selling_price),
+            'tax_rate' => $priceFields !== [] && FinanceApprovalService::isFullGate()
+                ? $product->tax_rate
+                : ($data['tax_rate'] ?? $product->tax_rate),
             'low_stock_threshold' => array_key_exists('low_stock_threshold', $data) ? $data['low_stock_threshold'] : $product->low_stock_threshold,
             'requires_expiry' => $data['requires_expiry'] ?? $product->requires_expiry,
             'expiry_date' => array_key_exists('expiry_date', $data) ? $data['expiry_date'] : $product->expiry_date,
@@ -150,7 +199,10 @@ class ProductController extends Controller
 
         AuditLog::record('product.updated', 'product', $product->id, $product->only(['name', 'sku']));
 
-        return ApiResponse::success($product->load(['category', 'brand', 'department', 'unit', 'barcodes', 'variants'])->toApi(true), 'Product updated.');
+        return ApiResponse::success(
+            $product->load(['category', 'brand', 'department', 'unit', 'barcodes', 'variants'])->toApi(true),
+            $priceFields !== [] ? 'Product updated. Price change sent for finance approval.' : 'Product updated.',
+        );
     }
 
     public function destroy(Request $request, int $product)

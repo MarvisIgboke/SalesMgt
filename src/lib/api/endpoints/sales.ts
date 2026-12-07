@@ -3,6 +3,8 @@ import type { ApiEnvelope, Paginated, PaginationMeta } from '../types'
 
 export type SaleStatus =
   | 'completed'
+  | 'verified'
+  | 'awaiting_verification'
   | 'partially_refunded'
   | 'refunded'
   | 'cancelled'
@@ -18,6 +20,7 @@ export interface SaleListItem {
   user_id?: number | null
   sales_rep: string
   status: SaleStatus
+  verification_status?: 'pending' | 'verified' | 'rejected'
   payment_status: string
   subtotal: number
   discount_total: number

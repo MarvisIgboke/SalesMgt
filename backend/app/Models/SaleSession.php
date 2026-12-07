@@ -12,7 +12,7 @@ class SaleSession extends Model
     use BelongsToBusiness;
 
     protected $fillable = [
-        'business_id', 'branch_id', 'shift_id', 'user_id', 'closed_by', 'reference', 'status',
+        'business_id', 'branch_id', 'shift_id', 'user_id', 'closed_by', 'reference', 'status', 'approval_status',
         'opened_at', 'closed_at',
         'opening_balance', 'closing_amount', 'expected_cash', 'variance',
         'opening_stock_qty', 'opening_stock_value', 'closing_stock_qty', 'closing_stock_value', 'stock_variance',

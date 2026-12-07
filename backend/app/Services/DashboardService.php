@@ -29,7 +29,7 @@ class DashboardService
 
         $salesQuery = fn () => DB::table('sales')
             ->where('business_id', $business->id)
-            ->whereIn('status', ['completed', 'partially_refunded'])
+            ->whereIn('status', ['completed', 'verified', 'partially_refunded'])
             ->when($branchId, fn ($q) => $q->where('branch_id', $branchId));
 
         $salesAgg = $salesQuery()
@@ -186,7 +186,7 @@ class DashboardService
     {
         $rows = DB::table('sales')
             ->where('business_id', $businessId)
-            ->whereIn('status', ['completed', 'partially_refunded'])
+            ->whereIn('status', ['completed', 'verified', 'partially_refunded'])
             ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->where('created_at', '>=', now()->subDays(6)->startOfDay())
             ->groupBy('day')
@@ -211,7 +211,7 @@ class DashboardService
         return DB::table('branches')
             ->leftJoin('sales', function ($join) use ($from, $to) {
                 $join->on('sales.branch_id', '=', 'branches.id')
-                    ->whereIn('sales.status', ['completed', 'partially_refunded'])
+                    ->whereIn('sales.status', ['completed', 'verified', 'partially_refunded'])
                     ->whereBetween('sales.created_at', [$from, $to]);
             })
             ->where('branches.business_id', $businessId)
@@ -232,7 +232,7 @@ class DashboardService
         return DB::table('sales')
             ->join('users', 'users.id', '=', 'sales.user_id')
             ->where('sales.business_id', $businessId)
-            ->whereIn('sales.status', ['completed', 'partially_refunded'])
+            ->whereIn('sales.status', ['completed', 'verified', 'partially_refunded'])
             ->when($branchId, fn ($q) => $q->where('sales.branch_id', $branchId))
             ->whereBetween('sales.created_at', [$from, $to])
             ->groupBy('users.id', 'users.name')

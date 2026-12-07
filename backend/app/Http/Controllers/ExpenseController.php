@@ -12,9 +12,14 @@ use App\Support\ReferenceGenerator;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Services\FinanceApprovalService;
 
 class ExpenseController extends Controller
 {
+    public function __construct(private readonly FinanceApprovalService $finance)
+    {
+    }
+
     public function index(Request $request)
     {
         $this->authorizeView($request);
@@ -74,6 +79,16 @@ class ExpenseController extends Controller
             'submitted_by' => $request->user()->id,
             'expense_date' => $data['date'] ?? now()->toDateString(),
         ]);
+
+        $this->finance->request(
+            $request->user(),
+            'expense',
+            (int) $expense->id,
+            FinanceApprovalService::EXPENSE,
+            [],
+            [],
+            'Expense requires finance approval.',
+        );
 
         AuditLog::record('expense.created', 'expense', $expense->id, ['amount' => $expense->amount]);
 

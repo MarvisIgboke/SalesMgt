@@ -6,7 +6,12 @@ use App\Models\AuditLog;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
 use App\Models\CustomerTransaction;
+use App\Models\Expense;
+use App\Models\FinanceApproval;
 use App\Models\Payment;
+use App\Models\Product;
+use App\Models\SaleSession;
+use App\Models\Shift;
 use App\Models\Sale;
 use App\Models\SaleApproval;
 use App\Models\SaleItem;
@@ -14,6 +19,7 @@ use App\Models\SupplierAccount;
 use App\Models\SupplierInvoice;
 use App\Exceptions\ApiException;
 use App\Services\CustomerLedgerService;
+use App\Services\FinanceApprovalService;
 use App\Services\InventoryService;
 use App\Support\ApiResponse;
 use App\Support\ReferenceGenerator;
@@ -28,7 +34,161 @@ class FinanceController extends Controller
     public function __construct(
         private readonly InventoryService $inventory,
         private readonly CustomerLedgerService $ledger,
+        private readonly FinanceApprovalService $finance,
     ) {
+    }
+
+    public function requests(Request $request)
+    {
+        $this->authorize($request, ['finance.view', 'finance.payment_approve', 'finance.payment_reject']);
+
+        $status = (string) $request->query('status', 'pending');
+        $perPage = min(max((int) $request->query('per_page', 20), 1), 100);
+
+        $paginator = FinanceApproval::query()
+            ->with(['requester', 'approver'])
+            ->when($status !== 'all', fn ($q) => $q->where('status', $status))
+            ->orderByDesc('id')
+            ->paginate($perPage);
+
+        return ApiResponse::paginator(
+            $paginator,
+            map: fn (FinanceApproval $approval) => $this->presentRequest($approval),
+            extra: [
+                'mode' => FinanceApprovalService::mode(),
+                'summary' => [
+                    'pending_count' => FinanceApproval::query()->where('status', 'pending')->count(),
+                    'pending_amount' => (float) Sale::query()
+                        ->whereIn('id', FinanceApproval::query()->where('status', 'pending')->where('subject_type', 'sale')->pluck('subject_id'))
+                        ->sum('total'),
+                    'approved_count' => FinanceApproval::query()->where('status', 'approved')->count(),
+                    'rejected_count' => FinanceApproval::query()->where('status', 'rejected')->count(),
+                    'overdue_count' => FinanceApproval::query()
+                        ->where('status', 'pending')
+                        ->where('created_at', '<', now()->subDay())
+                        ->count(),
+                    'cleared_today_count' => FinanceApproval::query()
+                        ->where('status', 'approved')
+                        ->where('decided_at', '>=', now()->startOfDay())
+                        ->count(),
+                    'cleared_today_amount' => 0,
+                    'rejected_today_count' => FinanceApproval::query()
+                        ->where('status', 'rejected')
+                        ->where('decided_at', '>=', now()->startOfDay())
+                        ->count(),
+                    'rejected_today_amount' => 0,
+                    'oldest_pending_at' => FinanceApproval::query()
+                        ->where('status', 'pending')
+                        ->min('created_at'),
+                ],
+            ],
+        );
+    }
+
+    public function decideRequest(Request $request, int $approval)
+    {
+        $data = $request->validate([
+            'decision' => ['required', 'in:approved,rejected'],
+            'notes' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        if ($data['decision'] === 'approved') {
+            abort_unless($request->user()->can('finance.payment_approve'), 403);
+        } else {
+            abort_unless($request->user()->can('finance.payment_reject'), 403);
+        }
+
+        $record = FinanceApproval::query()->findOrFail($approval);
+        $decided = $this->finance->decide($record, $data['decision'], $request->user(), $data['notes'] ?? null);
+
+        return ApiResponse::success($this->presentRequest($decided), 'Decision recorded.');
+    }
+
+    public function updateSettings(Request $request)
+    {
+        abort_unless($request->user()->can('finance.reconcile') || $request->user()->hasRole('Business Admin'), 403);
+
+        $data = $request->validate([
+            'mode' => ['required', 'in:full_gate,verification_only'],
+        ]);
+
+        return ApiResponse::success(
+            ['mode' => $this->finance->setMode($data['mode'])],
+            'Finance approval mode updated.',
+        );
+    }
+
+    private function presentRequest(FinanceApproval $approval): array
+    {
+        $data = $approval->present();
+        $data['subject'] = null;
+
+        switch ($approval->subject_type) {
+            case 'sale':
+                $sale = Sale::query()->with(['customer', 'branch'])->find($approval->subject_id);
+                if ($sale !== null) {
+                    $data['subject'] = [
+                        'reference' => $sale->reference,
+                        'total' => (float) $sale->total,
+                        'status' => $sale->status,
+                        'verification_status' => $sale->verification_status,
+                        'customer' => $sale->customer?->name,
+                        'branch' => $sale->branch?->name,
+                    ];
+                }
+                break;
+            case 'expense':
+                $expense = Expense::query()->find($approval->subject_id);
+                if ($expense !== null) {
+                    $data['subject'] = [
+                        'reference' => $expense->reference,
+                        'description' => $expense->description,
+                        'total' => (float) $expense->amount,
+                        'status' => $expense->status,
+                    ];
+                }
+                break;
+            case 'product':
+                $product = Product::query()->find($approval->subject_id);
+                if ($product !== null) {
+                    $data['subject'] = [
+                        'reference' => $product->sku,
+                        'description' => $product->name,
+                        'status' => $product->is_active ? 'active' : 'inactive',
+                    ];
+                }
+                break;
+            case 'sale_session':
+                $session = SaleSession::query()->find($approval->subject_id);
+                if ($session !== null) {
+                    $data['subject'] = [
+                        'reference' => $session->reference,
+                        'status' => $session->status,
+                    ];
+                }
+                break;
+            case 'shift':
+                $shift = Shift::query()->find($approval->subject_id);
+                if ($shift !== null) {
+                    $data['subject'] = [
+                        'reference' => $shift->reference,
+                        'status' => $shift->status,
+                    ];
+                }
+                break;
+        }
+
+        // Aliases used by the existing finance desk UI.
+        $data['sale_reference'] = $data['subject']['reference'] ?? '';
+        $data['amount'] = $data['subject']['total'] ?? 0;
+        $data['payment_method'] = $approval->new_values['method'] ?? '—';
+        $data['branch_name'] = $approval->branch_id === null
+            ? ''
+            : (\App\Models\Branch::query()->whereKey($approval->branch_id)->value('name') ?? '');
+        $data['sales_rep'] = $approval->requester?->name ?? 'System';
+        $data['customer_name'] = $data['subject']['customer'] ?? null;
+
+        return $data;
     }
 
     public function approvals(Request $request)

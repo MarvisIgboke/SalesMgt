@@ -12,7 +12,7 @@ class Shift extends Model
     use BelongsToBusiness;
 
     protected $fillable = [
-        'business_id', 'branch_id', 'reference', 'user_id', 'closed_by', 'status',
+        'business_id', 'branch_id', 'reference', 'user_id', 'closed_by', 'status', 'approval_status',
         'assigned_user_ids', 'opened_at', 'closed_at',
         'opening_cash', 'expected_cash', 'actual_cash', 'variance',
         'opening_stock_qty', 'opening_stock_value', 'closing_stock_qty', 'closing_stock_value', 'stock_variance',

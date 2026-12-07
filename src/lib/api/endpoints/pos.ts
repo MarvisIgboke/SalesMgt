@@ -84,6 +84,7 @@ export interface AddItemInput {
 export interface UpdateItemInput {
   line_id: number
   quantity: number
+  discount?: number
 }
 
 export interface CartPayload {
@@ -137,13 +138,15 @@ export interface Receipt {
 }
 
 export interface SaleResult {
-  status: 'completed' | 'queued' | 'awaiting_approval'
+  status: 'completed' | 'queued' | 'awaiting_approval' | 'awaiting_verification'
   client_request_id: string
   sale?: {
     id: number
     reference: string
     receipt: Receipt
     approval: SaleApproval
+    verification_status?: 'pending' | 'verified' | 'rejected'
+    receipt_path?: string | null
   }
   message?: string
 }
@@ -171,6 +174,12 @@ export const posApi = {
 
   lookupBarcode: (barcode: string) =>
     http.get<ApiEnvelope<SellableProduct>>(`/pos/barcode/${encodeURIComponent(barcode)}`),
+
+  uploadReceipt: (saleId: number, file: File) => {
+    const form = new FormData()
+    form.append('receipt', file)
+    return http.post<ApiEnvelope<{ receipt_path: string }>>(`/pos/sales/${saleId}/receipt`, form)
+  },
 
   getCart: (reference?: string) =>
     http.get<ApiEnvelope<CartResponse>>('/pos/cart', {

@@ -20,6 +20,20 @@ export interface FinanceQueueItem {
   reason?: string | null
   notes?: string | null
   decided_at?: string | null
+  subject_type?: string
+  subject_id?: number
+  requested_by_name?: string | null
+  old_values?: Record<string, unknown>
+  new_values?: Record<string, unknown>
+  subject?: {
+    reference?: string
+    total?: number
+    status?: string
+    verification_status?: string
+    customer?: string | null
+    branch?: string | null
+    description?: string | null
+  } | null
 }
 
 export interface FinanceApprovalSummary {
@@ -47,13 +61,19 @@ export interface ApprovalAction {
 
 export const financeApi = {
   approvalsQueue: (params?: { page?: number; per_page?: number; status?: string }) =>
-    http.get<FinanceApprovalPage>('/finance/approvals', { params }),
+    http.get<FinanceApprovalPage & { meta: PaginationMeta & { mode?: string } }>(
+      '/finance/requests',
+      { params },
+    ),
 
   approve: (id: number, decision: 'approved' | 'rejected', notes?: string) =>
-    http.post<ApiEnvelope<FinanceQueueItem>>(`/finance/approvals/${id}`, {
+    http.post<ApiEnvelope<FinanceQueueItem>>(`/finance/requests/${id}/decide`, {
       decision,
       notes,
     }),
+
+  updateMode: (mode: 'full_gate' | 'verification_only') =>
+    http.put<ApiEnvelope<{ mode: 'full_gate' | 'verification_only' }>>('/finance/settings', { mode }),
 
   reconciliation: (params?: { page?: number; per_page?: number; status?: string }) =>
     http.get<Paginated<unknown>>('/finance/reconciliation', { params }),

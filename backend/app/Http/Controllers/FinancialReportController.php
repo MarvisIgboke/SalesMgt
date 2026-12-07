@@ -15,7 +15,7 @@ class FinancialReportController extends Controller
 {
     private const VAT_RATE = 7.5;
 
-    private const SALES_STATUSES = ['completed', 'partially_refunded'];
+    private const SALES_STATUSES = ['completed', 'verified', 'partially_refunded'];
 
     public function summary(Request $request)
     {
@@ -64,21 +64,21 @@ class FinancialReportController extends Controller
             $from = Carbon::parse($validated['from'])->startOfDay();
             $to = Carbon::parse($validated['to'])->endOfDay();
 
-            return [$from, $to, $from->format('M j').' – '.$to->format('M j')];
+            return [$from, $to, $from->format('M j').' â€“ '.$to->format('M j')];
         }
 
         return match ($period) {
-            'today' => [now()->startOfDay(), now()->endOfDay(), 'Today · '.now()->format('M j')],
+            'today' => [now()->startOfDay(), now()->endOfDay(), 'Today Â· '.now()->format('M j')],
             'week' => [
                 now()->startOfWeek(),
                 now()->endOfWeek(),
-                'WTD ('.now()->startOfWeek()->format('M j').' – '.now()->endOfWeek()->format('M j').')',
+                'WTD ('.now()->startOfWeek()->format('M j').' â€“ '.now()->endOfWeek()->format('M j').')',
             ],
             'month' => [now()->startOfMonth(), now()->endOfMonth(), now()->format('F Y')],
             default => [
                 now()->startOfMonth(),
                 now()->endOfDay(),
-                'MTD ('.now()->startOfMonth()->format('M j').' – '.now()->format('M j').')',
+                'MTD ('.now()->startOfMonth()->format('M j').' â€“ '.now()->format('M j').')',
             ],
         };
     }
@@ -213,9 +213,9 @@ class FinancialReportController extends Controller
             ->get();
 
         $buckets = [
-            'counter' => ['key' => 'counter', 'label' => 'Counter · POS', 'amount' => 0.0, 'orders' => 0],
-            'b2b' => ['key' => 'b2b', 'label' => 'B2B · Accounts', 'amount' => 0.0, 'orders' => 0],
-            'digital' => ['key' => 'digital', 'label' => 'Card · Transfer', 'amount' => 0.0, 'orders' => 0],
+            'counter' => ['key' => 'counter', 'label' => 'Counter Â· POS', 'amount' => 0.0, 'orders' => 0],
+            'b2b' => ['key' => 'b2b', 'label' => 'B2B Â· Accounts', 'amount' => 0.0, 'orders' => 0],
+            'digital' => ['key' => 'digital', 'label' => 'Card Â· Transfer', 'amount' => 0.0, 'orders' => 0],
         ];
 
         if ($sales->isNotEmpty()) {

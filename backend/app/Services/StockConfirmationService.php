@@ -222,7 +222,7 @@ class StockConfirmationService
             $soldQty = (float) SaleItem::query()
                 ->whereIn('sale_id', Sale::query()
                     ->where('sale_session_id', $session->id)
-                    ->whereIn('status', ['completed', 'partially_refunded'])
+                    ->whereIn('status', ['completed', 'verified', 'partially_refunded'])
                     ->pluck('id'))
                 ->sum('quantity');
 
@@ -292,10 +292,10 @@ class StockConfirmationService
 
             foreach ($discrepancies as $line) {
                 $reason = sprintf(
-                    'Stock count variance — %s (%s)%s',
+                    'Stock count variance â€” %s (%s)%s',
                     $count->reference,
                     $count->phase,
-                    $line->note ? ' — '.$line->note : '',
+                    $line->note ? ' â€” '.$line->note : '',
                 );
 
                 $adjustment = $this->inventory->adjust(
@@ -467,7 +467,7 @@ class StockConfirmationService
         if ($phase === 'close' && $session !== null) {
             $saleIds = Sale::query()
                 ->where('sale_session_id', $session->id)
-                ->whereIn('status', ['completed', 'partially_refunded'])
+                ->whereIn('status', ['completed', 'verified', 'partially_refunded'])
                 ->pluck('id');
 
             $soldByLine = SaleItem::query()

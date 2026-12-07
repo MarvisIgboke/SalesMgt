@@ -468,10 +468,8 @@ function DecideDialog({
 }) {
   const [notes, setNotes] = useState('')
 
-  const preview =
-    row && row.balance_before !== null && row.balance_before !== undefined
-      ? row.balance_before + row.quantity
-      : null
+  const onHand = row?.current_stock_qty ?? null
+  const preview = onHand !== null ? onHand + row!.quantity : null
 
   return (
     <Dialog
@@ -508,7 +506,7 @@ function DecideDialog({
               <div className="rounded-xl border border-border bg-surface-elevated p-3">
                 <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">On hand now</span>
                 <span className="mt-1 block font-mono text-lg font-bold tabular-nums text-foreground">
-                  {row.balance_before !== null && row.balance_before !== undefined ? formatNumber(row.balance_before) : '—'}
+                  {onHand !== null ? formatNumber(onHand) : '—'}
                 </span>
               </div>
               <div className="rounded-xl border border-border bg-surface-elevated p-3">

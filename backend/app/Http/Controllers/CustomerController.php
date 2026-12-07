@@ -34,7 +34,7 @@ class CustomerController extends Controller
 
         $paginator = Customer::query()
             ->with('account')
-            ->withSum(['sales as total_purchases' => fn ($q) => $q->whereIn('status', ['completed', 'partially_refunded'])], 'total')
+            ->withSum(['sales as total_purchases' => fn ($q) => $q->whereIn('status', ['completed', 'verified', 'partially_refunded'])], 'total')
             ->when($request->filled('search'), function ($query) use ($request) {
                 $term = '%'.$request->string('search').'%';
                 $query->where(fn ($q) => $q->where('name', 'like', $term)
@@ -64,7 +64,7 @@ class CustomerController extends Controller
             ->orderBy('name')
             ->get();
 
-        $completed = ['completed', 'partially_refunded'];
+        $completed = ['completed', 'verified', 'partially_refunded'];
         $since30 = now()->subDays(30);
         $since60 = now()->subDays(60);
         $weekAgo = now()->subDays(7);

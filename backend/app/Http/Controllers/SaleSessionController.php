@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\ApiException;
 use App\Models\AuditLog;
+use App\Models\FinanceApproval;
 use App\Models\SaleSession;
 use App\Models\SaleSessionStockCount;
+use App\Services\FinanceApprovalService;
 use App\Services\SaleSessionService;
 use App\Services\StockConfirmationService;
 use App\Support\ApiResponse;
@@ -17,6 +19,7 @@ class SaleSessionController extends Controller
     public function __construct(
         private readonly SaleSessionService $sessions,
         private readonly StockConfirmationService $stocks,
+        private readonly FinanceApprovalService $finance,
     ) {
     }
 
@@ -70,6 +73,43 @@ class SaleSessionController extends Controller
             'closing_amount' => ['required', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string', 'max:255'],
         ]));
+
+        if (\App\Services\ShiftService::stockConfirmationRequired() && empty($data['stock_confirmation'])) {
+            throw new ApiException('STOCK_CONFIRMATION_REQUIRED', 'Confirm your physical stock before closing a sale.', 422);
+        }
+
+        if (FinanceApprovalService::isFullGate()) {
+            $pending = FinanceApproval::query()
+                ->where('subject_type', 'sale_session')
+                ->where('subject_id', $saleSession->id)
+                ->where('status', 'pending')
+                ->exists();
+
+            if ($pending) {
+                throw new ApiException('APPROVAL_PENDING', 'This sale close is already awaiting finance approval.', 422);
+            }
+
+            $this->finance->request(
+                $request->user(),
+                'sale_session',
+                (int) $saleSession->id,
+                FinanceApprovalService::SESSION_CLOSE,
+                [
+                    'closing_amount' => (float) $data['closing_amount'],
+                    'notes' => $data['notes'] ?? null,
+                    'stock_confirmation' => $data['stock_confirmation'] ?? [],
+                ],
+                [],
+                'Sale session close requires finance approval.',
+            );
+
+            $saleSession->forceFill(['approval_status' => 'pending'])->save();
+
+            return ApiResponse::success(
+                $this->sessions->present($saleSession->fresh(['shift', 'branch', 'user'])),
+                'Sale close submitted for finance approval.',
+            );
+        }
 
         [$closed, $reconciliation] = $this->sessions->close(
             $saleSession,

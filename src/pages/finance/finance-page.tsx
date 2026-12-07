@@ -51,6 +51,14 @@ import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
 import { usePermissions } from '@/lib/use-permissions'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 
 type FinanceSection = 'approvals' | 'receivables' | 'reconciliation'
 
@@ -61,6 +69,13 @@ const KIND_LABEL: Record<string, string> = {
   purchase: 'PO Disbursal',
   po: 'PO Disbursal',
   flagged: 'Flagged',
+  sale_verification: 'Sale Verification',
+  credit_sale: 'Credit Sale',
+  discount_sale: 'Discount Sale',
+  price_change: 'Price Change',
+  expense: 'Expense',
+  sale_session_close: 'Sale Session Close',
+  shift_close: 'Shift Close',
 }
 
 const STATUS_TABS: { value: string; label: string }[] = [
@@ -186,6 +201,19 @@ function ApprovalsDesk() {
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [detail, setDetail] = useState<FinanceQueueItem | null>(null)
 
+  const roles = useAuthStore((s) => s.session?.user.roles ?? [])
+  const canChangeMode = can('finance.reconcile') || roles.includes('Business Admin')
+
+  const setMode = useMutation({
+    mutationFn: (next: 'full_gate' | 'verification_only') => financeApi.updateMode(next),
+    onSuccess: () => {
+      toast.success('Finance approval mode updated')
+      void queryClient.invalidateQueries({ queryKey: ['finance', 'approvals'] })
+    },
+    onError: (err) =>
+      toast.error(err instanceof ApiError ? err.message : 'Could not update mode'),
+  })
+
   const { data, isFetching, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['finance', 'approvals', { page, status }],
     queryFn: () =>
@@ -197,6 +225,7 @@ function ApprovalsDesk() {
     placeholderData: (prev) => prev,
   })
 
+  const mode = data?.meta?.mode ?? 'full_gate'
   const rows = useMemo(() => data?.data ?? [], [data])
   const summary = data?.meta?.summary ?? EMPTY_SUMMARY
 
@@ -297,6 +326,32 @@ function ApprovalsDesk() {
 
   return (
     <div className="space-y-5">
+      {canChangeMode && (
+        <Card className="border-primary/20 bg-primary/[0.03]">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div>
+              <p className="text-sm font-semibold text-foreground">Finance approval mode</p>
+              <p className="text-xs text-muted-foreground">
+                Full gate waits for finance before stock and payments are finalized. Verification only completes
+                the sale immediately and records a finance verification request.
+              </p>
+            </div>
+            <Select
+              value={mode}
+              onValueChange={(value) => setMode.mutate(value as 'full_gate' | 'verification_only')}
+            >
+              <SelectTrigger className="h-9 w-[220px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="full_gate">Full gate (default)</SelectItem>
+                <SelectItem value="verification_only">Verification only</SelectItem>
+              </SelectContent>
+            </Select>
+          </CardContent>
+        </Card>
+      )}
+
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile
           icon={Clock}

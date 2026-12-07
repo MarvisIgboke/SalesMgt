@@ -89,7 +89,7 @@ class BusinessController extends Controller
         $gmv = $branchIds === [] ? null : DB::table('sales')
             ->where('business_id', $businessId)
             ->whereIn('branch_id', $branchIds)
-            ->whereIn('status', ['completed', 'partially_refunded'])
+            ->whereIn('status', ['completed', 'verified', 'partially_refunded'])
             ->where('created_at', '>=', $since)
             ->selectRaw('COALESCE(SUM(total), 0) AS value, COUNT(*) AS orders')
             ->first();
@@ -118,7 +118,7 @@ class BusinessController extends Controller
         $todaySales = $branchIds === [] ? collect() : DB::table('sales')
             ->where('business_id', $businessId)
             ->whereIn('branch_id', $branchIds)
-            ->whereIn('status', ['completed', 'partially_refunded'])
+            ->whereIn('status', ['completed', 'verified', 'partially_refunded'])
             ->where('created_at', '>=', $todayStart)
             ->groupBy('branch_id')
             ->selectRaw('branch_id, COALESCE(SUM(total), 0) AS value, COUNT(*) AS orders')

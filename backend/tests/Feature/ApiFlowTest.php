@@ -23,6 +23,7 @@ class ApiFlowTest extends TestCase
         parent::setUp();
 
         $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->setFinanceMode('verification_only');
     }
 
     public function test_health_endpoint_and_login_return_success(): void

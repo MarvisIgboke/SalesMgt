@@ -3,11 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\ApiException;
+use App\Models\AuditLog;
 use App\Models\Sale;
 use App\Services\PosService;
 use App\Support\ApiResponse;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class PosController extends Controller
 {
@@ -72,11 +74,21 @@ class PosController extends Controller
 
         $data = $request->validate([
             'quantity' => ['required', 'numeric'],
+            'discount' => ['nullable', 'numeric', 'min:0'],
             'reference' => ['nullable', 'string'],
         ]);
 
+        if (array_key_exists('discount', $data) && $data['discount'] !== null && ! $request->user()->can('sales.discount')) {
+            abort(403, 'You do not have permission to apply discounts.');
+        }
+
         $cart = $this->pos->resolveCart($data['reference'] ?? null, $request->user(), $this->branchId($request));
-        $cart = $this->pos->updateItem($cart, $line, (float) $data['quantity']);
+        $cart = $this->pos->updateItem(
+            $cart,
+            (int) $line,
+            (float) $data['quantity'],
+            $data['discount'] === null ? null : (float) $data['discount'],
+        );
 
         return ApiResponse::success($this->pos->presentCart($cart, $request->user()));
     }
@@ -115,6 +127,29 @@ class PosController extends Controller
         $cart = $this->pos->resolveCart($data['reference'] ?? null, $request->user(), $this->branchId($request));
 
         return ApiResponse::success($this->pos->presentCart($cart, $request->user()));
+    }
+
+    public function uploadReceipt(Request $request, Sale $sale)
+    {
+        $this->authorize($request, ['sales.create', 'sales.view']);
+
+        if ((int) $sale->user_id !== (int) $request->user()->id && ! $request->user()->can('shifts.operate')) {
+            abort(403, 'Only the owning sales representative can attach a receipt.');
+        }
+
+        $data = $request->validate([
+            'receipt' => ['required', 'file', 'max:4096', 'mimes:jpg,jpeg,png,pdf,webp'],
+        ]);
+
+        $path = $request->file('receipt')->store('receipts', 'public');
+        $sale->forceFill(['receipt_path' => '/storage/'.$path])->save();
+
+        AuditLog::record('sale.receipt_uploaded', 'sale', $sale->id, ['receipt_path' => $sale->receipt_path]);
+
+        return ApiResponse::success(
+            ['receipt_path' => $sale->receipt_path],
+            'Payment evidence attached.',
+        );
     }
 
     public function charge(Request $request)

@@ -201,7 +201,7 @@ class SaleSessionService
 
         $saleIds = Sale::query()
             ->where('sale_session_id', $session->id)
-            ->whereIn('status', ['completed', 'partially_refunded'])
+            ->whereIn('status', ['completed', 'verified', 'partially_refunded'])
             ->pluck('id');
 
         $payments = Payment::query()
@@ -225,7 +225,7 @@ class SaleSessionService
 
         $salesTotal = (float) Sale::query()
             ->where('sale_session_id', $session->id)
-            ->whereIn('status', ['completed', 'partially_refunded'])
+            ->whereIn('status', ['completed', 'verified', 'partially_refunded'])
             ->sum('total');
 
         $salesCount = (int) $saleIds->count();

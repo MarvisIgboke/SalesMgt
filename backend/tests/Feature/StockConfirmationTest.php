@@ -24,6 +24,7 @@ class StockConfirmationTest extends TestCase
     {
         parent::setUp();
         $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->setFinanceMode('verification_only');
     }
 
     public function test_template_includes_only_products_in_the_rep_department(): void

@@ -50,8 +50,15 @@ export function usePosCart() {
   })
 
   const updateItem = useMutation({
-    mutationFn: ({ lineId, quantity }: { lineId: number; quantity: number }) =>
-      posApi.updateItem({ line_id: lineId, quantity }, cartReference ?? undefined),
+    mutationFn: ({
+      lineId,
+      quantity,
+      discount,
+    }: {
+      lineId: number
+      quantity: number
+      discount?: number
+    }) => posApi.updateItem({ line_id: lineId, quantity, discount }, cartReference ?? undefined),
     onSuccess: ({ data }) => applyCart(data),
   })
 

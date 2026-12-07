@@ -88,7 +88,7 @@ class StaffController extends Controller
 
         $todaySales = DB::table('sales')
             ->where('business_id', $businessId)
-            ->whereIn('status', ['completed', 'partially_refunded'])
+            ->whereIn('status', ['completed', 'verified', 'partially_refunded'])
             ->where('created_at', '>=', $todayStart)
             ->groupBy('user_id')
             ->selectRaw('user_id, COALESCE(SUM(total), 0) AS value, COUNT(*) AS orders')

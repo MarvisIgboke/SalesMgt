@@ -38,7 +38,7 @@ class ShiftService
     }
 
     /**
-     * All sales rung up on a shift — regardless of which sales representative
+     * All sales rung up on a shift â€” regardless of which sales representative
      * (or the manager) took them. The shift total is the sum of every rep's
      * sales, so grouping is by shift_id rather than the shift opener's user_id.
      *
@@ -48,7 +48,7 @@ class ShiftService
     {
         return $this->saleIdCache[(int) $shift->id] ??= Sale::query()
             ->where('shift_id', $shift->id)
-            ->whereIn('status', ['completed', 'partially_refunded'])
+            ->whereIn('status', ['completed', 'verified', 'partially_refunded'])
             ->pluck('id');
     }
 
@@ -259,7 +259,7 @@ class ShiftService
 
         $salesQuery = fn () => Sale::query()
             ->where('shift_id', $shift->id)
-            ->whereIn('status', ['completed', 'partially_refunded']);
+            ->whereIn('status', ['completed', 'verified', 'partially_refunded']);
 
         $salesTotal = (float) $salesQuery()->sum('total');
         $transactionCount = (int) $salesQuery()->count();
@@ -294,7 +294,7 @@ class ShiftService
 
         $sales = Sale::query()
             ->whereIn('shift_id', $shiftIds)
-            ->whereIn('status', ['completed', 'partially_refunded'])
+            ->whereIn('status', ['completed', 'verified', 'partially_refunded'])
             ->get(['id', 'shift_id', 'total']);
 
         $salesByShift = $sales->groupBy('shift_id');

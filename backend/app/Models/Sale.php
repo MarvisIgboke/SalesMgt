@@ -13,9 +13,9 @@ class Sale extends Model
 
     protected $fillable = [
         'business_id', 'branch_id', 'shift_id', 'sale_session_id', 'reference', 'client_request_id', 'customer_id',
-        'user_id', 'status', 'subtotal', 'discount_total', 'tax_total', 'total',
+        'user_id', 'status', 'verification_status', 'subtotal', 'discount_total', 'tax_total', 'total',
         'currency', 'payment_status', 'paid_amount', 'change_due', 'requires_approval',
-        'approval_state', 'held_until', 'notes',
+        'approval_state', 'held_until', 'notes', 'receipt_path',
     ];
 
     protected function casts(): array

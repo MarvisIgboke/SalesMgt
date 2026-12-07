@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Minus, Plus, AlertTriangle, Trash2 } from 'lucide-react'
 import { customersApi, type Customer } from '@/lib/api/endpoints/customers'
@@ -15,6 +16,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { cn, formatCurrency } from '@/lib/utils'
+import { Input } from '@/components/ui/input'
+import { usePermissions } from '@/lib/use-permissions'
 
 interface CartPanelProps {
   onPay: () => void
@@ -25,6 +28,8 @@ interface CartPanelProps {
 
 export function CartPanel({ onPay, paying, blocked = false, blockedReason }: CartPanelProps) {
   const { cart, cartLoading, updateItem, removeItem, setCustomer } = usePosCart()
+  const { can } = usePermissions()
+  const canDiscount = can('sales.discount')
 
   const customersQuery = useQuery({
     queryKey: ['customers', 'simple'],
@@ -94,6 +99,20 @@ export function CartPanel({ onPay, paying, blocked = false, blockedReason }: Car
                   )}
                 </p>
                 <p className="truncate font-mono text-[10px] text-muted-foreground">{item.sku}</p>
+                {canDiscount && (
+                  <div className="mt-1 flex items-center gap-1.5">
+                    <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                      Discount
+                    </span>
+                    <LineDiscount
+                      lineId={item.id}
+                      quantity={item.quantity}
+                      value={item.discount ?? 0}
+                      onCommit={(discount) => updateItem.mutate({ lineId: item.id, quantity: item.quantity, discount })}
+                      disabled={updateItem.isPending}
+                    />
+                  </div>
+                )}
                 <div className="mt-1 flex items-center gap-1.5">
                   <span className="text-sm font-semibold text-foreground">
                     {formatCurrency(item.line_total)}
@@ -203,6 +222,49 @@ export function CartPanel({ onPay, paying, blocked = false, blockedReason }: Car
         )}
       </div>
     </div>
+  )
+}
+
+function LineDiscount({
+  lineId,
+  quantity,
+  value,
+  onCommit,
+  disabled,
+}: {
+  lineId: number
+  quantity: number
+  value: number
+  onCommit: (discount: number) => void
+  disabled?: boolean
+}) {
+  const [draft, setDraft] = useState(value ? String(value) : '')
+
+  const commit = () => {
+    const next = Math.max(0, Number(draft) || 0)
+    if (next !== value) onCommit(next)
+  }
+
+  return (
+    <Input
+      key={`${lineId}-${quantity}-${value}`}
+      type="number"
+      min={0}
+      step="0.01"
+      value={draft}
+      disabled={disabled}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          commit()
+        }
+      }}
+      placeholder="0.00"
+      aria-label={`Discount for line ${lineId}`}
+      className="h-7 w-24 text-xs"
+    />
   )
 }
 

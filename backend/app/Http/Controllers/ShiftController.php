@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\ApiException;
+use App\Models\FinanceApproval;
 use App\Models\Shift;
 use App\Models\User;
+use App\Services\FinanceApprovalService;
 use App\Services\ShiftService;
 use App\Models\AuditLog;
 use App\Support\ApiResponse;
@@ -14,8 +16,10 @@ use Illuminate\Support\Carbon;
 
 class ShiftController extends Controller
 {
-    public function __construct(private readonly ShiftService $shifts)
-    {
+    public function __construct(
+        private readonly ShiftService $shifts,
+        private readonly FinanceApprovalService $finance,
+    ) {
     }
 
     public function config(Request $request)
@@ -166,6 +170,38 @@ class ShiftController extends Controller
 
         if (! $request->user()->hasBranchAccess($shift->branch_id)) {
             throw new ApiException('BRANCH_ACCESS', 'You do not have access to this branch.', 403);
+        }
+
+        if (FinanceApprovalService::isFullGate()) {
+            $pending = FinanceApproval::query()
+                ->where('subject_type', 'shift')
+                ->where('subject_id', $shift->id)
+                ->where('status', 'pending')
+                ->exists();
+
+            if ($pending) {
+                throw new ApiException('APPROVAL_PENDING', 'This shift close is already awaiting finance approval.', 422);
+            }
+
+            $this->finance->request(
+                $request->user(),
+                'shift',
+                (int) $shift->id,
+                FinanceApprovalService::SHIFT_CLOSE,
+                [
+                    'actual_cash' => isset($data['actual_cash']) ? (float) $data['actual_cash'] : null,
+                    'notes' => $data['notes'] ?? null,
+                ],
+                [],
+                'Shift close requires finance approval.',
+            );
+
+            $shift->forceFill(['approval_status' => 'pending'])->save();
+
+            return ApiResponse::success(
+                $this->present($shift->load(['branch', 'user'])),
+                'Shift close submitted for finance approval.',
+            );
         }
 
         [$closed, $reconciliation] = $this->shifts->close(
