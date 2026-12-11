@@ -98,6 +98,7 @@ interface ProductFormState {
   low_stock_threshold: string
   requires_expiry: boolean
   expiry_date: string
+  freshness_days: string
   is_active: boolean
   barcodes: string
   image: File | null
@@ -116,6 +117,7 @@ const EMPTY_FORM: ProductFormState = {
   low_stock_threshold: '',
   requires_expiry: false,
   expiry_date: '',
+  freshness_days: '',
   is_active: true,
   barcodes: '',
   image: null,
@@ -136,6 +138,7 @@ function toForm(product: Product): ProductFormState {
       product.low_stock_threshold != null ? String(product.low_stock_threshold) : '',
     requires_expiry: product.requires_expiry,
     expiry_date: product.expiry_date ? product.expiry_date.slice(0, 10) : '',
+    freshness_days: product.freshness_days ? String(product.freshness_days) : '',
     is_active: product.is_active,
     barcodes: '',
     image: null,
@@ -1203,6 +1206,7 @@ function ProductEditorDialog({
         form.low_stock_threshold !== '' ? Number(form.low_stock_threshold) : null,
       requires_expiry: form.requires_expiry,
       expiry_date: form.expiry_date || null,
+      freshness_days: form.freshness_days ? Number(form.freshness_days) : null,
       is_active: form.is_active,
     }
     if (!product) input.barcodes = parseBarcodes(form.barcodes)
@@ -1438,6 +1442,23 @@ function ProductEditorDialog({
             />
             <p className="text-xs text-muted-foreground">
               Drives the Expiry Manager. Leave blank for non-perishable items.
+            </p>
+          </div>
+
+          <div className="grid gap-2">
+            <Label htmlFor="product-freshness-days">Freshness window (days)</Label>
+            <Input
+              id="product-freshness-days"
+              type="number"
+              min={1}
+              max={3650}
+              value={form.freshness_days}
+              onChange={(e) => set({ freshness_days: e.target.value })}
+              placeholder="e.g. 10"
+            />
+            <p className="text-xs text-muted-foreground">
+              Counts from the date stock was received. Products past this window appear as overdue in the Expiry
+              Manager and raise a notification.
             </p>
           </div>
 

@@ -175,6 +175,7 @@ export interface ExpirySummary {
   near: ExpiryRiskBucketStat
   at_risk: ExpiryRiskBucketStat
   stable: ExpiryRiskBucketStat
+  overdue_freshness: ExpiryRiskBucketStat
   all: ExpiryRiskBucketStat
 }
 
@@ -198,6 +199,13 @@ export interface ExpiryBatch {
   days_remaining: number | null
   expiry_status: string
   bucket: ExpiryRiskBucket
+  expired?: boolean
+  stocked_at?: string | null
+  stock_age_days?: number | null
+  freshness_days?: number | null
+  freshness_expiry_date?: string | null
+  days_to_freshness_expiry?: number | null
+  freshness_expired?: boolean
 }
 
 export interface ExpiryBatchesResponse extends Paginated<ExpiryBatch> {

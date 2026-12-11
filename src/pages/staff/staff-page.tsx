@@ -1023,6 +1023,7 @@ function MemberDialog({
   const [name, setName] = useState(member?.name ?? '')
   const [email, setEmail] = useState(member?.email ?? '')
   const [phone, setPhone] = useState(member?.phone ?? '')
+  const [salary, setSalary] = useState(member ? String(member.salary ?? 0) : '')
   const [password, setPassword] = useState('')
   const [isActive, setIsActive] = useState(member?.is_active ?? true)
   const [selectedRoles, setSelectedRoles] = useState<string[]>(member?.roles ?? [])
@@ -1078,6 +1079,7 @@ function MemberDialog({
       name: name.trim(),
       email: email.trim(),
       phone: phone.trim() || undefined,
+      salary: Number(salary) || 0,
       roles: selectedRoles,
       branch_ids: selectedBranches,
       department_id: departmentId,
@@ -1094,6 +1096,7 @@ function MemberDialog({
   const canSave =
     name.trim().length > 0 &&
     email.trim().length > 0 &&
+    Number(salary) >= 0 &&
     (!needsDepartment || departmentId != null)
 
   return (
@@ -1143,6 +1146,22 @@ function MemberDialog({
               onChange={(e) => setPhone(e.target.value)}
               placeholder="+234 800 000 0000"
             />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="staff-salary">Monthly salary</Label>
+            <Input
+              id="staff-salary"
+              type="number"
+              min={0}
+              step="0.01"
+              value={salary}
+              onChange={(e) => setSalary(e.target.value)}
+              placeholder="0.00"
+              required
+            />
+            <p className="text-xs text-muted-foreground">
+              Used when creating salary expenses in Accounting.
+            </p>
           </div>
           {!member && (
             <div className="grid gap-2">

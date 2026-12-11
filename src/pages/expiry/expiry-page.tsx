@@ -345,6 +345,25 @@ function MetricGrid({
 
   return (
     <div className="grid grid-cols-2 gap-2.5">
+      <div className="relative overflow-hidden rounded-2xl border border-warning/30 bg-warning/5 p-3.5">
+        <div className="pointer-events-none absolute -bottom-4 -right-4 h-16 w-16 rounded-full bg-warning/10 blur-lg" />
+        <div className="flex items-center justify-between">
+          <span className="flex items-center gap-1 font-mono text-[9px] font-semibold uppercase tracking-wider text-warning">
+            <Clock className="h-3.5 w-3.5" /> Freshness Overdue
+          </span>
+          <span className="rounded bg-warning/20 px-1.5 py-0.5 font-mono text-[10px] font-medium text-warning">
+            {dim ?? `${formatNumber(summary?.overdue_freshness.count ?? 0)} products`}
+          </span>
+        </div>
+        <div className="mt-1.5 font-mono text-base font-bold tracking-tight text-foreground">
+          {dim ?? formatCurrency(summary?.overdue_freshness.value ?? 0)}
+        </div>
+        <div className="mt-1 flex items-center justify-between border-t border-border/60 pt-1 font-mono text-[10px] text-muted-foreground">
+          <span>stock age &gt; freshness window</span>
+          <span>{loading ? '' : `${formatNumber(summary?.overdue_freshness.quantity ?? 0)} units`}</span>
+        </div>
+      </div>
+
       {cards.map(({ bucket, note }) => {
         const meta = BUCKET_META[bucket]
         const stat = summary?.[bucket]
@@ -528,6 +547,11 @@ function BatchCard({
             <span className={cn('flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider', meta.chip)}>
               {bucketIcon(row.bucket, 'h-3 w-3')} {expired ? `Expired ${formatDate(row.expiry_date)}` : `${meta.short} • ${daysLabel(row)}`}
             </span>
+            {row.freshness_expired && (
+              <span className="rounded bg-warning/20 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-warning">
+                Freshness overdue
+              </span>
+            )}
             {row.branch_name && <span className="font-mono text-[10px] text-muted-foreground">{row.branch_name}</span>}
           </div>
           <h3 className="mt-1 truncate text-sm font-semibold text-foreground">{row.product_name}</h3>
@@ -554,8 +578,10 @@ function BatchCard({
 
       <div className="my-2 grid grid-cols-3 gap-1 rounded-lg bg-surface-sunken p-2">
         <div>
-          <span className="block font-mono text-[9px] uppercase text-muted-foreground">Stocked</span>
-          <span className="block font-mono text-xs font-semibold text-foreground">{formatNumber(row.quantity_available)}</span>
+          <span className="block font-mono text-[9px] uppercase text-muted-foreground">Stocked on</span>
+          <span className="block font-mono text-xs font-semibold text-foreground">
+            {row.stocked_at ? formatDate(row.stocked_at) : '—'}
+          </span>
         </div>
         <div>
           <span className="block font-mono text-[9px] uppercase text-muted-foreground">Unit Cost</span>
@@ -576,6 +602,22 @@ function BatchCard({
           Exp {row.expiry_date ? formatDate(row.expiry_date) : '—'} • {daysLabel(row)}
         </span>
       </div>
+
+      {row.freshness_days != null && (
+        <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg bg-surface-sunken px-2.5 py-1.5 font-mono text-[10px]">
+          <span className={row.freshness_expired ? 'text-warning' : 'text-muted-foreground'}>
+            Freshness {row.freshness_days}d
+            {row.freshness_expiry_date ? ` • good until ${formatDate(row.freshness_expiry_date)}` : ''}
+          </span>
+          <span className="shrink-0 text-muted-foreground">
+            {row.days_to_freshness_expiry == null
+              ? '—'
+              : row.days_to_freshness_expiry < 0
+                ? `${Math.abs(row.days_to_freshness_expiry)}d overdue`
+                : `${row.days_to_freshness_expiry}d left`}
+          </span>
+        </div>
+      )}
 
       <div className="mt-3 grid grid-cols-2 gap-2">
         <Button variant="secondary" className="h-9" onClick={onTrace}>

@@ -8,6 +8,7 @@ use App\Models\BusinessSetting;
 use App\Models\Customer;
 use App\Models\ExpenseApproval;
 use App\Models\FinanceApproval;
+use App\Models\Income;
 use App\Models\Notification;
 use App\Models\Payment;
 use App\Models\Product;
@@ -43,6 +44,10 @@ class FinanceApprovalService
     public const SESSION_CLOSE = 'sale_session_close';
 
     public const SHIFT_CLOSE = 'shift_close';
+
+    public const INCOME = 'income';
+
+    public const SALARY_EXPENSE = 'salary_expense';
 
     public function __construct(
         private readonly InventoryService $inventory,
@@ -158,6 +163,14 @@ class FinanceApprovalService
             case 'expense':
                 $this->finalizeExpense($approval, $approver);
                 break;
+            case 'income':
+                app(IncomeService::class)->decide(
+                    Income::query()->findOrFail($approval->subject_id),
+                    'approved',
+                    $approver,
+                    $approval->notes,
+                );
+                break;
             case 'product':
                 $this->applyPriceChange($approval);
                 break;
@@ -230,6 +243,8 @@ class FinanceApprovalService
             'paid_amount' => $method === 'credit' ? 0 : (float) $sale->total,
             'approval_state' => $state,
         ])->save();
+
+        app(IncomeService::class)->postSaleIncome($sale, $approver->id);
     }
 
     private function finalizeExpense(FinanceApproval $approval, User $approver): void
@@ -247,6 +262,21 @@ class FinanceApprovalService
             'decision' => 'approved',
             'notes' => $approval->notes,
         ]);
+
+        app(AccountingService::class)->postOnce(
+            'debit',
+            'expense',
+            $expense->category?->name,
+            $expense->reference,
+            (float) $expense->amount,
+            'expense',
+            (int) $expense->id,
+            (int) $expense->branch_id,
+            $approver->id,
+            $expense->expense_date instanceof \Illuminate\Support\Carbon
+                ? $expense->expense_date
+                : \Illuminate\Support\Carbon::parse((string) ($expense->expense_date ?? $expense->created_at)),
+        );
     }
 
     private function applyPriceChange(FinanceApproval $approval): void
@@ -277,6 +307,9 @@ class FinanceApprovalService
                 break;
             case 'expense':
                 \App\Models\Expense::query()->whereKey($approval->subject_id)->update(['status' => 'rejected']);
+                break;
+            case 'income':
+                Income::query()->whereKey($approval->subject_id)->update(['status' => 'rejected']);
                 break;
             case 'sale_session':
                 SaleSession::query()->whereKey($approval->subject_id)->update(['approval_status' => 'rejected']);

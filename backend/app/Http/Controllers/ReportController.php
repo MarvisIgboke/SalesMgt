@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
+use App\Services\EndOfDayReportService;
 use App\Services\ReportService;
 use App\Support\ApiResponse;
 use Illuminate\Http\Request;
@@ -9,8 +11,32 @@ use Illuminate\Support\Facades\Storage;
 
 class ReportController extends Controller
 {
-    public function __construct(private readonly ReportService $reports)
+    public function __construct(
+        private readonly ReportService $reports,
+        private readonly EndOfDayReportService $endOfDay,
+    ) {
+    }
+
+    public function endOfDay(Request $request)
     {
+        abort_unless($request->user()->can('reports.view'), 403);
+
+        $data = $request->validate([
+            'date' => ['nullable', 'date'],
+            'branch_id' => ['nullable', 'integer'],
+        ]);
+
+        $date = $data['date'] ?? now()->toDateString();
+        $branchId = $data['branch_id'] ?? null;
+        $report = $this->endOfDay->build($date, $branchId !== null ? (int) $branchId : null);
+
+        AuditLog::record('report.end_of_day_generated', 'report', null, [
+            'date' => $date,
+            'branch_id' => $branchId,
+            'audit_hash' => $report['audit_hash'],
+        ]);
+
+        return ApiResponse::success($report);
     }
 
     public function show(Request $request)

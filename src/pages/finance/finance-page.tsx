@@ -76,6 +76,9 @@ const KIND_LABEL: Record<string, string> = {
   expense: 'Expense',
   sale_session_close: 'Sale Session Close',
   shift_close: 'Shift Close',
+  income: 'Income',
+  salary_expense: 'Salary Expense',
+  sale_income: 'Sale Income',
 }
 
 const STATUS_TABS: { value: string; label: string }[] = [

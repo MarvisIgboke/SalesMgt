@@ -12,6 +12,7 @@ use App\Models\StockAdjustment;
 use App\Models\StockBatch;
 use App\Models\StockTransfer;
 use App\Services\InventoryService;
+use App\Services\StockAlertService;
 use App\Support\ApiResponse;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
@@ -22,7 +23,10 @@ use Illuminate\Support\Str;
 
 class InventoryController extends Controller
 {
-    public function __construct(private readonly InventoryService $inventory)
+    public function __construct(
+        private readonly InventoryService $inventory,
+        private readonly StockAlertService $alerts,
+    )
     {
     }
 
@@ -483,12 +487,20 @@ class InventoryController extends Controller
             ? Branch::query()->whereKey($branchId)->value('name')
             : null;
 
+        $stockedAt = StockBatch::query()
+            ->where('quantity_available', '>', 0)
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->selectRaw('product_id, MIN(created_at) AS first_at')
+            ->groupBy('product_id')
+            ->pluck('first_at', 'product_id');
+
         $summary = [
             'expired' => ['count' => 0, 'quantity' => 0.0, 'value' => 0.0],
             'critical' => ['count' => 0, 'quantity' => 0.0, 'value' => 0.0],
             'near' => ['count' => 0, 'quantity' => 0.0, 'value' => 0.0],
             'at_risk' => ['count' => 0, 'quantity' => 0.0, 'value' => 0.0],
             'stable' => ['count' => 0, 'quantity' => 0.0, 'value' => 0.0],
+            'overdue_freshness' => ['count' => 0, 'quantity' => 0.0, 'value' => 0.0],
         ];
         $totalQuantity = 0.0;
         $totalValue = 0.0;
@@ -496,7 +508,7 @@ class InventoryController extends Controller
 
         $products = Product::query()
             ->with(['barcodes:id,product_id,barcode'])
-            ->whereNotNull('expiry_date')
+            ->where(fn ($q) => $q->whereNotNull('expiry_date')->orWhereNotNull('freshness_days'))
             ->get();
 
         foreach ($products as $product) {
@@ -506,23 +518,37 @@ class InventoryController extends Controller
                 continue;
             }
 
-            $row = $this->presentProductExpiry($product, $quantity, $branchId, $branchName, $today);
+            $firstStockedAt = $stockedAt->has($product->id)
+                ? Carbon::parse((string) $stockedAt[$product->id])
+                : null;
+            $row = $this->presentProductExpiry($product, $quantity, $branchId, $branchName, $today, $firstStockedAt);
 
             $summary[$row['bucket']]['count']++;
             $summary[$row['bucket']]['quantity'] += $row['quantity_available'];
             $summary[$row['bucket']]['value'] += $row['value'];
+            if ($row['freshness_expired']) {
+                $summary['overdue_freshness']['count']++;
+                $summary['overdue_freshness']['quantity'] += $row['quantity_available'];
+                $summary['overdue_freshness']['value'] += $row['value'];
+            }
             $totalQuantity += $row['quantity_available'];
             $totalValue += $row['value'];
             $rows[] = $row;
         }
 
+        $this->alerts->sync($rows, $branchId);
+
         foreach ($summary as $key => $bucket) {
+            if ($key === 'all') {
+                continue;
+            }
             $summary[$key]['quantity'] = round($bucket['quantity'], 3);
             $summary[$key]['value'] = round($bucket['value'], 2);
         }
 
         $summary['all'] = [
-            'count' => array_sum(array_column($summary, 'count')),
+            'count' => $summary['expired']['count'] + $summary['critical']['count'] + $summary['near']['count']
+                + $summary['at_risk']['count'] + $summary['stable']['count'],
             'quantity' => round($totalQuantity, 3),
             'value' => round($totalValue, 2),
         ];
@@ -706,9 +732,29 @@ class InventoryController extends Controller
         ];
     }
 
-    private function presentProductExpiry(Product $product, float $quantity, ?int $branchId, ?string $branchName, Carbon $today): array
-    {
-        $days = (int) $today->diffInDays($product->expiry_date->startOfDay(), false);
+    private function presentProductExpiry(
+        Product $product,
+        float $quantity,
+        ?int $branchId,
+        ?string $branchName,
+        Carbon $today,
+        ?Carbon $stockedAt = null,
+    ): array {
+        $stockAgeDays = $stockedAt === null
+            ? null
+            : (int) $stockedAt->copy()->startOfDay()->diffInDays($today->copy()->startOfDay());
+        $freshnessDays = $product->freshness_days === null ? null : (int) $product->freshness_days;
+        $freshnessExpiryDate = $stockedAt !== null && $freshnessDays !== null
+            ? $stockedAt->copy()->startOfDay()->addDays($freshnessDays)
+            : null;
+        $daysToFreshnessExpiry = $freshnessExpiryDate === null
+            ? null
+            : (int) $today->copy()->startOfDay()->diffInDays($freshnessExpiryDate, false);
+        $freshnessExpired = $daysToFreshnessExpiry !== null && $daysToFreshnessExpiry < 0;
+
+        $days = $product->expiry_date === null
+            ? null
+            : (int) $today->diffInDays($product->expiry_date->startOfDay(), false);
         $bucket = match (true) {
             $days < 0 => 'expired',
             $days <= 7 => 'critical',
@@ -733,10 +779,11 @@ class InventoryController extends Controller
             'quantity_received' => round($quantity, 3),
             'cost_price' => $cost,
             'value' => round($quantity * $cost, 2),
-            'expiry_date' => $product->expiry_date->toDateString(),
+            'expiry_date' => $product->expiry_date?->toDateString(),
             'manufacturing_date' => null,
             'days_remaining' => $days,
             'expiry_status' => match (true) {
+                $days === null => 'no_expiry',
                 $days < 0 => 'expired',
                 $days <= 3 => 'critical',
                 $days <= 14 => 'warning',
@@ -744,6 +791,13 @@ class InventoryController extends Controller
                 default => 'healthy',
             },
             'bucket' => $bucket,
+            'expired' => $days < 0,
+            'stocked_at' => $stockedAt?->toDateString(),
+            'stock_age_days' => $stockAgeDays,
+            'freshness_days' => $freshnessDays,
+            'freshness_expiry_date' => $freshnessExpiryDate?->toDateString(),
+            'days_to_freshness_expiry' => $daysToFreshnessExpiry,
+            'freshness_expired' => $freshnessExpired,
         ];
     }
 

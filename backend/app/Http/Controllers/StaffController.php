@@ -157,6 +157,7 @@ class StaffController extends Controller
                     ->all(),
                 'department_id' => $member->department_id,
                 'department' => $member->department?->name,
+                'salary' => (float) $member->salary,
                 'is_active' => (bool) $member->is_active,
                 'last_active_at' => $member->last_login_at?->toIso8601String(),
                 'on_duty' => $onDuty,
@@ -263,6 +264,7 @@ class StaffController extends Controller
             'email' => ['required', 'email', 'max:191', 'unique:users,email'],
             'password' => ['nullable', 'string', 'min:8'],
             'phone' => ['nullable', 'string', 'max:30'],
+            'salary' => ['required', 'numeric', 'min:0'],
             'roles' => ['nullable', 'array'],
             'roles.*' => ['string'],
             'branch_ids' => ['nullable', 'array'],
@@ -278,6 +280,7 @@ class StaffController extends Controller
             'name' => $data['name'],
             'email' => $data['email'],
             'phone' => $data['phone'] ?? null,
+            'salary' => (float) $data['salary'],
             'department_id' => $this->resolveDepartment($data['department_id'] ?? null),
             'password' => $data['password'] ?? Str::password(12),
             'branch_ids' => $data['branch_ids'] ?? [],
@@ -306,6 +309,7 @@ class StaffController extends Controller
             'email' => ['sometimes', 'email', 'max:191', 'unique:users,email,'.$user->id],
             'password' => ['nullable', 'string', 'min:8'],
             'phone' => ['nullable', 'string', 'max:30'],
+            'salary' => ['sometimes', 'numeric', 'min:0'],
             'roles' => ['nullable', 'array'],
             'roles.*' => ['string'],
             'branch_ids' => ['nullable', 'array'],
@@ -322,6 +326,7 @@ class StaffController extends Controller
             'name' => $data['name'] ?? null,
             'email' => $data['email'] ?? null,
             'phone' => $data['phone'] ?? null,
+            'salary' => $data['salary'] ?? null,
         ], fn ($value) => $value !== null));
 
         $roles = array_key_exists('roles', $data) && $data['roles'] !== null
@@ -581,6 +586,7 @@ class StaffController extends Controller
             'branch_ids' => $user->branch_ids ?? [],
             'department_id' => $user->department_id,
             'department' => $user->relationLoaded('department') ? $user->department?->name : null,
+            'salary' => (float) $user->salary,
             'is_active' => (bool) $user->is_active,
             'last_active_at' => $user->last_login_at?->toIso8601String(),
         ];

@@ -125,6 +125,12 @@ const ProfilePage = lazy(() =>
 const KpiAppendixPage = lazy(() =>
   import('@/pages/reference/kpi-appendix-page').then((m) => ({ default: m.KpiAppendixPage })),
 )
+const EndOfDayPage = lazy(() =>
+  import('@/pages/reports/end-of-day-page').then((m) => ({ default: m.EndOfDayPage })),
+)
+const AccountingPage = lazy(() =>
+  import('@/pages/accounting/accounting-page').then((m) => ({ default: m.AccountingPage })),
+)
 const NotFoundPage = lazy(() =>
   import('@/pages/not-found-page').then((m) => ({ default: m.NotFoundPage })),
 )
@@ -528,6 +534,22 @@ export const router = createBrowserRouter([
                 element: (
                   <Page variant="cards">
                     <KpiAppendixPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/reports/end-of-day',
+                element: (
+                  <Page variant="cards">
+                    <EndOfDayPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/accounting',
+                element: (
+                  <Page variant="cards">
+                    <AccountingPage />
                   </Page>
                 ),
               },

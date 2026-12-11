@@ -18,6 +18,7 @@ export interface Product {
   tax_rate?: number | null
   requires_expiry: boolean
   expiry_date?: string | null
+  freshness_days?: number | null
   is_active: boolean
   has_variants: boolean
   variants?: ProductVariant[]
@@ -54,6 +55,7 @@ export interface ProductInput {
   low_stock_threshold?: number | null
   requires_expiry?: boolean
   expiry_date?: string | null
+  freshness_days?: number | null
   is_active?: boolean
   image?: File | null
   image_url?: string | null

@@ -26,6 +26,7 @@ class Product extends Model
         'requires_expiry',
         'expiry_date',
         'is_active',
+        'freshness_days',
         'has_variants',
         'low_stock_threshold',
     ];
@@ -38,6 +39,7 @@ class Product extends Model
             'tax_rate' => 'float',
             'requires_expiry' => 'boolean',
             'expiry_date' => 'date',
+            'freshness_days' => 'integer',
             'is_active' => 'boolean',
             'has_variants' => 'boolean',
             'low_stock_threshold' => 'float',
@@ -101,6 +103,7 @@ class Product extends Model
             'low_stock_threshold' => $this->low_stock_threshold === null ? null : (float) $this->low_stock_threshold,
             'requires_expiry' => $this->requires_expiry,
             'expiry_date' => $this->expiry_date?->toDateString(),
+            'freshness_days' => $this->freshness_days === null ? null : (int) $this->freshness_days,
             'is_active' => $this->is_active,
             'has_variants' => $this->has_variants,
             'created_at' => $this->created_at?->toIso8601String(),

@@ -48,6 +48,7 @@ class DepartmentMandatoryTest extends TestCase
             'name' => 'Rep Without Department',
             'email' => 'rep-nodept@demo.local',
             'password' => 'password123',
+            'salary' => 250000,
             'roles' => ['Sales Representative'],
         ], $this->adminHeaders())
             ->assertStatus(422)
@@ -63,6 +64,7 @@ class DepartmentMandatoryTest extends TestCase
             'name' => 'Rep With Department',
             'email' => 'rep-dept@demo.local',
             'password' => 'password123',
+            'salary' => 250000,
             'roles' => ['Sales Representative'],
             'department_id' => $department->id,
         ], $headers)->assertOk()->json('data.id');

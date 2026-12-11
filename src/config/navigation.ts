@@ -23,6 +23,7 @@ import {
   Layers,
   ClipboardList,
   BookOpen,
+  FileText,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -91,8 +92,10 @@ export const navSections: NavSection[] = [
     id: 'system',
     title: 'System',
     items: [
+      { label: 'Accounting', path: '/accounting', icon: Landmark, section: 'system', permissions: ['accounting.view', 'income.view'] },
       { label: 'KPI Appendix', path: '/kpi-appendix', icon: BookOpen, section: 'system' },
       { label: 'Financial Report', path: '/reports/financial', icon: Landmark, section: 'system', permissions: ['reports.view'] },
+      { label: 'End of Day Report', path: '/reports/end-of-day', icon: FileText, section: 'system', permissions: ['reports.view'] },
       { label: 'Receipt Settings', path: '/settings/receipt', icon: ReceiptText, section: 'system', permissions: ['settings.receipt'] },
       { label: 'Notifications', path: '/notifications', icon: Bell, section: 'system', permissions: ['notifications.view'] },
       { label: 'Subscription', path: '/subscription', icon: CreditCard, section: 'system', permissions: ['subscription.view'] },

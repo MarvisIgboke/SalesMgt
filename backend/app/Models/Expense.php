@@ -11,8 +11,8 @@ class Expense extends Model
     use BelongsToBusiness;
 
     protected $fillable = [
-        'business_id', 'branch_id', 'reference', 'expense_category_id', 'description',
-        'amount', 'status', 'submitted_by', 'approved_by', 'approved_at', 'expense_date',
+        'business_id', 'branch_id', 'reference', 'expense_category_id', 'staff_id', 'description',
+        'amount', 'status', 'submitted_by', 'approved_by', 'approved_at', 'expense_date', 'salary_month',
     ];
 
     protected function casts(): array
@@ -21,6 +21,7 @@ class Expense extends Model
             'amount' => 'float',
             'approved_at' => 'datetime',
             'expense_date' => 'date',
+            'salary_month' => 'date',
         ];
     }
 

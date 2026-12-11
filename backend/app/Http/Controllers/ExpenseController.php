@@ -51,6 +51,8 @@ class ExpenseController extends Controller
             'amount' => ['required', 'numeric', 'min:0.01'],
             'category' => ['nullable', 'string', 'max:120'],
             'branch_id' => ['nullable', 'integer'],
+            'staff_id' => ['nullable', 'integer'],
+            'salary_month' => ['nullable', 'date'],
             'date' => ['nullable', 'date'],
         ]);
 
@@ -73,6 +75,8 @@ class ExpenseController extends Controller
             'branch_id' => $branchId,
             'reference' => ReferenceGenerator::make('EXP'),
             'expense_category_id' => $categoryId,
+            'staff_id' => $data['staff_id'] ?? null,
+            'salary_month' => $data['salary_month'] ?? null,
             'description' => $data['description'],
             'amount' => $data['amount'],
             'status' => 'pending',

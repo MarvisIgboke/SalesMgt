@@ -12,6 +12,7 @@ export interface StaffMember {
   branch_ids: number[]
   department_id?: number | null
   department?: string | null
+  salary: number
   is_active: boolean
   last_active_at?: string | null
 }
@@ -29,6 +30,7 @@ export interface StaffInput {
   email: string
   password?: string
   phone?: string
+  salary: number
   roles?: string[]
   branch_ids?: number[]
   department_id?: number | null

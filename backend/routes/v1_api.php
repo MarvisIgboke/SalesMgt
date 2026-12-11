@@ -11,6 +11,8 @@ use App\Http\Controllers\ExpiryController;
 use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\FinancialReportController;
 use App\Http\Controllers\AuditController;
+use App\Http\Controllers\AccountingController;
+use App\Http\Controllers\IncomeController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PosController;
@@ -233,7 +235,19 @@ Route::get('/finance/reconciliation', [FinanceController::class, 'reconciliation
 Route::get('/finance/receivables-summary', [FinanceController::class, 'receivables']);
 Route::get('/finance/payables-summary', [FinanceController::class, 'payables']);
 
+// Accounting.
+Route::get('/incomes', [IncomeController::class, 'index']);
+Route::post('/incomes', [IncomeController::class, 'store'])->middleware('idempotent');
+Route::post('/incomes/{income}/decide', [IncomeController::class, 'decide'])->whereNumber('income');
+Route::get('/income-categories', [IncomeController::class, 'categories']);
+Route::post('/income-categories', [IncomeController::class, 'storeCategory']);
+Route::get('/accounting/summary', [AccountingController::class, 'summary']);
+Route::get('/accounting/ledger', [AccountingController::class, 'ledger']);
+Route::get('/accounting/salaries', [AccountingController::class, 'salaries']);
+Route::post('/accounting/salaries', [AccountingController::class, 'createSalary']);
+
 // Reports.
+Route::get('/reports/end-of-day', [ReportController::class, 'endOfDay']);
 Route::get('/reports', [ReportController::class, 'show']);
 Route::get('/reports/financial', [FinancialReportController::class, 'summary']);
 Route::get('/reports/export/{format}', [ReportController::class, 'export']);

@@ -93,6 +93,7 @@ class ProductController extends Controller
             'low_stock_threshold' => $data['low_stock_threshold'] ?? null,
             'requires_expiry' => (bool) ($data['requires_expiry'] ?? false),
             'expiry_date' => $data['expiry_date'] ?? null,
+            'freshness_days' => $data['freshness_days'] ?? null,
             'is_active' => (bool) ($data['is_active'] ?? true),
         ]);
 
@@ -162,6 +163,7 @@ class ProductController extends Controller
             'low_stock_threshold' => array_key_exists('low_stock_threshold', $data) ? $data['low_stock_threshold'] : $product->low_stock_threshold,
             'requires_expiry' => $data['requires_expiry'] ?? $product->requires_expiry,
             'expiry_date' => array_key_exists('expiry_date', $data) ? $data['expiry_date'] : $product->expiry_date,
+            'freshness_days' => array_key_exists('freshness_days', $data) ? $data['freshness_days'] : $product->freshness_days,
             'is_active' => $data['is_active'] ?? $product->is_active,
         ]);
 
@@ -336,6 +338,7 @@ class ProductController extends Controller
             'low_stock_threshold' => ['nullable', 'numeric', 'min:0'],
             'requires_expiry' => ['nullable', 'boolean'],
             'expiry_date' => ['nullable', 'date'],
+            'freshness_days' => [$partial ? 'sometimes' : 'nullable', 'integer', 'min:1', 'max:3650'],
             'is_active' => ['nullable', 'boolean'],
             'image' => ['nullable', 'image', 'max:4096'],
             'image_url' => ['nullable', 'string', 'max:2048'],

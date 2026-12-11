@@ -13,6 +13,7 @@ class DatabaseSeeder extends Seeder
             PlanSeeder::class,
             DemoSeeder::class,
             DepartmentSeeder::class,
+            AccountingSeeder::class,
         ]);
     }
 }
