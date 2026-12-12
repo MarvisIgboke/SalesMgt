@@ -95,7 +95,7 @@ final class PermissionCatalog
             'printers.manage',
         ],
         'Reports' => ['reports.view'],
-        'Audit' => ['audit.view'],
+        'Audit' => ['audit.view', 'audit.record', 'audit.execute'],
         'Search' => ['search.view'],
         'Notifications' => ['notifications.view'],
     ];
@@ -156,7 +156,7 @@ final class PermissionCatalog
             'wallet.view',
             'printers.view',
             'reports.view',
-            'audit.view',
+            'audit.view', 'audit.record',
             'search.view',
             'notifications.view',
         ];
@@ -182,7 +182,7 @@ final class PermissionCatalog
             'settings.receipt',
             'printers.view', 'printers.manage',
             'reports.view',
-            'audit.view',
+            'audit.view', 'audit.execute',
             'search.view',
             'notifications.view',
         ];
@@ -206,6 +206,7 @@ final class PermissionCatalog
             'settings.receipt',
             'printers.view', 'printers.manage',
             'reports.view',
+            'audit.view',
             'search.view',
             'notifications.view',
         ];
@@ -272,7 +273,7 @@ final class PermissionCatalog
             'staff.view',
             'departments.view',
             'reports.view',
-            'audit.view',
+            'audit.view', 'audit.record',
             'search.view',
             'notifications.view',
         ];

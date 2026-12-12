@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AuditController;
 use App\Http\Controllers\BusinessController;
 use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\CustomerController;
@@ -10,11 +11,12 @@ use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\ExpiryController;
 use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\FinancialReportController;
-use App\Http\Controllers\AuditController;
+use App\Http\Controllers\StockAuditController;
 use App\Http\Controllers\AccountingController;
 use App\Http\Controllers\IncomeController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\PerformanceController;
 use App\Http\Controllers\PosController;
 use App\Http\Controllers\PrinterController;
 use App\Http\Controllers\ProductController;
@@ -235,6 +237,16 @@ Route::get('/finance/reconciliation', [FinanceController::class, 'reconciliation
 Route::get('/finance/receivables-summary', [FinanceController::class, 'receivables']);
 Route::get('/finance/payables-summary', [FinanceController::class, 'payables']);
 
+// Stock auditor reports.
+Route::get('/audits', [StockAuditController::class, 'index']);
+Route::post('/audits', [StockAuditController::class, 'store'])->middleware('idempotent');
+Route::get('/audits/{audit}', [StockAuditController::class, 'show'])->whereNumber('audit');
+Route::put('/audits/{audit}', [StockAuditController::class, 'update'])->whereNumber('audit');
+Route::post('/audits/{audit}/submit', [StockAuditController::class, 'submit'])->whereNumber('audit');
+Route::post('/audits/{audit}/execute', [StockAuditController::class, 'execute'])->middleware('idempotent')->whereNumber('audit');
+Route::post('/audits/{audit}/cancel', [StockAuditController::class, 'cancel'])->whereNumber('audit');
+Route::get('/audits/{audit}/export', [StockAuditController::class, 'export'])->whereNumber('audit');
+
 // Accounting.
 Route::get('/incomes', [IncomeController::class, 'index']);
 Route::post('/incomes', [IncomeController::class, 'store'])->middleware('idempotent');
@@ -247,6 +259,7 @@ Route::get('/accounting/salaries', [AccountingController::class, 'salaries']);
 Route::post('/accounting/salaries', [AccountingController::class, 'createSalary']);
 
 // Reports.
+Route::get('/performance', [PerformanceController::class, 'index']);
 Route::get('/reports/end-of-day', [ReportController::class, 'endOfDay']);
 Route::get('/reports', [ReportController::class, 'show']);
 Route::get('/reports/financial', [FinancialReportController::class, 'summary']);

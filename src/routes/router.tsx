@@ -131,6 +131,12 @@ const EndOfDayPage = lazy(() =>
 const AccountingPage = lazy(() =>
   import('@/pages/accounting/accounting-page').then((m) => ({ default: m.AccountingPage })),
 )
+const PerformancePage = lazy(() =>
+  import('@/pages/reports/performance-page').then((m) => ({ default: m.PerformancePage })),
+)
+const AuditsPage = lazy(() =>
+  import('@/pages/audits/audits-page').then((m) => ({ default: m.AuditsPage })),
+)
 const NotFoundPage = lazy(() =>
   import('@/pages/not-found-page').then((m) => ({ default: m.NotFoundPage })),
 )
@@ -550,6 +556,22 @@ export const router = createBrowserRouter([
                 element: (
                   <Page variant="cards">
                     <AccountingPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/performance',
+                element: (
+                  <Page variant="cards">
+                    <PerformancePage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/audits',
+                element: (
+                  <Page variant="cards">
+                    <AuditsPage />
                   </Page>
                 ),
               },
