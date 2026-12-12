@@ -24,16 +24,16 @@ export function Header() {
         <Menu className="h-5 w-5" />
       </button>
 
-      <div className="hidden items-center gap-1.5 lg:flex">
-        <span className="max-w-[10rem] truncate text-sm font-semibold text-foreground">
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <span className="hidden max-w-[10rem] truncate text-sm font-semibold text-foreground lg:inline">
           {context?.business.name}
         </span>
-        <span className="text-muted-foreground/50">/</span>
+        <span className="hidden text-muted-foreground/50 lg:inline">/</span>
         <BranchSwitcher />
       </div>
 
       <div className="ml-auto flex items-center gap-2 sm:gap-3">
-        <div className="hidden w-full max-w-xs md:block lg:max-w-md">
+        <div className="hidden w-full max-w-[14rem] md:block lg:max-w-md">
           <GlobalSearch />
         </div>
 

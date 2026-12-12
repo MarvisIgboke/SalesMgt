@@ -32,10 +32,10 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Pagination } from '@/components/common/pagination'
+import { CardList, ListCard, LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { StatusBadge } from '@/components/common/status-badge'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ScannerDialog } from '@/features/pos/scanner-dialog'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
@@ -115,7 +115,7 @@ export function InventoryPage() {
     queryFn: () =>
       inventoryApi.levels({
         page,
-        per_page: 8,
+        per_page: LIST_PAGE_SIZE,
         search: search || undefined,
         branch_id: branchId,
         status: status === 'all' ? undefined : status,
@@ -128,7 +128,7 @@ export function InventoryPage() {
     queryFn: () =>
       inventoryApi.movements({
         page: movementsPage,
-        per_page: 12,
+        per_page: LIST_PAGE_SIZE,
         branch_id: branchId,
         type: movementType === 'all' ? undefined : movementType,
       }),
@@ -282,7 +282,7 @@ export function InventoryPage() {
 
           {!levels.isLoading && !levels.isError && rows.length > 0 && (
             <>
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              <CardList>
                 {rows.map((row) => (
                   <StockCard
                     key={row.id}
@@ -291,7 +291,7 @@ export function InventoryPage() {
                     onAdjust={() => openAdjust(row.product_id)}
                   />
                 ))}
-              </div>
+              </CardList>
               <Pagination
                 page={levels.data?.meta.current_page ?? page}
                 lastPage={levels.data?.meta.last_page ?? 1}
@@ -341,46 +341,34 @@ export function InventoryPage() {
 
           {!movements.isLoading && !movements.isError && movementRows.length > 0 && (
             <>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Product</TableHead>
-                    <TableHead>Qty</TableHead>
-                    <TableHead>Reference</TableHead>
-                    <TableHead>Staff</TableHead>
-                    <TableHead>When</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {movementRows.map((row) => (
-                    <TableRow key={row.id}>
-                      <TableCell>
-                        <StatusBadge status={row.type} label={MOVEMENT_LABELS[row.type] ?? row.type} />
-                      </TableCell>
-                      <TableCell>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm">{row.product_name}</p>
-                          {row.variant_name && (
-                            <p className="truncate text-xs text-muted-foreground">{row.variant_name}</p>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell
-                        className={cn(
-                          'font-semibold tabular-nums',
-                          row.quantity < 0 ? 'text-destructive' : 'text-success',
-                        )}
-                      >
-                        {row.quantity > 0 ? `+${formatNumber(row.quantity)}` : formatNumber(row.quantity)}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">{row.reference || '—'}</TableCell>
-                      <TableCell className="text-sm">{row.staff_name || '—'}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{formatDateTime(row.happened_at)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <CardList>
+                {movementRows.map((row) => (
+                  <ListCard
+                    key={row.id}
+                    title={row.product_name}
+                    subtitle={row.variant_name}
+                    meta={<StatusBadge status={row.type} label={MOVEMENT_LABELS[row.type] ?? row.type} />}
+                    fields={[
+                      {
+                        label: 'Qty',
+                        value: (
+                          <span
+                            className={cn(
+                              'font-semibold tabular-nums',
+                              row.quantity < 0 ? 'text-destructive' : 'text-success',
+                            )}
+                          >
+                            {row.quantity > 0 ? `+${formatNumber(row.quantity)}` : formatNumber(row.quantity)}
+                          </span>
+                        ),
+                      },
+                      { label: 'Reference', value: row.reference || '—', mono: true },
+                      { label: 'Staff', value: row.staff_name || '—' },
+                      { label: 'When', value: formatDateTime(row.happened_at) },
+                    ]}
+                  />
+                ))}
+              </CardList>
               <Pagination
                 page={movements.data?.meta.current_page ?? movementsPage}
                 lastPage={movements.data?.meta.last_page ?? 1}

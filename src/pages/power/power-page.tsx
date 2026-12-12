@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Activity, Download, Plus, Power, Zap } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
+import { Pagination } from '@/components/common/pagination'
+import { CardList, ListCard, LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
@@ -12,14 +14,6 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import {
   Dialog,
   DialogContent,
@@ -140,6 +134,7 @@ export function PowerPage() {
   const [dailyFrom, setDailyFrom] = useState('')
   const [dailyTo, setDailyTo] = useState(todayInput())
   const [dailySource, setDailySource] = useState('')
+  const [logsPage, setLogsPage] = useState(1)
 
   const [editLog, setEditLog] = useState<PowerLog | null>(null)
   const [editStart, setEditStart] = useState('')
@@ -167,8 +162,8 @@ export function PowerPage() {
       }),
   })
   const logsQuery = useQuery({
-    queryKey: ['power', 'logs'],
-    queryFn: () => powerApi.logs({ per_page: 50 }),
+    queryKey: ['power', 'logs', { logsPage }],
+    queryFn: () => powerApi.logs({ page: logsPage, per_page: LIST_PAGE_SIZE }),
   })
 
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['power'] })
@@ -338,33 +333,20 @@ export function PowerPage() {
               <Plus className="h-4 w-4" /> Add source
             </Button>
           )}
-          <Card>
-            <CardContent className="px-0 pt-4">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Source</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Hourly cost</TableHead>
-                    <TableHead>Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {sources.map((source) => (
-                    <TableRow key={source.id}>
-                      <TableCell>
-                        <p className="font-medium">{source.name}</p>
-                        <p className="font-mono text-[10px] text-muted-foreground">{source.code ?? '—'}</p>
-                      </TableCell>
-                      <TableCell className="capitalize">{source.type}</TableCell>
-                      <TableCell className="font-mono">{formatCurrency(source.hourly_cost)}</TableCell>
-                      <TableCell><StatusBadge status={source.is_active ? 'active' : 'closed'} /></TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+          <CardList>
+            {sources.map((source) => (
+              <ListCard
+                key={source.id}
+                title={source.name}
+                subtitle={source.code ?? '—'}
+                meta={<StatusBadge status={source.is_active ? 'active' : 'closed'} />}
+                fields={[
+                  { label: 'Type', value: source.type, tone: 'capitalize' },
+                  { label: 'Hourly cost', value: formatCurrency(source.hourly_cost), mono: true },
+                ]}
+              />
+            ))}
+          </CardList>
         </TabsContent>
 
         <TabsContent value="daily" className="space-y-3">
@@ -394,87 +376,82 @@ export function PowerPage() {
               <Download className="h-4 w-4" /> Export CSV
             </Button>
           </div>
-          <Card>
-            <CardContent className="px-0 pt-4">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Source</TableHead>
-                    <TableHead>ON</TableHead>
-                    <TableHead>OFF</TableHead>
-                    <TableHead>Sessions</TableHead>
-                    <TableHead>Longest</TableHead>
-                    <TableHead>Cost</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(dailyQuery.data?.data ?? []).map((row) => (
-                    <TableRow key={row.id}>
-                      <TableCell>{row.date}</TableCell>
-                      <TableCell className="font-medium">{row.source_name ?? '—'}</TableCell>
-                      <TableCell className="font-mono">{minutesLabel(row.total_on_minutes)}</TableCell>
-                      <TableCell className="font-mono">{minutesLabel(row.total_off_minutes)}</TableCell>
-                      <TableCell>{row.sessions}</TableCell>
-                      <TableCell>{minutesLabel(row.longest_on_minutes)}</TableCell>
-                      <TableCell className="font-mono">{formatCurrency(row.estimated_cost)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+          <CardList>
+            {(dailyQuery.data?.data ?? []).map((row) => (
+              <ListCard
+                key={row.id}
+                title={row.date}
+                subtitle={row.source_name ?? '—'}
+                fields={[
+                  { label: 'ON', value: minutesLabel(row.total_on_minutes), mono: true },
+                  { label: 'OFF', value: minutesLabel(row.total_off_minutes), mono: true },
+                  { label: 'Sessions', value: formatNumber(row.sessions) },
+                  { label: 'Longest', value: minutesLabel(row.longest_on_minutes), mono: true },
+                  { label: 'Cost', value: formatCurrency(row.estimated_cost), mono: true },
+                ]}
+              />
+            ))}
+          </CardList>
         </TabsContent>
 
         <TabsContent value="logs">
-          <Card>
-            <CardContent className="px-0 pt-4">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Source</TableHead>
-                    <TableHead>Started</TableHead>
-                    <TableHead>Stopped</TableHead>
-                    <TableHead>Duration</TableHead>
-                    <TableHead>By</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(logsQuery.data?.data ?? []).map((log) => (
-                    <TableRow key={log.id}>
-                      <TableCell className="font-medium">{log.source_name ?? '—'}</TableCell>
-                      <TableCell>{formatDateTime(log.started_at)}</TableCell>
-                      <TableCell>{log.stopped_at ? formatDateTime(log.stopped_at) : '—'}</TableCell>
-                      <TableCell className="font-mono">{minutesLabel(log.elapsed_minutes)}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{log.started_by_name ?? '—'}</TableCell>
-                      <TableCell><StatusBadge status={log.status} /></TableCell>
-                      <TableCell>
-                        <div className="flex justify-end gap-1">
-                          {canRecord && log.status === 'running' && (
-                            <Button variant="ghost" size="sm" onClick={() => cancel.mutate(log.id)} loading={cancel.isPending}>
-                              Cancel
-                            </Button>
-                          )}
-                          {canRecord && log.status === 'completed' && isOwnTodayLog(log) && (
-                            <Button variant="ghost" size="sm" onClick={() => openEdit(log)}>
-                              Edit
-                            </Button>
-                          )}
-                          {canManage && log.status === 'completed' && (
-                            <Button variant="ghost" size="sm" onClick={() => { setVoidLog(log); setVoidReason('') }}>
-                              Void
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+          <CardList>
+            {(logsQuery.data?.data ?? []).map((log) => (
+              <ListCard
+                key={log.id}
+                title={log.source_name ?? '—'}
+                subtitle={formatDateTime(log.started_at)}
+                meta={<StatusBadge status={log.status} />}
+                fields={[
+                  {
+                    label: 'Stopped',
+                    value: log.stopped_at ? formatDateTime(log.stopped_at) : '—',
+                  },
+                  { label: 'Duration', value: minutesLabel(log.elapsed_minutes), mono: true },
+                  { label: 'By', value: log.started_by_name ?? '—' },
+                ]}
+                actions={
+                  <>
+                    {canRecord && log.status === 'running' && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => cancel.mutate(log.id)}
+                        loading={cancel.isPending}
+                      >
+                        Cancel
+                      </Button>
+                    )}
+                    {canRecord && log.status === 'completed' && isOwnTodayLog(log) && (
+                      <Button variant="ghost" size="sm" onClick={() => openEdit(log)}>
+                        Edit
+                      </Button>
+                    )}
+                    {canManage && log.status === 'completed' && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setVoidLog(log)
+                          setVoidReason('')
+                        }}
+                      >
+                        Void
+                      </Button>
+                    )}
+                  </>
+                }
+              />
+            ))}
+          </CardList>
+          <Pagination
+            page={logsQuery.data?.meta.current_page ?? logsPage}
+            lastPage={logsQuery.data?.meta.last_page ?? 1}
+            total={logsQuery.data?.meta.total}
+            totalLabel="logs"
+            isFetching={logsQuery.isFetching}
+            onPageChange={setLogsPage}
+          />
         </TabsContent>
       </Tabs>
 

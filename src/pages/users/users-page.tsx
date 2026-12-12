@@ -16,6 +16,7 @@ import { StatCard } from '@/components/common/stat-card'
 import { SearchInput } from '@/components/common/search-input'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
+import { LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { LoadingState } from '@/components/common/loading-state'
 import { Pagination } from '@/components/common/pagination'
 import { Button } from '@/components/ui/button'
@@ -39,7 +40,7 @@ import {
 import { toast } from '@/components/ui/sonner'
 import { formatDateTime, formatNumber, initials } from '@/lib/utils'
 
-const PER_PAGE = 20
+const PER_PAGE = LIST_PAGE_SIZE
 
 const emptyStats: UserStats = { total: 0, business_admin: 0, store_manager: 0, sales_rep: 0 }
 

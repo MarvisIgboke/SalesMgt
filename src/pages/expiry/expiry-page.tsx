@@ -25,6 +25,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Pagination } from '@/components/common/pagination'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
+import { LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { ScannerDialog } from '@/features/pos/scanner-dialog'
 import { toast } from '@/components/ui/sonner'
 import { cn, debounce, formatCurrency, formatDate, formatNumber, formatRelative } from '@/lib/utils'
@@ -121,7 +122,7 @@ export function ExpiryPage() {
     queryFn: () =>
       inventoryApi.batches({
         page,
-        per_page: 10,
+        per_page: LIST_PAGE_SIZE,
         branch_id: branchId,
         search: search || undefined,
         bucket: bucket === 'all' ? undefined : bucket,

@@ -8,15 +8,8 @@ import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { StatusBadge } from '@/components/common/status-badge'
+import { CardList, ListCard, LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import {
   Select,
   SelectContent,
@@ -25,7 +18,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
-import { formatCurrency, formatDateTime } from '@/lib/utils'
+import { cn, formatCurrency, formatDateTime } from '@/lib/utils'
 
 interface WalletTransactionRow {
   id: number
@@ -51,7 +44,11 @@ export function WalletPage() {
   const transactions = useQuery({
     queryKey: ['wallet', 'transactions', { page, type }],
     queryFn: () =>
-      walletApi.transactions({ page, per_page: 12, type: type === 'all' ? undefined : type }),
+      walletApi.transactions({
+        page,
+        per_page: LIST_PAGE_SIZE,
+        type: type === 'all' ? undefined : type,
+      }),
     placeholderData: (prev) => prev,
   })
 
@@ -156,56 +153,42 @@ export function WalletPage() {
 
       {!transactions.isLoading && !transactions.isError && rows.length > 0 && (
         <>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Reference</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead className="text-right">Amount</TableHead>
-                <TableHead className="text-right">Balance after</TableHead>
-                <TableHead>When</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((tx) => {
-                const credit = tx.type === 'credit'
-                const pending = tx.type === 'pending'
-                return (
-                  <TableRow key={tx.id}>
-                    <TableCell className="font-mono text-xs text-foreground">
-                      {tx.reference ?? `#${tx.id}`}
-                    </TableCell>
-                    <TableCell className="max-w-[15rem] truncate text-sm text-foreground">
-                      {tx.description ?? '—'}
-                    </TableCell>
-                    <TableCell>
-                      <StatusBadge status={tx.type.toLowerCase()} />
-                    </TableCell>
-                    <TableCell
-                      className={
-                        'text-right text-sm font-semibold tabular-nums ' +
-                        (pending
-                          ? 'text-muted-foreground'
-                          : credit
-                            ? 'text-success'
-                            : 'text-destructive')
-                      }
-                    >
-                      {credit ? '+' : pending ? '' : '-'}
-                      {formatCurrency(tx.amount)}
-                    </TableCell>
-                    <TableCell className="text-right text-sm tabular-nums text-muted-foreground">
-                      {tx.balance_after != null ? formatCurrency(tx.balance_after) : '—'}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-                      {formatDateTime(tx.created_at)}
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
+          <CardList>
+            {rows.map((tx) => {
+              const credit = tx.type === 'credit'
+              const pending = tx.type === 'pending'
+              const amountTone = pending
+                ? 'text-muted-foreground'
+                : credit
+                  ? 'text-success'
+                  : 'text-destructive'
+              return (
+                <ListCard
+                  key={tx.id}
+                  title={<span className="font-mono">{tx.reference ?? `#${tx.id}`}</span>}
+                  subtitle={tx.description ?? '—'}
+                  meta={<StatusBadge status={tx.type.toLowerCase()} />}
+                  fields={[
+                    {
+                      label: 'Amount',
+                      value: (
+                        <span className={cn('font-semibold tabular-nums', amountTone)}>
+                          {credit ? '+' : pending ? '' : '-'}
+                          {formatCurrency(tx.amount)}
+                        </span>
+                      ),
+                    },
+                    {
+                      label: 'Balance after',
+                      value:
+                        tx.balance_after != null ? formatCurrency(tx.balance_after) : '—',
+                    },
+                    { label: 'When', value: formatDateTime(tx.created_at) },
+                  ]}
+                />
+              )
+            })}
+          </CardList>
 
           <Pagination
             page={meta?.current_page ?? page}

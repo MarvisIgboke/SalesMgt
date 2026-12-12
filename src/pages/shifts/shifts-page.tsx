@@ -27,6 +27,7 @@ import { useAuthStore } from '@/stores/auth'
 import { usePermissions } from '@/lib/use-permissions'
 import { PageHeader } from '@/components/common/page-header'
 import { Pagination } from '@/components/common/pagination'
+import { LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
@@ -138,7 +139,7 @@ function ManagerView() {
     queryFn: () =>
       shiftApi.history({
         page: historyPage,
-        per_page: 10,
+        per_page: LIST_PAGE_SIZE,
         status: historyStatus === 'all' ? undefined : (historyStatus as Shift['status']),
       }),
     placeholderData: (prev) => prev,

@@ -33,6 +33,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Pagination } from '@/components/common/pagination'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
+import { LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { StatusBadge } from '@/components/common/status-badge'
 import { ScannerDialog } from '@/features/pos/scanner-dialog'
 import { toast } from '@/components/ui/sonner'
@@ -126,7 +127,7 @@ export function StockTracePage() {
     queryFn: () =>
       inventoryApi.movements({
         page,
-        per_page: 12,
+        per_page: LIST_PAGE_SIZE,
         product_id: Number(productId),
         branch_id: branchId ? Number(branchId) : undefined,
         types: activeTypes,

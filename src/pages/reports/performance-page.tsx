@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Award, Boxes, Building2, RefreshCw, Users } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
+import { CardList, ListCard, LIST_PAGE_SIZE, type ListField } from '@/components/common/card-list'
+import { Pagination } from '@/components/common/pagination'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
@@ -9,14 +11,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import {
   Select,
   SelectContent,
@@ -213,64 +207,64 @@ export function PerformancePage() {
             </ChartCard>
           </div>
 
-          <RankTable
+          <RankList
             title="Best Selling Products"
             rows={report.products}
-            columns={['Product', 'Department', 'Qty', 'Revenue', 'Share']}
-            render={(row) => (
-              <>
-                <TableCell className="font-medium">{row.name}</TableCell>
-                <TableCell>{String(row.department ?? '—')}</TableCell>
-                <TableCell>{formatNumber(Number(row.quantity ?? 0))}</TableCell>
-                <TableCell className="font-mono">{formatCurrency(row.revenue)}</TableCell>
-                <Share value={row.share_pct} />
-              </>
-            )}
+            fields={(row) => [
+              { label: 'Department', value: String(row.department ?? '—') },
+              { label: 'Qty', value: formatNumber(Number(row.quantity ?? 0)), mono: true },
+              {
+                label: 'Revenue',
+                value: formatCurrency(row.revenue),
+                mono: true,
+                tone: 'font-semibold text-foreground',
+              },
+            ]}
           />
 
-          <RankTable
+          <RankList
             title="Best Selling Departments"
             rows={report.departments}
-            columns={['Department', 'Orders', 'Qty', 'Revenue', 'Share']}
-            render={(row) => (
-              <>
-                <TableCell className="font-medium">{row.name}</TableCell>
-                <TableCell>{formatNumber(Number(row.orders ?? 0))}</TableCell>
-                <TableCell>{formatNumber(Number(row.quantity ?? 0))}</TableCell>
-                <TableCell className="font-mono">{formatCurrency(row.revenue)}</TableCell>
-                <Share value={row.share_pct} />
-              </>
-            )}
+            fields={(row) => [
+              { label: 'Orders', value: formatNumber(Number(row.orders ?? 0)), mono: true },
+              { label: 'Qty', value: formatNumber(Number(row.quantity ?? 0)), mono: true },
+              {
+                label: 'Revenue',
+                value: formatCurrency(row.revenue),
+                mono: true,
+                tone: 'font-semibold text-foreground',
+              },
+            ]}
           />
 
-          <RankTable
+          <RankList
             title="Staff Performance"
             rows={report.staff}
-            columns={['Staff', 'Role', 'Orders', 'Revenue', 'Share']}
-            render={(row) => (
-              <>
-                <TableCell className="font-medium">{row.name}</TableCell>
-                <TableCell>{String(row.role ?? '—')}</TableCell>
-                <TableCell>{formatNumber(Number(row.orders ?? 0))}</TableCell>
-                <TableCell className="font-mono">{formatCurrency(row.revenue)}</TableCell>
-                <Share value={row.share_pct} />
-              </>
-            )}
+            fields={(row) => [
+              { label: 'Role', value: String(row.role ?? '—') },
+              { label: 'Orders', value: formatNumber(Number(row.orders ?? 0)), mono: true },
+              {
+                label: 'Revenue',
+                value: formatCurrency(row.revenue),
+                mono: true,
+                tone: 'font-semibold text-foreground',
+              },
+            ]}
           />
 
-          <RankTable
+          <RankList
             title="Branch Performance"
             rows={report.branches}
-            columns={['Branch', 'Orders', 'Open Tills', 'Revenue', 'Share']}
-            render={(row) => (
-              <>
-                <TableCell className="font-medium">{row.name}</TableCell>
-                <TableCell>{formatNumber(Number(row.orders ?? 0))}</TableCell>
-                <TableCell>{formatNumber(Number(row.open_tills ?? 0))}</TableCell>
-                <TableCell className="font-mono">{formatCurrency(row.revenue)}</TableCell>
-                <Share value={row.share_pct} />
-              </>
-            )}
+            fields={(row) => [
+              { label: 'Orders', value: formatNumber(Number(row.orders ?? 0)), mono: true },
+              { label: 'Open Tills', value: formatNumber(Number(row.open_tills ?? 0)), mono: true },
+              {
+                label: 'Revenue',
+                value: formatCurrency(row.revenue),
+                mono: true,
+                tone: 'font-semibold text-foreground',
+              },
+            ]}
           />
 
           {report.trend.length > 0 && (
@@ -332,62 +326,60 @@ function Podium({
 
 function Share({ value }: { value: number }) {
   return (
-    <TableCell>
-      <div className="flex items-center gap-2">
-        <div className="h-1.5 w-16 rounded-full bg-surface-sunken">
-          <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(value, 100)}%` }} />
-        </div>
-        <span className="font-mono text-[10px] text-muted-foreground">{value}%</span>
+    <div className="flex items-center gap-2">
+      <div className="h-1.5 w-16 rounded-full bg-surface-sunken">
+        <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(value, 100)}%` }} />
       </div>
-    </TableCell>
+      <span className="font-mono text-[10px] text-muted-foreground">{value}%</span>
+    </div>
   )
 }
 
-function RankTable({
+function RankList({
   title,
   rows,
-  columns,
-  render,
+  fields,
 }: {
   title: string
   rows: PerformanceRank[]
-  columns: string[]
-  render: (row: PerformanceRank) => ReactNode
+  fields: (row: PerformanceRank) => ListField[]
 }) {
+  const [page, setPage] = useState(1)
+  const lastPage = Math.max(1, Math.ceil(rows.length / LIST_PAGE_SIZE))
+  const currentPage = Math.min(page, lastPage)
+  const visible = rows.slice((currentPage - 1) * LIST_PAGE_SIZE, currentPage * LIST_PAGE_SIZE)
+
   return (
     <Card>
       <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
         <CardTitle className="text-sm">{title}</CardTitle>
         <span className="font-mono text-[10px] text-muted-foreground">{rows.length} ranked</span>
       </CardHeader>
-      <CardContent className="px-0">
-        <div className="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-12">#</TableHead>
-                {columns.map((column) => (
-                  <TableHead key={column}>{column}</TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={columns.length + 1} className="text-center text-sm text-muted-foreground">
-                    No data for this period.
-                  </TableCell>
-                </TableRow>
-              )}
-              {rows.map((row) => (
-                <TableRow key={`${row.rank}-${row.name}-${row.id}`}>
-                  <TableCell className="font-mono text-xs font-bold text-primary">{row.rank}</TableCell>
-                  {render(row)}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+      <CardContent>
+        {rows.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">No data for this period.</p>
+        ) : (
+          <CardList>
+            {visible.map((row) => (
+              <ListCard
+                key={`${row.rank}-${row.name}-${row.id}`}
+                title={row.name}
+                meta={<span className="font-mono text-xs font-bold text-primary">#{row.rank}</span>}
+                fields={[
+                  ...fields(row),
+                  { label: 'Share', value: <Share value={row.share_pct} /> },
+                ]}
+              />
+            ))}
+          </CardList>
+        )}
+        <Pagination
+          page={currentPage}
+          lastPage={lastPage}
+          total={rows.length}
+          totalLabel="ranked"
+          onPageChange={setPage}
+        />
       </CardContent>
     </Card>
   )

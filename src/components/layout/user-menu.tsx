@@ -38,7 +38,7 @@ export function UserMenu() {
             <AvatarImage src={user.avatar_url ?? undefined} alt={user.name} />
             <AvatarFallback>{initials(user.name)}</AvatarFallback>
           </Avatar>
-          <span className="hidden flex-col items-start leading-tight md:flex">
+          <span className="hidden flex-col items-start leading-tight lg:flex">
             <span className="max-w-[10rem] truncate text-sm font-medium text-foreground">
               {user.name}
             </span>

@@ -22,6 +22,7 @@ import { PageHeader } from '@/components/common/page-header'
 import { Pagination } from '@/components/common/pagination'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
+import { LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { StatusBadge } from '@/components/common/status-badge'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
@@ -71,7 +72,7 @@ export function AdjustmentTrailPage() {
     queryFn: () =>
       inventoryApi.adjustments({
         page,
-        per_page: 20,
+        per_page: LIST_PAGE_SIZE,
         status: status === 'all' ? undefined : status,
         branch_id: branchId ? Number(branchId) : undefined,
         search: search || undefined,

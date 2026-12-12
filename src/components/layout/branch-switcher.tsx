@@ -44,7 +44,7 @@ export function BranchSwitcher({ variant = 'header' }: BranchSwitcherProps) {
           variant="ghost"
           size={variant === 'sidebar' ? 'sm' : 'default'}
           className={cn(
-            'h-9 gap-2 rounded-xl border border-border/70 bg-surface/60 hover:bg-surface',
+            'h-9 min-w-0 gap-1.5 rounded-xl border border-border/70 bg-surface/60 px-2.5 hover:bg-surface sm:gap-2',
             variant === 'sidebar' && 'w-full justify-start px-2.5',
           )}
         >
@@ -53,7 +53,7 @@ export function BranchSwitcher({ variant = 'header' }: BranchSwitcherProps) {
           ) : (
             <Building2 className="h-4 w-4 text-primary" />
           )}
-          <span className="max-w-[9rem] truncate text-sm font-medium">
+          <span className="max-w-[5.5rem] truncate text-xs font-medium sm:max-w-[9rem] sm:text-sm">
             {current ? current.name : 'All branches'}
           </span>
           {switchPending ? (
@@ -63,7 +63,7 @@ export function BranchSwitcher({ variant = 'header' }: BranchSwitcherProps) {
           )}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-64">
+      <DropdownMenuContent align="start" className="w-[min(16rem,calc(100vw-2rem))]">
         <DropdownMenuLabel>
           <span className="flex items-center gap-2">
             <Building2 className="h-4 w-4 text-primary" />

@@ -39,6 +39,7 @@ import { Pagination } from '@/components/common/pagination'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
+import { LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -255,7 +256,7 @@ export function ProductsPage() {
         category: category ?? undefined,
         department_id: departmentFilter ?? undefined,
         page,
-        per_page: 12,
+        per_page: LIST_PAGE_SIZE,
         branch_id: branchId,
       }),
     placeholderData: (prev) => prev,

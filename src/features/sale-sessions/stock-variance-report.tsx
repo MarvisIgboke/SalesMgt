@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { CardList, ListCard } from '@/components/common/card-list'
 import { ErrorState } from '@/components/common/error-state'
 import { LoadingState } from '@/components/common/loading-state'
 import { saleSessionApi } from '@/lib/api/endpoints/shifts'
@@ -246,41 +246,27 @@ export function StockVarianceReportDialog({ open, onOpenChange, sessionId, phase
             )}
 
             <div className="min-h-0 flex-1 overflow-y-auto px-6">
-              <Table>
-                <TableHeader className="sticky top-0 z-10 bg-card">
-                  <TableRow>
-                    <TableHead>Product</TableHead>
-                    <TableHead>System</TableHead>
-                    <TableHead>Counted</TableHead>
-                    <TableHead>Variance</TableHead>
-                    <TableHead>Value variance</TableHead>
-                    <TableHead>Note</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {report.lines.map((line) => (
-                    <TableRow key={`${line.product_id}:${line.variant_id ?? '0'}`}>
-                      <TableCell>
-                        <p className="text-sm font-medium text-foreground">{line.product_name}</p>
-                        <p className="font-mono text-[10px] text-muted-foreground">{line.sku ?? '—'}</p>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs tabular-nums">{formatNumber(line.system_qty)}</TableCell>
-                      <TableCell className="font-mono text-xs tabular-nums">{formatNumber(line.counted_qty)}</TableCell>
-                      <TableCell
-                        className={cn(
-                          'font-mono text-xs tabular-nums',
-                          line.variance_qty !== 0 ? 'text-warning' : 'text-muted-foreground',
-                        )}
-                      >
-                        {(line.variance_qty ?? 0) > 0 ? '+' : ''}
-                        {formatNumber(line.variance_qty ?? 0)}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs tabular-nums">{formatCurrency(line.variance_value)}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{line.note ?? '—'}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <CardList>
+                {report.lines.map((line) => (
+                  <ListCard
+                    key={`${line.product_id}:${line.variant_id ?? '0'}`}
+                    title={line.product_name}
+                    subtitle={<span className="font-mono">{line.sku ?? '—'}</span>}
+                    fields={[
+                      { label: 'System', value: formatNumber(line.system_qty), mono: true },
+                      { label: 'Counted', value: formatNumber(line.counted_qty), mono: true },
+                      {
+                        label: 'Variance',
+                        value: `${(line.variance_qty ?? 0) > 0 ? '+' : ''}${formatNumber(line.variance_qty ?? 0)}`,
+                        mono: true,
+                        tone: line.variance_qty !== 0 ? 'text-warning' : 'text-muted-foreground',
+                      },
+                      { label: 'Value variance', value: formatCurrency(line.variance_value), mono: true },
+                      { label: 'Note', value: line.note ?? '—' },
+                    ]}
+                  />
+                ))}
+              </CardList>
             </div>
 
             <p className="truncate border-t border-border px-6 py-2 font-mono text-[10px] text-muted-foreground">

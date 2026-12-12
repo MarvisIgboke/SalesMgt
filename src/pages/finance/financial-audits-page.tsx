@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Download, FileCheck2, Plus, Send } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
+import { Pagination } from '@/components/common/pagination'
+import { CardList, ListCard, LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
@@ -26,14 +28,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { useAppStore } from '@/stores/app'
 import {
   financialAuditsApi,
@@ -64,6 +58,7 @@ export function FinancialAuditsPage() {
 
   const [status, setStatus] = useState('all')
   const [branchId, setBranchId] = useState(contextBranch ? String(contextBranch) : 'all')
+  const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<number | null>(null)
   const [lineIndex, setLineIndex] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
@@ -83,12 +78,13 @@ export function FinancialAuditsPage() {
   const [evidence, setEvidence] = useState<File | null>(null)
 
   const listQuery = useQuery({
-    queryKey: ['financial-audits', status, branchId],
+    queryKey: ['financial-audits', status, branchId, page],
     queryFn: () =>
       financialAuditsApi.list({
+        page,
+        per_page: LIST_PAGE_SIZE,
         status: status === 'all' ? undefined : status,
         branch_id: branchId === 'all' ? undefined : Number(branchId),
-        per_page: 50,
       }),
   })
 
@@ -194,7 +190,13 @@ export function FinancialAuditsPage() {
         <CardContent className="flex flex-wrap items-end gap-3 pt-5">
           <div className="grid gap-1.5">
             <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Status</span>
-            <Select value={status} onValueChange={setStatus}>
+            <Select
+              value={status}
+              onValueChange={(value) => {
+                setPage(1)
+                setStatus(value)
+              }}
+            >
               <SelectTrigger className="h-9 w-40"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All</SelectItem>
@@ -207,7 +209,13 @@ export function FinancialAuditsPage() {
           </div>
           <div className="grid gap-1.5">
             <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Branch</span>
-            <Select value={branchId} onValueChange={setBranchId}>
+            <Select
+              value={branchId}
+              onValueChange={(value) => {
+                setPage(1)
+                setBranchId(value)
+              }}
+            >
               <SelectTrigger className="h-9 w-48"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All branches</SelectItem>
@@ -227,43 +235,59 @@ export function FinancialAuditsPage() {
       )}
 
       {audits.length > 0 && (
-        <Card>
-          <CardContent className="px-0 pt-4">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Reference</TableHead>
-                  <TableHead>Title</TableHead>
-                  <TableHead>Period</TableHead>
-                  <TableHead>Auditor</TableHead>
-                  <TableHead>Reviewed</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {audits.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell className="font-mono text-xs">{item.reference}</TableCell>
-                    <TableCell className="font-medium">{item.title}</TableCell>
-                    <TableCell>{formatDate(item.period_from)} – {formatDate(item.period_to)}</TableCell>
-                    <TableCell>{item.auditor_name ?? '—'}</TableCell>
-                    <TableCell>{item.summary?.reviewed ?? 0}/{item.summary?.lines ?? 0}</TableCell>
-                    <TableCell><StatusBadge status={item.status} /></TableCell>
-                    <TableCell className="flex gap-1">
-                      <Button variant="outline" size="sm" onClick={() => { setSelected(item.id); setLineIndex(0) }}>
-                        Review
-                      </Button>
-                      <Button variant="ghost" size="icon-sm" onClick={() => void exportAudit(item)} aria-label="Export">
-                        <Download className="h-4 w-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
+        <>
+          <CardList>
+            {audits.map((item) => (
+              <ListCard
+                key={item.id}
+                title={<span className="font-mono">{item.reference}</span>}
+                subtitle={item.title}
+                meta={<StatusBadge status={item.status} />}
+                fields={[
+                  {
+                    label: 'Period',
+                    value: `${formatDate(item.period_from)} – ${formatDate(item.period_to)}`,
+                  },
+                  { label: 'Auditor', value: item.auditor_name ?? '—' },
+                  {
+                    label: 'Reviewed',
+                    value: `${item.summary?.reviewed ?? 0}/${item.summary?.lines ?? 0}`,
+                  },
+                ]}
+                actions={
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setSelected(item.id)
+                        setLineIndex(0)
+                      }}
+                    >
+                      Review
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => void exportAudit(item)}
+                      aria-label="Export"
+                    >
+                      <Download className="h-4 w-4" />
+                    </Button>
+                  </>
+                }
+              />
+            ))}
+          </CardList>
+          <Pagination
+            page={listQuery.data?.meta.current_page ?? page}
+            lastPage={listQuery.data?.meta.last_page ?? 1}
+            total={listQuery.data?.meta.total}
+            totalLabel="audits"
+            isFetching={listQuery.isFetching}
+            onPageChange={setPage}
+          />
+        </>
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
@@ -428,36 +452,35 @@ export function FinancialAuditsPage() {
               )}
 
               <div className="min-h-0 flex-1 overflow-y-auto">
-                <Table>
-                  <TableHeader className="sticky top-0 bg-card">
-                    <TableRow>
-                      <TableHead>Sale</TableHead>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Customer</TableHead>
-                      <TableHead>Amount</TableHead>
-                      <TableHead>Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {(audit.lines ?? []).map((row, index) => (
-                      <TableRow
-                        key={row.id}
-                        className={cn('cursor-pointer', index === lineIndex && 'bg-primary/5')}
-                        onClick={() => setLineIndex(index)}
-                      >
-                        <TableCell className="font-mono text-xs">{row.sale_reference}</TableCell>
-                        <TableCell>{formatDate(row.sale_date)}</TableCell>
-                        <TableCell>{row.customer_name ?? 'Walk-in'}</TableCell>
-                        <TableCell className="font-mono">{formatCurrency(row.amount)}</TableCell>
-                        <TableCell>
-                          <span className={cn('rounded px-1.5 py-0.5 font-mono text-[10px]', REVIEW_STATUSES.find((s) => s.value === row.review_status)?.tone)}>
+                <CardList>
+                  {(audit.lines ?? []).map((row, index) => (
+                    <div
+                      key={row.id}
+                      className="cursor-pointer"
+                      onClick={() => setLineIndex(index)}
+                    >
+                      <ListCard
+                        title={<span className="font-mono">{row.sale_reference}</span>}
+                        subtitle={row.customer_name ?? 'Walk-in'}
+                        meta={
+                          <span
+                            className={cn(
+                              'rounded px-1.5 py-0.5 font-mono text-[10px]',
+                              REVIEW_STATUSES.find((s) => s.value === row.review_status)?.tone,
+                            )}
+                          >
                             {row.review_status.replace(/_/g, ' ')}
                           </span>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                        }
+                        fields={[
+                          { label: 'Date', value: formatDate(row.sale_date) },
+                          { label: 'Amount', value: formatCurrency(row.amount), mono: true },
+                        ]}
+                        className={cn(index === lineIndex && 'border-primary/40 bg-primary/5')}
+                      />
+                    </div>
+                  ))}
+                </CardList>
               </div>
 
               {audit.audit_hash && (

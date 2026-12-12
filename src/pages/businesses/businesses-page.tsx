@@ -36,7 +36,7 @@ import { formatDate, formatNumber } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
 
-const PER_PAGE = 10
+const PER_PAGE = 15
 
 export function BusinessesPage() {
   const queryClient = useQueryClient()

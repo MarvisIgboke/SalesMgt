@@ -12,7 +12,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { CardList, ListCard, type ListField } from '@/components/common/card-list'
 import { SearchInput } from '@/components/common/search-input'
 import { ErrorState } from '@/components/common/error-state'
 import { LoadingState } from '@/components/common/loading-state'
@@ -207,51 +207,26 @@ export function StockConfirmationDialog({
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto px-6">
-              <Table>
-                <TableHeader className="sticky top-0 z-10 bg-card">
-                  <TableRow>
-                    <TableHead className="min-w-[190px]">Product</TableHead>
-                    <TableHead>System qty</TableHead>
-                    {phase === 'close' && <TableHead>Sold</TableHead>}
-                    <TableHead className="min-w-[130px]">Counted qty</TableHead>
-                    <TableHead>Variance</TableHead>
-                    <TableHead>Value variance</TableHead>
-                    <TableHead className="min-w-[170px]">Note</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {visibleLines.length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={phase === 'close' ? 7 : 6} className="py-8 text-center text-sm text-muted-foreground">
-                        No products match these filters.
-                      </TableCell>
-                    </TableRow>
-                  )}
+              {visibleLines.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">
+                  No products match these filters.
+                </p>
+              ) : (
+                <CardList>
                   {visibleLines.map((line) => {
                     const key = lineKey(line)
                     const counted = Number(counts[key] ?? line.system_qty)
                     const variance = counted - line.system_qty
                     const mismatch = Math.abs(variance) >= 0.001
 
-                    return (
-                      <TableRow key={key}>
-                        <TableCell>
-                          <p className="text-sm font-medium text-foreground">{line.product_name}</p>
-                          <p className="font-mono text-[10px] text-muted-foreground">
-                            {line.sku ?? '—'}
-                            {line.variant_name ? ` · ${line.variant_name}` : ''}
-                            {line.unit ? ` · ${line.unit}` : ''}
-                          </p>
-                        </TableCell>
-                        <TableCell className="tabular-nums text-muted-foreground">
-                          {formatNumber(line.system_qty)}
-                        </TableCell>
-                        {phase === 'close' && (
-                          <TableCell className="tabular-nums text-muted-foreground">
-                            {formatNumber(line.sold_qty ?? 0)}
-                          </TableCell>
-                        )}
-                        <TableCell>
+                    const fields: ListField[] = [
+                      { label: 'System qty', value: formatNumber(line.system_qty) },
+                      ...(phase === 'close'
+                        ? [{ label: 'Sold', value: formatNumber(line.sold_qty ?? 0) }]
+                        : []),
+                      {
+                        label: 'Counted qty',
+                        value: (
                           <Input
                             type="number"
                             min={0}
@@ -261,25 +236,39 @@ export function StockConfirmationDialog({
                             aria-label={`Counted quantity for ${line.product_name}`}
                             className={cn('h-9', mismatch && 'border-warning text-warning')}
                           />
-                        </TableCell>
-                        <TableCell
-                          className={cn(
-                            'font-mono text-xs tabular-nums',
-                            mismatch ? 'text-warning' : 'text-muted-foreground',
-                          )}
-                        >
-                          {variance > 0 ? '+' : ''}
-                          {formatNumber(variance)}
-                        </TableCell>
-                        <TableCell
-                          className={cn(
-                            'font-mono text-xs tabular-nums',
-                            mismatch ? 'text-warning' : 'text-muted-foreground',
-                          )}
-                        >
-                          {formatCurrency(counted * line.unit_cost - line.system_value)}
-                        </TableCell>
-                        <TableCell>
+                        ),
+                      },
+                      {
+                        label: 'Variance',
+                        value: `${variance > 0 ? '+' : ''}${formatNumber(variance)}`,
+                        mono: true,
+                        tone: mismatch ? 'text-warning' : 'text-muted-foreground',
+                      },
+                      {
+                        label: 'Value variance',
+                        value: formatCurrency(counted * line.unit_cost - line.system_value),
+                        mono: true,
+                        tone: mismatch ? 'text-warning' : 'text-muted-foreground',
+                      },
+                    ]
+
+                    return (
+                      <ListCard
+                        key={key}
+                        title={line.product_name}
+                        subtitle={
+                          <span>
+                            <span className="font-mono">{line.sku ?? '—'}</span>
+                            {line.variant_name ? ` · ${line.variant_name}` : ''}
+                            {line.unit ? ` · ${line.unit}` : ''}
+                          </span>
+                        }
+                        fields={fields}
+                      >
+                        <div className="mt-3 border-t border-border/60 pt-3">
+                          <Label className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                            Note
+                          </Label>
                           <Input
                             value={notes[key] ?? ''}
                             onChange={(e) =>
@@ -287,14 +276,14 @@ export function StockConfirmationDialog({
                             }
                             placeholder={mismatch ? 'Explain…' : '—'}
                             aria-label={`Note for ${line.product_name}`}
-                            className="h-9"
+                            className="mt-1 h-9"
                           />
-                        </TableCell>
-                      </TableRow>
+                        </div>
+                      </ListCard>
                     )
                   })}
-                </TableBody>
-              </Table>
+                </CardList>
+              )}
             </div>
 
             <div className="border-t border-border bg-surface-sunken px-6 py-3">

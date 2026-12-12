@@ -23,6 +23,7 @@ import {
 } from '@/lib/api/endpoints/finance'
 import { SearchInput } from '@/components/common/search-input'
 import { Pagination } from '@/components/common/pagination'
+import { CardList, ListCard, LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
@@ -38,14 +39,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { formatCurrency, formatDateTime, formatRelative, cn } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
@@ -222,7 +215,7 @@ function ApprovalsDesk() {
     queryFn: () =>
       financeApi.approvalsQueue({
         page,
-        per_page: 12,
+        per_page: LIST_PAGE_SIZE,
         status: status === 'all' ? undefined : status,
       }),
     placeholderData: (prev) => prev,
@@ -1004,7 +997,7 @@ function ReconciliationTab({
 }) {
   const { data, isFetching, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['finance', 'reconciliation', { page }],
-    queryFn: () => financeApi.reconciliation({ page, per_page: 12 }),
+    queryFn: () => financeApi.reconciliation({ page, per_page: LIST_PAGE_SIZE }),
     placeholderData: (prev) => prev,
   })
 
@@ -1013,7 +1006,7 @@ function ReconciliationTab({
 
   return (
     <>
-      {isLoading && <LoadingState variant="table" rows={8} />}
+      {isLoading && <LoadingState variant="cards" rows={8} />}
       {isError && <ErrorState error={error} onRetry={() => refetch()} />}
 
       {!isLoading && !isError && rows.length === 0 && (
@@ -1026,38 +1019,20 @@ function ReconciliationTab({
 
       {!isLoading && !isError && rows.length > 0 && (
         <>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Reference</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead className="text-right">Amount</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Date</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell className="font-mono text-xs text-foreground">
-                    {row.reference ?? `#${row.id}`}
-                  </TableCell>
-                  <TableCell className="max-w-[18rem] truncate text-sm text-foreground">
-                    {row.description ?? '—'}
-                  </TableCell>
-                  <TableCell className="text-right text-sm font-medium tabular-nums text-foreground">
-                    {formatCurrency(row.amount)}
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge status={row.status} />
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-                    {formatDateTime(row.date)}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <CardList>
+            {rows.map((row) => (
+              <ListCard
+                key={row.id}
+                title={<span className="font-mono">{row.reference ?? `#${row.id}`}</span>}
+                subtitle={row.description ?? '—'}
+                meta={<StatusBadge status={row.status} />}
+                fields={[
+                  { label: 'Amount', value: formatCurrency(row.amount), mono: true },
+                  { label: 'Date', value: formatDateTime(row.date) },
+                ]}
+              />
+            ))}
+          </CardList>
 
           <Pagination
             page={meta?.current_page ?? page}

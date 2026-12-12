@@ -38,6 +38,7 @@ import { useAppStore } from '@/stores/app'
 import { usePermissions } from '@/lib/use-permissions'
 import { PageHeader } from '@/components/common/page-header'
 import { Pagination } from '@/components/common/pagination'
+import { LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { StatusBadge } from '@/components/common/status-badge'
@@ -202,7 +203,7 @@ export function SuppliersPage() {
         search: search || undefined,
         filter: filter === 'all' ? undefined : filter,
         page,
-        per_page: 12,
+        per_page: LIST_PAGE_SIZE,
       }),
     placeholderData: (prev) => prev,
   })

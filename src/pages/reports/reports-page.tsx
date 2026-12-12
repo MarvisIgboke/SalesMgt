@@ -18,17 +18,10 @@ import {
 } from '@/lib/api/endpoints/reports'
 import { useAppStore } from '@/stores/app'
 import { PageHeader } from '@/components/common/page-header'
+import { CardList, ListCard } from '@/components/common/card-list'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import {
   Card,
   CardContent,
@@ -328,29 +321,22 @@ export function ReportsPage() {
                     {rows.length === 0 ? (
                       <EmptyState title="No data for this report" />
                     ) : (
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            {dataset.columns.map((column) => (
-                              <TableHead key={column}>{column.replace(/_/g, ' ')}</TableHead>
-                            ))}
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {rows.map((row, index) => (
-                            <TableRow key={index}>
-                              {dataset.columns.map((column) => (
-                                <TableCell
-                                  key={column}
-                                  className="tabular-nums text-muted-foreground"
-                                >
-                                  {renderCell(row[column])}
-                                </TableCell>
-                              ))}
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
+                      <CardList>
+                        {rows.map((row, index) => {
+                          const primary = dataset.columns[0]
+                          return (
+                            <ListCard
+                              key={index}
+                              title={primary ? renderCell(row[primary]) : `Row ${index + 1}`}
+                              fields={dataset.columns.slice(1).map((column) => ({
+                                label: column.replace(/_/g, ' '),
+                                value: renderCell(row[column]),
+                                mono: true,
+                              }))}
+                            />
+                          )
+                        })}
+                      </CardList>
                     )}
                   </CardContent>
                 </Card>

@@ -22,6 +22,15 @@ function NavItemLink({
   collapsed: boolean
   badgeValue?: { count: number; variant: string }
 }) {
+  const setMobileNavOpen = useAppStore((s) => s.setMobileNavOpen)
+  const setSidebarOpen = useAppStore((s) => s.setSidebarOpen)
+
+  const closeAfterNavigate = () => {
+    setMobileNavOpen(false)
+    // On desktop the rail stays mounted; collapse it to free up content width.
+    if (window.innerWidth >= 1024) setSidebarOpen(false)
+  }
+
   const linkContent = (
     <>
       <item.icon className={cn('h-[18px] w-[18px] shrink-0', collapsed && 'mt-0')} />
@@ -39,6 +48,7 @@ function NavItemLink({
       <TooltipTrigger asChild>
         <NavLink
           to={item.path}
+          onClick={closeAfterNavigate}
           className={({ isActive }) =>
             cn(
               'group relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-foreground/80 transition-all duration-150 hover:bg-accent hover:text-foreground',
@@ -139,6 +149,10 @@ export function Sidebar() {
         <div className="border-t border-border/60 p-3">
           <NavLink
             to="/pos"
+            onClick={() => {
+              setMobileNavOpen(false)
+              if (window.innerWidth >= 1024) setSidebarOpen(false)
+            }}
             className={({ isActive }) =>
               cn(
                 'flex items-center gap-2.5 rounded-xl bg-primary/10 px-2.5 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary/20',

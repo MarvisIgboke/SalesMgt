@@ -6,20 +6,14 @@ import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { StatusBadge } from '@/components/common/status-badge'
+import { Pagination } from '@/components/common/pagination'
+import { CardList, ListCard, LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import {
   Dialog,
   DialogContent,
@@ -60,6 +54,8 @@ export function AccountingPage() {
   const [salaryForm, setSalaryForm] = useState({ staff_id: '', salary_month: new Date().toISOString().slice(0, 7) + '-01' })
   const [incomeCategoryName, setIncomeCategoryName] = useState('')
   const [expenseCategoryName, setExpenseCategoryName] = useState('')
+  const [incomePage, setIncomePage] = useState(1)
+  const [ledgerPage, setLedgerPage] = useState(1)
 
   const summaryQuery = useQuery({
     queryKey: ['accounting', 'summary'],
@@ -68,9 +64,10 @@ export function AccountingPage() {
   })
 
   const incomesQuery = useQuery({
-    queryKey: ['accounting', 'incomes'],
-    queryFn: () => accountingApi.incomes({ per_page: 50 }),
+    queryKey: ['accounting', 'incomes', incomePage],
+    queryFn: () => accountingApi.incomes({ page: incomePage, per_page: LIST_PAGE_SIZE }),
     enabled: canView,
+    placeholderData: (prev) => prev,
   })
 
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['accounting'] })
@@ -108,9 +105,10 @@ export function AccountingPage() {
   })
 
   const ledgerQuery = useQuery({
-    queryKey: ['accounting', 'ledger'],
-    queryFn: () => accountingApi.ledger({ per_page: 50 }),
+    queryKey: ['accounting', 'ledger', ledgerPage],
+    queryFn: () => accountingApi.ledger({ page: ledgerPage, per_page: LIST_PAGE_SIZE }),
     enabled: canView,
+    placeholderData: (prev) => prev,
   })
 
   const salariesQuery = useQuery({
@@ -216,35 +214,30 @@ export function AccountingPage() {
                 <CardTitle className="text-sm">Category breakdown</CardTitle>
               </CardHeader>
               <CardContent className="px-0">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Category</TableHead>
-                      <TableHead>Income</TableHead>
-                      <TableHead>Expense</TableHead>
-                      <TableHead>Net</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {summary.by_category.length === 0 && (
-                      <TableRow>
-                        <TableCell colSpan={4} className="text-center text-sm text-muted-foreground">
-                          No posted entries yet.
-                        </TableCell>
-                      </TableRow>
-                    )}
+                {summary.by_category.length === 0 ? (
+                  <p className="p-4 text-center text-sm text-muted-foreground">
+                    No posted entries yet.
+                  </p>
+                ) : (
+                  <CardList className="p-4">
                     {summary.by_category.map((row) => (
-                      <TableRow key={row.category}>
-                        <TableCell className="font-medium">{row.category}</TableCell>
-                        <TableCell>{formatCurrency(row.income)}</TableCell>
-                        <TableCell>{formatCurrency(row.expense)}</TableCell>
-                        <TableCell className={cn('font-mono', row.net < 0 && 'text-destructive')}>
-                          {formatCurrency(row.net)}
-                        </TableCell>
-                      </TableRow>
+                      <ListCard
+                        key={row.category}
+                        title={row.category}
+                        fields={[
+                          { label: 'Income', value: formatCurrency(row.income) },
+                          { label: 'Expense', value: formatCurrency(row.expense) },
+                          {
+                            label: 'Net',
+                            value: formatCurrency(row.net),
+                            mono: true,
+                            tone: row.net < 0 ? 'text-destructive' : undefined,
+                          },
+                        ]}
+                      />
                     ))}
-                  </TableBody>
-                </Table>
+                  </CardList>
+                )}
               </CardContent>
             </Card>
           )}
@@ -257,99 +250,118 @@ export function AccountingPage() {
             <EmptyState title="No incomes" description="Record an income or complete a sale." />
           )}
           {incomes.length > 0 && (
-            <Card>
-              <CardContent className="px-0 pt-4">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Reference</TableHead>
-                      <TableHead>Description</TableHead>
-                      <TableHead>Category</TableHead>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Amount</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead />
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {incomes.map((income) => (
-                      <TableRow key={income.id}>
-                        <TableCell className="font-mono text-xs">{income.reference}</TableCell>
-                        <TableCell>
-                          {income.description}
-                          {income.receipt_path && (
-                            <a
-                              href={income.receipt_path}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="ml-2 text-xs text-primary underline"
+            <>
+              <CardList>
+                {incomes.map((income) => (
+                  <ListCard
+                    key={income.id}
+                    title={<span className="font-mono">{income.reference}</span>}
+                    subtitle={income.description}
+                    meta={<StatusBadge status={income.status} />}
+                    fields={[
+                      { label: 'Category', value: income.category ?? '—' },
+                      { label: 'Date', value: formatDate(income.income_date) },
+                      { label: 'Amount', value: formatCurrency(income.amount), mono: true },
+                      ...(income.receipt_path
+                        ? [
+                            {
+                              label: 'Evidence',
+                              value: (
+                                <a
+                                  href={income.receipt_path}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-primary underline"
+                                >
+                                  evidence
+                                </a>
+                              ),
+                            },
+                          ]
+                        : []),
+                    ]}
+                    actions={
+                      income.status === 'pending' && can('finance.payment_approve') ? (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              decideIncome.mutate({ id: income.id, decision: 'approved' })
+                            }
+                          >
+                            Approve
+                          </Button>
+                          {can('finance.payment_reject') && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                decideIncome.mutate({ id: income.id, decision: 'rejected' })
+                              }
                             >
-                              evidence
-                            </a>
+                              Reject
+                            </Button>
                           )}
-                        </TableCell>
-                        <TableCell>{income.category ?? '—'}</TableCell>
-                        <TableCell>{formatDate(income.income_date)}</TableCell>
-                        <TableCell className="font-mono">{formatCurrency(income.amount)}</TableCell>
-                        <TableCell><StatusBadge status={income.status} /></TableCell>
-                        <TableCell>
-                          {income.status === 'pending' && can('finance.payment_approve') && (
-                            <div className="flex gap-1">
-                              <Button size="sm" variant="outline" onClick={() => decideIncome.mutate({ id: income.id, decision: 'approved' })}>
-                                Approve
-                              </Button>
-                              {can('finance.payment_reject') && (
-                                <Button size="sm" variant="ghost" onClick={() => decideIncome.mutate({ id: income.id, decision: 'rejected' })}>
-                                  Reject
-                                </Button>
-                              )}
-                            </div>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </CardContent>
-            </Card>
+                        </>
+                      ) : undefined
+                    }
+                  />
+                ))}
+              </CardList>
+              <Pagination
+                page={incomesQuery.data?.meta.current_page ?? incomePage}
+                lastPage={incomesQuery.data?.meta.last_page ?? 1}
+                total={incomesQuery.data?.meta.total}
+                totalLabel="incomes"
+                isFetching={incomesQuery.isFetching}
+                onPageChange={setIncomePage}
+              />
+            </>
           )}
         </TabsContent>
 
-        <TabsContent value="ledger">
+        <TabsContent value="ledger" className="space-y-3">
           {ledgerQuery.isLoading && <LoadingState rows={4} />}
-          <Card>
-            <CardContent className="px-0 pt-4">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Reference</TableHead>
-                    <TableHead>Category</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Amount</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {ledger.map((entry) => (
-                    <TableRow key={entry.id}>
-                      <TableCell>{formatDate(entry.entry_date)}</TableCell>
-                      <TableCell className="font-mono text-xs">{entry.reference}</TableCell>
-                      <TableCell>{entry.category ?? '—'}</TableCell>
-                      <TableCell>
-                        <Badge variant={entry.direction === 'credit' ? 'success' : 'destructive'}>
-                          {entry.direction}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className={cn('font-mono', entry.direction === 'credit' ? 'text-success' : 'text-destructive')}>
+          <CardList>
+            {ledger.map((entry) => (
+              <ListCard
+                key={entry.id}
+                title={<span className="font-mono">{entry.reference}</span>}
+                subtitle={entry.category ?? '—'}
+                meta={
+                  <Badge variant={entry.direction === 'credit' ? 'success' : 'destructive'}>
+                    {entry.direction}
+                  </Badge>
+                }
+                fields={[
+                  { label: 'Date', value: formatDate(entry.entry_date) },
+                  {
+                    label: 'Amount',
+                    value: (
+                      <span
+                        className={cn(
+                          'font-mono font-semibold',
+                          entry.direction === 'credit' ? 'text-success' : 'text-destructive',
+                        )}
+                      >
                         {entry.direction === 'credit' ? '+' : '-'}
                         {formatCurrency(entry.amount)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+                      </span>
+                    ),
+                  },
+                ]}
+              />
+            ))}
+          </CardList>
+          <Pagination
+            page={ledgerQuery.data?.meta.current_page ?? ledgerPage}
+            lastPage={ledgerQuery.data?.meta.last_page ?? 1}
+            total={ledgerQuery.data?.meta.total}
+            totalLabel="entries"
+            isFetching={ledgerQuery.isFetching}
+            onPageChange={setLedgerPage}
+          />
         </TabsContent>
 
         <TabsContent value="salaries" className="space-y-3">
@@ -368,26 +380,25 @@ export function AccountingPage() {
                 </span>
               </CardHeader>
               <CardContent className="px-0">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Staff</TableHead>
-                      <TableHead>Email</TableHead>
-                      <TableHead>Monthly salary</TableHead>
-                      <TableHead>Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {salaryRegister.staff.map((row) => (
-                      <TableRow key={row.staff_id}>
-                        <TableCell className="font-medium">{row.name}</TableCell>
-                        <TableCell className="font-mono text-xs">{row.email}</TableCell>
-                        <TableCell>{formatCurrency(row.monthly_salary)}</TableCell>
-                        <TableCell><StatusBadge status={row.status === 'paid' ? 'approved' : 'pending'} /></TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                <CardList className="p-4">
+                  {salaryRegister.staff.map((row) => (
+                    <ListCard
+                      key={row.staff_id}
+                      title={row.name}
+                      subtitle={<span className="font-mono">{row.email}</span>}
+                      meta={
+                        <StatusBadge status={row.status === 'paid' ? 'approved' : 'pending'} />
+                      }
+                      fields={[
+                        {
+                          label: 'Monthly salary',
+                          value: formatCurrency(row.monthly_salary),
+                          mono: true,
+                        },
+                      ]}
+                    />
+                  ))}
+                </CardList>
               </CardContent>
             </Card>
           )}

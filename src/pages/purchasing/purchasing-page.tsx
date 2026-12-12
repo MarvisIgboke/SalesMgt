@@ -33,6 +33,7 @@ import { productsApi } from '@/lib/api/endpoints/products'
 import type { Branch } from '@/lib/api/endpoints/business'
 import { useAppStore } from '@/stores/app'
 import { Pagination } from '@/components/common/pagination'
+import { CardList, ListCard, LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { StatusBadge } from '@/components/common/status-badge'
@@ -49,14 +50,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { ScannerDialog } from '@/features/pos/scanner-dialog'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
@@ -216,7 +209,7 @@ export function PurchasingPage() {
     queryFn: () =>
       purchasingApi.orders({
         page,
-        per_page: 10,
+        per_page: LIST_PAGE_SIZE,
         status: status === 'all' ? undefined : status,
         search: search || undefined,
       }),
@@ -225,7 +218,7 @@ export function PurchasingPage() {
 
   const requisitionsQuery = useQuery({
     queryKey: ['purchasing', 'requisitions', { page: requisitionsPage }],
-    queryFn: () => purchasingApi.requisitions({ page: requisitionsPage, per_page: 10 }),
+    queryFn: () => purchasingApi.requisitions({ page: requisitionsPage, per_page: LIST_PAGE_SIZE }),
     placeholderData: (prev) => prev,
   })
 
@@ -1070,30 +1063,23 @@ function OrderDetailDialog({ order, onClose }: { order: PurchaseOrder; onClose: 
               </div>
             </div>
 
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Product</TableHead>
-                  <TableHead className="text-right">Qty</TableHead>
-                  <TableHead className="text-right">Unit</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {(detail.items ?? []).map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell className="text-sm font-medium text-foreground">
-                      {item.product_name ?? `Product #${item.product_id}`}
-                    </TableCell>
-                    <TableCell className="text-right font-mono text-xs">{formatNumber(item.quantity)}</TableCell>
-                    <TableCell className="text-right font-mono text-xs">{formatCurrency(item.unit_cost)}</TableCell>
-                    <TableCell className="text-right font-mono text-xs font-semibold">
+            <CardList>
+              {(detail.items ?? []).map((item) => (
+                <ListCard
+                  key={item.id}
+                  title={item.product_name ?? `Product #${item.product_id}`}
+                  meta={
+                    <span className="font-mono text-xs font-semibold text-foreground">
                       {formatCurrency(item.line_total)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                    </span>
+                  }
+                  fields={[
+                    { label: 'Qty', value: formatNumber(item.quantity), mono: true },
+                    { label: 'Unit', value: formatCurrency(item.unit_cost), mono: true },
+                  ]}
+                />
+              ))}
+            </CardList>
 
             {detail.notes && (
               <p className="text-xs text-muted-foreground">

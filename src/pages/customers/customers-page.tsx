@@ -28,6 +28,7 @@ import {
   type CustomerSummary,
 } from '@/lib/api/endpoints/customers'
 import { PageHeader } from '@/components/common/page-header'
+import { CardList, ListCard } from '@/components/common/card-list'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { LoadingState } from '@/components/common/loading-state'
@@ -54,7 +55,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
@@ -1168,36 +1168,35 @@ function StatementDialog({ card, onClose }: { card: CustomerCard; onClose: () =>
                 No ledger entries in the selected period.
               </p>
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Description</TableHead>
-                    <TableHead className="text-right">Debit</TableHead>
-                    <TableHead className="text-right">Credit</TableHead>
-                    <TableHead className="text-right">Balance</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.data.entries.map((entry) => (
-                    <TableRow key={entry.id}>
-                      <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
-                        {formatDate(entry.date, { dateStyle: 'medium' })}
-                      </TableCell>
-                      <TableCell className="text-sm text-foreground">{entry.description}</TableCell>
-                      <TableCell className="text-right text-sm tabular-nums">
-                        {entry.debit ? formatCurrency(entry.debit) : '—'}
-                      </TableCell>
-                      <TableCell className="text-right text-sm tabular-nums">
-                        {entry.credit ? formatCurrency(entry.credit) : '—'}
-                      </TableCell>
-                      <TableCell className="text-right text-sm font-medium tabular-nums text-foreground">
-                        {formatCurrency(entry.balance)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <CardList>
+                {data.data.entries.map((entry) => (
+                  <ListCard
+                    key={entry.id}
+                    title={entry.description}
+                    subtitle={formatDate(entry.date, { dateStyle: 'medium' })}
+                    fields={[
+                      {
+                        label: 'Debit',
+                        value: entry.debit ? formatCurrency(entry.debit) : '—',
+                        mono: true,
+                        tone: entry.debit ? 'text-destructive' : undefined,
+                      },
+                      {
+                        label: 'Credit',
+                        value: entry.credit ? formatCurrency(entry.credit) : '—',
+                        mono: true,
+                        tone: entry.credit ? 'text-success' : undefined,
+                      },
+                      {
+                        label: 'Balance',
+                        value: formatCurrency(entry.balance),
+                        mono: true,
+                        tone: 'font-semibold text-foreground',
+                      },
+                    ]}
+                  />
+                ))}
+              </CardList>
             )}
           </>
         )}

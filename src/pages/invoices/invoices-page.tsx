@@ -24,6 +24,7 @@ import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { Pagination } from '@/components/common/pagination'
+import { CardList, ListCard, LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -43,7 +44,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { toast } from '@/components/ui/sonner'
 import { useAuthStore } from '@/stores/auth'
 import { ApiError } from '@/lib/api/errors'
@@ -87,7 +87,7 @@ export function InvoicesPage() {
     queryFn: () =>
       billingApi.invoices({
         page,
-        per_page: 15,
+        per_page: LIST_PAGE_SIZE,
         status: status === 'all' ? undefined : (status as InvoiceStatus | 'overdue'),
         business_id: businessId === 'all' ? undefined : Number(businessId),
         search: search.trim() || undefined,
@@ -290,72 +290,66 @@ export function InvoicesPage() {
 
       {rows.length > 0 && (
         <>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Invoice</TableHead>
-                <TableHead>Business</TableHead>
-                <TableHead>Period</TableHead>
-                <TableHead>Due</TableHead>
-                <TableHead className="text-right">Amount</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((invoice) => (
-                <TableRow key={invoice.id}>
-                  <TableCell className="font-mono text-xs">{invoice.number}</TableCell>
-                  <TableCell className="font-medium">{invoice.business_name ?? '—'}</TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    {invoice.period_start
-                      ? formatDate(invoice.period_start, { dateStyle: 'medium' })
-                      : '—'}
-                  </TableCell>
-                  <TableCell className="text-xs">
-                    <span className={rowDueClass(invoice)}>
-                      {invoice.due_at ? formatDate(invoice.due_at, { dateStyle: 'medium' }) : '—'}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatCurrency(invoice.amount, invoice.currency)}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1.5">
-                      <Badge variant={STATUS_VARIANTS[invoice.status]}>
-                        {STATUS_LABELS[invoice.status]}
+          <CardList>
+            {rows.map((invoice) => (
+              <ListCard
+                key={invoice.id}
+                title={<span className="font-mono">{invoice.number}</span>}
+                subtitle={invoice.business_name ?? '—'}
+                meta={
+                  <div className="flex items-center justify-end gap-1.5">
+                    <Badge variant={STATUS_VARIANTS[invoice.status]}>
+                      {STATUS_LABELS[invoice.status]}
+                    </Badge>
+                    {invoice.is_overdue && invoice.status === 'unpaid' && (
+                      <Badge variant="destructive" className="text-[10px]">
+                        Overdue
                       </Badge>
-                      {invoice.is_overdue && invoice.status === 'unpaid' && (
-                        <Badge variant="destructive" className="text-[10px]">
-                          Overdue
-                        </Badge>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-1.5">
-                      {invoice.status === 'paid' ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          loading={markUnpaid.isPending && markUnpaid.variables === invoice.id}
-                          onClick={() => markUnpaid.mutate(invoice.id)}
-                        >
-                          <Undo2 className="h-3.5 w-3.5" />
-                          Mark unpaid
-                        </Button>
-                      ) : (
-                        <Button variant="secondary" size="sm" onClick={() => setPaying(invoice)}>
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          Mark paid
-                        </Button>
-                      )}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                    )}
+                  </div>
+                }
+                fields={[
+                  {
+                    label: 'Period',
+                    value: invoice.period_start
+                      ? formatDate(invoice.period_start, { dateStyle: 'medium' })
+                      : '—',
+                  },
+                  {
+                    label: 'Due',
+                    value: (
+                      <span className={rowDueClass(invoice)}>
+                        {invoice.due_at ? formatDate(invoice.due_at, { dateStyle: 'medium' }) : '—'}
+                      </span>
+                    ),
+                  },
+                  {
+                    label: 'Amount',
+                    value: formatCurrency(invoice.amount, invoice.currency),
+                    mono: true,
+                  },
+                ]}
+                actions={
+                  invoice.status === 'paid' ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      loading={markUnpaid.isPending && markUnpaid.variables === invoice.id}
+                      onClick={() => markUnpaid.mutate(invoice.id)}
+                    >
+                      <Undo2 className="h-3.5 w-3.5" />
+                      Mark unpaid
+                    </Button>
+                  ) : (
+                    <Button variant="secondary" size="sm" onClick={() => setPaying(invoice)}>
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Mark paid
+                    </Button>
+                  )
+                }
+              />
+            ))}
+          </CardList>
 
           <Pagination
             page={list.data?.meta.current_page ?? 1}

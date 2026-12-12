@@ -32,6 +32,7 @@ import { PageHeader } from '@/components/common/page-header'
 import { Pagination } from '@/components/common/pagination'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
+import { LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { ScannerDialog } from '@/features/pos/scanner-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -50,7 +51,7 @@ import { formatCurrency, formatDate, formatNumber, cn, debounce } from '@/lib/ut
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
 
-const PER_PAGE = 12
+const PER_PAGE = LIST_PAGE_SIZE
 
 type StatusFilter = 'all' | 'pending' | 'approved' | 'rejected'
 

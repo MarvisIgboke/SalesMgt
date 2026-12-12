@@ -25,6 +25,7 @@ import { subscriptionApi } from '@/lib/api/endpoints/business'
 import { billingApi, type SubscriptionInvoice } from '@/lib/api/endpoints/billing'
 import { PageHeader } from '@/components/common/page-header'
 import { LoadingState } from '@/components/common/loading-state'
+import { LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { ErrorState } from '@/components/common/error-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -91,7 +92,7 @@ export function SubscriptionPage() {
 
   const invoices = useQuery({
     queryKey: ['subscription', 'invoices'],
-    queryFn: () => billingApi.myInvoices({ per_page: 6 }),
+    queryFn: () => billingApi.myInvoices({ per_page: LIST_PAGE_SIZE }),
     placeholderData: (prev) => prev,
   })
 

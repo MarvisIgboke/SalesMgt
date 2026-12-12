@@ -6,18 +6,11 @@ import { ErrorState } from '@/components/common/error-state'
 import { LoadingState } from '@/components/common/loading-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { StatusBadge } from '@/components/common/status-badge'
+import { CardList, ListCard } from '@/components/common/card-list'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import {
   Select,
   SelectContent,
@@ -368,141 +361,183 @@ export function EndOfDayPage() {
             />
           )}
 
-          <ReportSection title="Shift Details" rows={report.shifts.length} columns={['Reference', 'Operator', 'Status', 'Opening', 'Expected', 'Counted', 'Variance']}>
+          <ReportCardSection title="Shift Details" rows={report.shifts.length}>
             {report.shifts.map((shift) => (
-              <TableRow key={shift.id}>
-                <TableCell className="font-mono text-xs">{shift.reference}</TableCell>
-                <TableCell>{shift.operator ?? '—'}</TableCell>
-                <TableCell><StatusBadge status={shift.status} /></TableCell>
-                <TableCell>{formatCurrency(shift.opening_float)}</TableCell>
-                <TableCell>{formatCurrency(shift.expected_drawer)}</TableCell>
-                <TableCell>{formatCurrency(shift.actual_cash ?? 0)}</TableCell>
-                <TableCell className={cn('font-mono', (shift.variance ?? 0) !== 0 && 'text-warning')}>
-                  {formatCurrency(shift.variance ?? 0)}
-                </TableCell>
-              </TableRow>
+              <ListCard
+                key={shift.id}
+                title={<span className="font-mono">{shift.reference}</span>}
+                subtitle={shift.operator ?? '—'}
+                meta={<StatusBadge status={shift.status} />}
+                fields={[
+                  { label: 'Opening', value: formatCurrency(shift.opening_float) },
+                  { label: 'Expected', value: formatCurrency(shift.expected_drawer) },
+                  { label: 'Counted', value: formatCurrency(shift.actual_cash ?? 0) },
+                  {
+                    label: 'Variance',
+                    value: formatCurrency(shift.variance ?? 0),
+                    mono: true,
+                    tone: (shift.variance ?? 0) !== 0 ? 'text-warning' : undefined,
+                  },
+                ]}
+              />
             ))}
-          </ReportSection>
+          </ReportCardSection>
 
-          <ReportSection title="Sale Session Details" rows={report.sale_sessions.length} columns={['Reference', 'User', 'Status', 'Opening', 'Expected', 'Closing', 'Variance']}>
+          <ReportCardSection title="Sale Session Details" rows={report.sale_sessions.length}>
             {report.sale_sessions.map((session) => (
-              <TableRow key={session.id}>
-                <TableCell className="font-mono text-xs">{session.reference}</TableCell>
-                <TableCell>{session.user ?? '—'}</TableCell>
-                <TableCell><StatusBadge status={session.status} /></TableCell>
-                <TableCell>{formatCurrency(session.opening_balance)}</TableCell>
-                <TableCell>{formatCurrency(session.expected_cash)}</TableCell>
-                <TableCell>{formatCurrency(session.closing_amount ?? 0)}</TableCell>
-                <TableCell className={cn('font-mono', (session.cash_variance ?? 0) !== 0 && 'text-warning')}>
-                  {formatCurrency(session.cash_variance ?? 0)}
-                </TableCell>
-              </TableRow>
+              <ListCard
+                key={session.id}
+                title={<span className="font-mono">{session.reference}</span>}
+                subtitle={session.user ?? '—'}
+                meta={<StatusBadge status={session.status} />}
+                fields={[
+                  { label: 'Opening', value: formatCurrency(session.opening_balance) },
+                  { label: 'Expected', value: formatCurrency(session.expected_cash) },
+                  { label: 'Closing', value: formatCurrency(session.closing_amount ?? 0) },
+                  {
+                    label: 'Variance',
+                    value: formatCurrency(session.cash_variance ?? 0),
+                    mono: true,
+                    tone: (session.cash_variance ?? 0) !== 0 ? 'text-warning' : undefined,
+                  },
+                ]}
+              />
             ))}
-          </ReportSection>
+          </ReportCardSection>
 
-          <ReportSection title="Sales Attendants" rows={report.attendants.length} columns={['Name', 'Role', 'Sales', 'Total', 'Discount', 'Credit', 'Avg Basket']}>
+          <ReportCardSection title="Sales Attendants" rows={report.attendants.length}>
             {report.attendants.map((attendant) => (
-              <TableRow key={attendant.user_id}>
-                <TableCell className="font-medium">{attendant.name}</TableCell>
-                <TableCell>{attendant.role}</TableCell>
-                <TableCell>{attendant.sales_count}</TableCell>
-                <TableCell>{formatCurrency(attendant.sales_total)}</TableCell>
-                <TableCell>{formatCurrency(attendant.discount_total)}</TableCell>
-                <TableCell>{formatCurrency(attendant.credit_total)}</TableCell>
-                <TableCell>{formatCurrency(attendant.average_basket)}</TableCell>
-              </TableRow>
+              <ListCard
+                key={attendant.user_id}
+                title={attendant.name}
+                subtitle={attendant.role}
+                fields={[
+                  { label: 'Sales', value: formatNumber(attendant.sales_count) },
+                  { label: 'Total', value: formatCurrency(attendant.sales_total) },
+                  { label: 'Discount', value: formatCurrency(attendant.discount_total) },
+                  { label: 'Credit', value: formatCurrency(attendant.credit_total) },
+                  { label: 'Avg Basket', value: formatCurrency(attendant.average_basket) },
+                ]}
+              />
             ))}
-          </ReportSection>
+          </ReportCardSection>
 
-          <ReportSection title="Items Sold" rows={report.items_sold.length} columns={['Product', 'SKU', 'Qty', 'Revenue', 'Discount', 'Cost', 'Margin']}>
+          <ReportCardSection title="Items Sold" rows={report.items_sold.length}>
             {report.items_sold.map((item) => (
-              <TableRow key={`${item.product_id}-${item.sku}`}>
-                <TableCell className="font-medium">{item.product}</TableCell>
-                <TableCell className="font-mono text-xs">{item.sku ?? '—'}</TableCell>
-                <TableCell>{formatNumber(item.quantity)}</TableCell>
-                <TableCell>{formatCurrency(item.revenue)}</TableCell>
-                <TableCell>{formatCurrency(item.discount)}</TableCell>
-                <TableCell>{formatCurrency(item.cost)}</TableCell>
-                <TableCell className={cn('font-mono', item.margin < 0 && 'text-destructive')}>
-                  {formatCurrency(item.margin)}
-                </TableCell>
-              </TableRow>
+              <ListCard
+                key={`${item.product_id}-${item.sku}`}
+                title={item.product}
+                subtitle={<span className="font-mono">{item.sku ?? '—'}</span>}
+                fields={[
+                  { label: 'Qty', value: formatNumber(item.quantity) },
+                  { label: 'Revenue', value: formatCurrency(item.revenue) },
+                  { label: 'Discount', value: formatCurrency(item.discount) },
+                  { label: 'Cost', value: formatCurrency(item.cost) },
+                  {
+                    label: 'Margin',
+                    value: formatCurrency(item.margin),
+                    mono: true,
+                    tone: item.margin < 0 ? 'text-destructive' : undefined,
+                  },
+                ]}
+              />
             ))}
-          </ReportSection>
+          </ReportCardSection>
 
-          <ReportSection title="Stock at End of Sale" rows={report.stock_at_close.length} columns={['Session', 'Product', 'System Qty', 'Counted Qty', 'Variance', 'Variance Value']}>
+          <ReportCardSection title="Stock at End of Sale" rows={report.stock_at_close.length}>
             {report.stock_at_close.map((row, index) => (
-              <TableRow key={`${row.session}-${row.product}-${index}`}>
-                <TableCell className="font-mono text-xs">{row.session ?? '—'}</TableCell>
-                <TableCell>{row.product}</TableCell>
-                <TableCell>{formatNumber(row.system_qty)}</TableCell>
-                <TableCell>{formatNumber(row.counted_qty)}</TableCell>
-                <TableCell className={cn('font-mono', row.variance_qty !== 0 && 'text-warning')}>{formatNumber(row.variance_qty)}</TableCell>
-                <TableCell>{formatCurrency(row.variance_value)}</TableCell>
-              </TableRow>
+              <ListCard
+                key={`${row.session}-${row.product}-${index}`}
+                title={row.product}
+                subtitle={<span className="font-mono">{row.session ?? '—'}</span>}
+                fields={[
+                  { label: 'System Qty', value: formatNumber(row.system_qty) },
+                  { label: 'Counted Qty', value: formatNumber(row.counted_qty) },
+                  {
+                    label: 'Variance',
+                    value: formatNumber(row.variance_qty),
+                    mono: true,
+                    tone: row.variance_qty !== 0 ? 'text-warning' : undefined,
+                  },
+                  { label: 'Variance Value', value: formatCurrency(row.variance_value) },
+                ]}
+              />
             ))}
-          </ReportSection>
+          </ReportCardSection>
 
-          <ReportSection title="Variance Report" rows={1} columns={['Till', 'Cash', 'Stock', 'Stock Count', 'Total']}>
-            <TableRow>
-              {[report.variance.till, report.variance.cash, report.variance.stock, report.variance.count, report.variance.total].map((value, index) => (
-                <TableCell key={index} className={cn('font-mono', value !== 0 && 'text-warning')}>{formatCurrency(value)}</TableCell>
-              ))}
-            </TableRow>
-          </ReportSection>
+          <ReportCardSection title="Variance Report" rows={1}>
+            <ListCard
+              title="Variance summary"
+              fields={[
+                { label: 'Till', value: formatCurrency(report.variance.till), mono: true, tone: report.variance.till !== 0 ? 'text-warning' : undefined },
+                { label: 'Cash', value: formatCurrency(report.variance.cash), mono: true, tone: report.variance.cash !== 0 ? 'text-warning' : undefined },
+                { label: 'Stock', value: formatCurrency(report.variance.stock), mono: true, tone: report.variance.stock !== 0 ? 'text-warning' : undefined },
+                { label: 'Stock Count', value: formatCurrency(report.variance.count), mono: true, tone: report.variance.count !== 0 ? 'text-warning' : undefined },
+                { label: 'Total', value: formatCurrency(report.variance.total), mono: true, tone: report.variance.total !== 0 ? 'text-warning' : undefined },
+              ]}
+            />
+          </ReportCardSection>
 
-          <ReportSection title="Stock Added on Date" rows={report.stock_added.length} columns={['Batch', 'Product', 'Qty', 'Cost', 'Value', 'Supplier']}>
+          <ReportCardSection title="Stock Added on Date" rows={report.stock_added.length}>
             {report.stock_added.map((row, index) => (
-              <TableRow key={`${row.batch}-${index}`}>
-                <TableCell className="font-mono text-xs">{row.batch ?? '—'}</TableCell>
-                <TableCell>{row.product ?? '—'}</TableCell>
-                <TableCell>{formatNumber(row.quantity)}</TableCell>
-                <TableCell>{formatCurrency(row.cost_price)}</TableCell>
-                <TableCell>{formatCurrency(row.value)}</TableCell>
-                <TableCell>{row.supplier ?? '—'}</TableCell>
-              </TableRow>
+              <ListCard
+                key={`${row.batch}-${index}`}
+                title={row.product ?? '—'}
+                subtitle={<span className="font-mono">{row.batch ?? '—'}</span>}
+                fields={[
+                  { label: 'Qty', value: formatNumber(row.quantity) },
+                  { label: 'Cost', value: formatCurrency(row.cost_price) },
+                  { label: 'Value', value: formatCurrency(row.value) },
+                  { label: 'Supplier', value: row.supplier ?? '—' },
+                ]}
+              />
             ))}
-          </ReportSection>
+          </ReportCardSection>
 
-          <ReportSection title="Expenses" rows={report.expenses.length} columns={['Reference', 'Description', 'Category', 'Amount', 'Status']}>
+          <ReportCardSection title="Expenses" rows={report.expenses.length}>
             {report.expenses.map((expense) => (
-              <TableRow key={expense.reference}>
-                <TableCell className="font-mono text-xs">{expense.reference}</TableCell>
-                <TableCell>{expense.description}</TableCell>
-                <TableCell>{expense.category ?? '—'}</TableCell>
-                <TableCell>{formatCurrency(expense.amount)}</TableCell>
-                <TableCell><StatusBadge status={expense.status} /></TableCell>
-              </TableRow>
+              <ListCard
+                key={expense.reference}
+                title={expense.description}
+                subtitle={<span className="font-mono">{expense.reference}</span>}
+                meta={<StatusBadge status={expense.status} />}
+                fields={[
+                  { label: 'Category', value: expense.category ?? '—' },
+                  { label: 'Amount', value: formatCurrency(expense.amount) },
+                ]}
+              />
             ))}
-          </ReportSection>
+          </ReportCardSection>
 
-          <ReportSection title="Power Sources" rows={report.power.length} columns={['Source', 'Type', 'ON', 'OFF', 'Sessions', 'Cost']}>
+          <ReportCardSection title="Power Sources" rows={report.power.length}>
             {report.power.map((row, index) => (
-              <TableRow key={`${row.source ?? 'power'}-${index}`}>
-                <TableCell className="font-medium">{row.source ?? '—'}</TableCell>
-                <TableCell className="capitalize">{row.type ?? '—'}</TableCell>
-                <TableCell className="font-mono">{powerLabel(row.on_minutes)}</TableCell>
-                <TableCell className="font-mono">{powerLabel(row.off_minutes)}</TableCell>
-                <TableCell>{row.sessions}</TableCell>
-                <TableCell className="font-mono">{formatCurrency(row.estimated_cost)}</TableCell>
-              </TableRow>
+              <ListCard
+                key={`${row.source ?? 'power'}-${index}`}
+                title={row.source ?? '—'}
+                subtitle={<span className="capitalize">{row.type ?? '—'}</span>}
+                fields={[
+                  { label: 'ON', value: powerLabel(row.on_minutes), mono: true },
+                  { label: 'OFF', value: powerLabel(row.off_minutes), mono: true },
+                  { label: 'Sessions', value: formatNumber(row.sessions) },
+                  { label: 'Cost', value: formatCurrency(row.estimated_cost), mono: true },
+                ]}
+              />
             ))}
-          </ReportSection>
+          </ReportCardSection>
 
-          <ReportSection title="Balance" rows={1} columns={['Wallet', 'Pending', 'Tills', 'Receivables', 'Payables', 'Net Position']}>
-            <TableRow>
-              {[
-                report.balances.wallet_balance,
-                report.balances.wallet_pending,
-                report.balances.till_cash,
-                report.balances.receivables,
-                report.balances.payables,
-                report.balances.net_position,
-              ].map((value, index) => (
-                <TableCell key={index} className="font-mono">{formatCurrency(value)}</TableCell>
-              ))}
-            </TableRow>
-          </ReportSection>
+          <ReportCardSection title="Balance" rows={1}>
+            <ListCard
+              title="Balance summary"
+              fields={[
+                { label: 'Wallet', value: formatCurrency(report.balances.wallet_balance), mono: true },
+                { label: 'Pending', value: formatCurrency(report.balances.wallet_pending), mono: true },
+                { label: 'Tills', value: formatCurrency(report.balances.till_cash), mono: true },
+                { label: 'Receivables', value: formatCurrency(report.balances.receivables), mono: true },
+                { label: 'Payables', value: formatCurrency(report.balances.payables), mono: true },
+                { label: 'Net Position', value: formatCurrency(report.balances.net_position), mono: true },
+              ]}
+            />
+          </ReportCardSection>
 
           <p className="truncate font-mono text-[10px] text-muted-foreground">
             Generated {formatDateTime(report.generated_at)} · Audit hash {report.audit_hash}
@@ -522,15 +557,13 @@ function Kpi({ label, value, tone }: { label: string; value: string; tone: strin
   )
 }
 
-function ReportSection({
+function ReportCardSection({
   title,
   rows,
-  columns,
   children,
 }: {
   title: string
   rows: number
-  columns: string[]
   children: ReactNode
 }) {
   return (
@@ -541,19 +574,8 @@ function ReportSection({
           {rows} record{rows === 1 ? '' : 's'}
         </span>
       </CardHeader>
-      <CardContent className="px-0 pb-3">
-        <div className="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {columns.map((column) => (
-                  <TableHead key={column}>{column}</TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>{children}</TableBody>
-          </Table>
-        </div>
+      <CardContent className="pt-0">
+        <CardList>{children}</CardList>
       </CardContent>
     </Card>
   )

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, FileCheck2, Play, Plus, Send, XCircle } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
+import { Pagination } from '@/components/common/pagination'
+import { CardList, ListCard, LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
@@ -25,14 +27,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { useAppStore } from '@/stores/app'
 import { auditsApi, type Audit } from '@/lib/api/endpoints/audits'
 import { usePermissions } from '@/lib/use-permissions'
@@ -50,6 +44,7 @@ export function AuditsPage() {
 
   const [status, setStatus] = useState('all')
   const [branchId, setBranchId] = useState(contextBranch ? String(contextBranch) : 'all')
+  const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<number | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [findings, setFindings] = useState('')
@@ -58,12 +53,13 @@ export function AuditsPage() {
   const [notes, setNotes] = useState<Record<number, string>>({})
 
   const listQuery = useQuery({
-    queryKey: ['audits', status, branchId],
+    queryKey: ['audits', status, branchId, page],
     queryFn: () =>
       auditsApi.list({
+        page,
+        per_page: LIST_PAGE_SIZE,
         status: status === 'all' ? undefined : status,
         branch_id: branchId === 'all' ? undefined : Number(branchId),
-        per_page: 50,
       }),
   })
 
@@ -148,6 +144,7 @@ export function AuditsPage() {
   }
 
   const audits = listQuery.data?.data ?? []
+  const auditsMeta = listQuery.data?.meta
 
   return (
     <div className="animate-fade-in space-y-4">
@@ -166,7 +163,13 @@ export function AuditsPage() {
         <CardContent className="flex flex-wrap items-end gap-3 pt-5">
           <div className="grid gap-1.5">
             <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Status</span>
-            <Select value={status} onValueChange={setStatus}>
+            <Select
+              value={status}
+              onValueChange={(value) => {
+                setPage(1)
+                setStatus(value)
+              }}
+            >
               <SelectTrigger className="h-9 w-40"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All</SelectItem>
@@ -179,7 +182,13 @@ export function AuditsPage() {
           </div>
           <div className="grid gap-1.5">
             <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Branch</span>
-            <Select value={branchId} onValueChange={setBranchId}>
+            <Select
+              value={branchId}
+              onValueChange={(value) => {
+                setPage(1)
+                setBranchId(value)
+              }}
+            >
               <SelectTrigger className="h-9 w-48"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All branches</SelectItem>
@@ -200,41 +209,44 @@ export function AuditsPage() {
 
       {audits.length > 0 && (
         <Card>
-          <CardContent className="px-0 pt-4">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Reference</TableHead>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Branch</TableHead>
-                  <TableHead>Auditor</TableHead>
-                  <TableHead>Lines</TableHead>
-                  <TableHead>Variance</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {audits.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell className="font-mono text-xs">{item.reference}</TableCell>
-                    <TableCell>{formatDate(item.audit_date)}</TableCell>
-                    <TableCell>{item.branch_name ?? '—'}</TableCell>
-                    <TableCell>{item.auditor_name ?? '—'}</TableCell>
-                    <TableCell>{item.summary?.counted_lines ?? 0}/{item.summary?.line_count ?? 0}</TableCell>
-                    <TableCell className={cn('font-mono', (item.summary?.variance_qty ?? 0) !== 0 && 'text-warning')}>
-                      {formatNumber(item.summary?.variance_qty ?? 0)}
-                    </TableCell>
-                    <TableCell><StatusBadge status={item.status} /></TableCell>
-                    <TableCell>
-                      <Button variant="outline" size="sm" onClick={() => setSelected(item.id)}>
-                        Open
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+          <CardContent className="pt-4">
+            <CardList>
+              {audits.map((item) => (
+                <ListCard
+                  key={item.id}
+                  title={item.reference}
+                  subtitle={`${formatDate(item.audit_date)} · ${item.branch_name ?? '—'}`}
+                  meta={<StatusBadge status={item.status} />}
+                  fields={[
+                    { label: 'Auditor', value: item.auditor_name ?? '—' },
+                    {
+                      label: 'Lines',
+                      value: `${item.summary?.counted_lines ?? 0}/${item.summary?.line_count ?? 0}`,
+                      mono: true,
+                    },
+                    {
+                      label: 'Variance',
+                      value: formatNumber(item.summary?.variance_qty ?? 0),
+                      mono: true,
+                      tone: (item.summary?.variance_qty ?? 0) !== 0 ? 'text-warning' : undefined,
+                    },
+                  ]}
+                  actions={
+                    <Button variant="outline" size="sm" onClick={() => setSelected(item.id)}>
+                      Open
+                    </Button>
+                  }
+                />
+              ))}
+            </CardList>
+            <Pagination
+              page={auditsMeta?.current_page ?? page}
+              lastPage={auditsMeta?.last_page ?? 1}
+              total={auditsMeta?.total}
+              totalLabel="audits"
+              isFetching={listQuery.isFetching}
+              onPageChange={setPage}
+            />
           </CardContent>
         </Card>
       )}
@@ -315,26 +327,28 @@ export function AuditsPage() {
               </div>
 
               <div className="min-h-0 flex-1 overflow-y-auto">
-                <Table>
-                  <TableHeader className="sticky top-0 bg-card">
-                    <TableRow>
-                      <TableHead>Product</TableHead>
-                      <TableHead>System qty</TableHead>
-                      <TableHead>Counted qty</TableHead>
-                      <TableHead>Variance</TableHead>
-                      <TableHead>Value variance</TableHead>
-                      <TableHead>Note</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {(audit.lines ?? []).map((line) => (
-                      <TableRow key={line.id}>
-                        <TableCell>
-                          <p className="font-medium">{line.product_name}</p>
-                          <p className="font-mono text-[10px] text-muted-foreground">{line.sku ?? '—'}</p>
-                        </TableCell>
-                        <TableCell className="font-mono">{formatNumber(line.system_qty)}</TableCell>
-                        <TableCell>
+                <CardList>
+                  {(audit.lines ?? []).map((line) => (
+                    <ListCard
+                      key={line.id}
+                      title={line.product_name}
+                      subtitle={line.sku ?? '—'}
+                      fields={[
+                        { label: 'System qty', value: formatNumber(line.system_qty), mono: true },
+                        {
+                          label: 'Variance',
+                          value: formatNumber(line.variance_qty),
+                          mono: true,
+                          tone: line.variance_qty !== 0 ? 'text-warning' : undefined,
+                        },
+                        { label: 'Value variance', value: formatCurrency(line.variance_value), mono: true },
+                      ]}
+                    >
+                      <div className="mt-3 grid grid-cols-2 gap-2 border-t border-border/60 pt-3">
+                        <div className="grid gap-1.5">
+                          <Label className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                            Counted qty
+                          </Label>
                           <Input
                             type="number"
                             min={0}
@@ -344,27 +358,26 @@ export function AuditsPage() {
                             onChange={(event) =>
                               setCounted((prev) => ({ ...prev, [line.id]: event.target.value }))
                             }
-                            className="h-8 w-24 font-mono text-xs"
+                            className="h-8 w-full font-mono text-xs"
                           />
-                        </TableCell>
-                        <TableCell className={cn('font-mono', line.variance_qty !== 0 && 'text-warning')}>
-                          {formatNumber(line.variance_qty)}
-                        </TableCell>
-                        <TableCell className="font-mono">{formatCurrency(line.variance_value)}</TableCell>
-                        <TableCell>
+                        </div>
+                        <div className="grid gap-1.5">
+                          <Label className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                            Note
+                          </Label>
                           <Input
                             value={notes[line.id] ?? ''}
                             disabled={!canRecord || audit.status !== 'draft'}
                             onChange={(event) =>
                               setNotes((prev) => ({ ...prev, [line.id]: event.target.value }))
                             }
-                            className="h-8 text-xs"
+                            className="h-8 w-full text-xs"
                           />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                        </div>
+                      </div>
+                    </ListCard>
+                  ))}
+                </CardList>
               </div>
 
               {audit.executions && audit.executions.length > 0 && (

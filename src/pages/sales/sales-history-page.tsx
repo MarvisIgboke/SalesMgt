@@ -18,6 +18,7 @@ import {
 import { PageHeader } from '@/components/common/page-header'
 import { SearchInput } from '@/components/common/search-input'
 import { Pagination } from '@/components/common/pagination'
+import { LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
@@ -183,7 +184,7 @@ export function SalesHistoryPage() {
     queryFn: () =>
       salesApi.list({
         page,
-        per_page: 20,
+        per_page: LIST_PAGE_SIZE,
         search: search || undefined,
         from: from || undefined,
         to: to || undefined,
