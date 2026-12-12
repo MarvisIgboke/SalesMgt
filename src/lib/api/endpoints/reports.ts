@@ -154,6 +154,14 @@ export interface EndOfDayReport {
     approved_by?: string | null
     date?: string | null
   }>
+  power: Array<{
+    source?: string | null
+    type?: string | null
+    on_minutes: number
+    off_minutes: number
+    sessions: number
+    estimated_cost: number
+  }>
   balances: {
     wallet_balance: number
     wallet_pending: number

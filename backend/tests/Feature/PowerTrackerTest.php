@@ -3,11 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\Branch;
+use App\Models\Notification;
 use App\Models\PowerDailySummary;
 use App\Models\PowerLog;
 use App\Models\PowerSource;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class PowerTrackerTest extends TestCase
@@ -77,12 +79,187 @@ class PowerTrackerTest extends TestCase
 
         $this->assertNotEmpty($today['cards']);
         $this->assertArrayHasKey('gaps', $today);
+        $this->assertArrayHasKey('intervals', $today['cards'][0]);
 
         $daily = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->getJson('/api/v1/power/daily')
             ->assertOk()->json('data');
 
         $this->assertNotEmpty($daily);
+    }
+
+    public function test_corrections_are_same_day_and_owner_only(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-12 12:00:00'));
+
+        try {
+            $branch = Branch::query()->where('code', 'HQ')->firstOrFail();
+            $manager = $this->user('correct-owner@demo.local', 'Correction Owner', 'Store Manager');
+            $other = $this->user('correct-other@demo.local', 'Other Manager', 'Store Manager');
+            $source = PowerSource::query()->where('name', 'MAINS')->firstOrFail();
+            $headers = $this->headers($branch);
+
+            $logId = $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+                ->postJson('/api/v1/power/logs/start', [
+                    'power_source_id' => $source->id,
+                    'started_at' => '2026-12-12T08:00:00+00:00',
+                ])->assertOk()->json('data.id');
+
+            $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+                ->postJson("/api/v1/power/logs/{$logId}/stop", [
+                    'stopped_at' => '2026-12-12T10:00:00+00:00',
+                ])->assertOk();
+
+            $this->actingAs($other, 'sanctum')->withHeaders($headers)
+                ->putJson("/api/v1/power/logs/{$logId}", [
+                    'started_at' => '2026-12-12T07:00:00+00:00',
+                ])->assertStatus(403)->assertJsonPath('code', 'FORBIDDEN');
+
+            $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+                ->putJson("/api/v1/power/logs/{$logId}", [
+                    'started_at' => '2026-12-12T07:30:00+00:00',
+                    'stopped_at' => '2026-12-12T10:00:00+00:00',
+                ])->assertOk()->assertJsonPath('data.duration_minutes', 150);
+
+            $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+                ->putJson("/api/v1/power/logs/{$logId}", [
+                    'started_at' => '2026-12-12T11:00:00+00:00',
+                    'stopped_at' => '2026-12-12T10:00:00+00:00',
+                ])->assertStatus(422);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_logs_spanning_midnight_are_split_across_days(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-12 10:00:00'));
+
+        try {
+            $branch = Branch::query()->where('code', 'HQ')->firstOrFail();
+            $manager = $this->user('midnight-manager@demo.local', 'Midnight Manager', 'Store Manager');
+            $source = PowerSource::query()->where('name', 'GENERATOR')->firstOrFail();
+            $headers = $this->headers($branch);
+
+            $logId = $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+                ->postJson('/api/v1/power/logs/start', [
+                    'power_source_id' => $source->id,
+                    'started_at' => '2026-12-11T23:00:00+00:00',
+                ])->assertOk()->json('data.id');
+
+            $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+                ->postJson("/api/v1/power/logs/{$logId}/stop", [
+                    'stopped_at' => '2026-12-12T01:00:00+00:00',
+                ])->assertOk();
+
+            $previous = PowerDailySummary::query()
+                ->where('power_source_id', $source->id)
+                ->whereDate('date', '2026-12-11')
+                ->firstOrFail();
+            $current = PowerDailySummary::query()
+                ->where('power_source_id', $source->id)
+                ->whereDate('date', '2026-12-12')
+                ->firstOrFail();
+
+            $this->assertEquals(60, $previous->total_on_minutes);
+            $this->assertEquals(60, $current->total_on_minutes);
+            $this->assertEquals(1380, $previous->total_off_minutes);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_long_run_and_no_power_gap_notify_business_admin(): void
+    {
+        config()->set('power.long_run_minutes', 60);
+        config()->set('power.gap_alert_minutes', 30);
+        Carbon::setTestNow(Carbon::parse('2026-12-12 12:00:00'));
+
+        try {
+            $branch = Branch::query()->where('code', 'HQ')->firstOrFail();
+            $manager = $this->user('alert-manager@demo.local', 'Alert Manager', 'Store Manager');
+            $admin = $this->user('alert-admin@demo.local', 'Alert Admin', 'Business Admin');
+            $source = PowerSource::query()->where('name', 'MAINS')->firstOrFail();
+            $headers = $this->headers($branch);
+
+            $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+                ->postJson('/api/v1/power/logs/start', [
+                    'power_source_id' => $source->id,
+                    'started_at' => '2026-12-12T08:00:00+00:00',
+                ])->assertOk();
+
+            $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+                ->getJson('/api/v1/power/today')->assertOk();
+
+            $this->assertSame(1, Notification::query()
+                ->where('user_id', $admin->id)
+                ->where('type', 'power.source_left_on')
+                ->count());
+            $this->assertSame(1, Notification::query()
+                ->where('user_id', $admin->id)
+                ->where('type', 'power.no_power_gap')
+                ->count());
+
+            // Re-reading must not duplicate alerts.
+            $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+                ->getJson('/api/v1/power/today')->assertOk();
+
+            $this->assertSame(1, Notification::query()
+                ->where('user_id', $admin->id)
+                ->where('type', 'power.source_left_on')
+                ->count());
+            $this->assertSame(1, Notification::query()
+                ->where('user_id', $admin->id)
+                ->where('type', 'power.no_power_gap')
+                ->count());
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_completed_log_void_requires_admin_and_reason(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-12 12:00:00'));
+
+        try {
+            $branch = Branch::query()->where('code', 'HQ')->firstOrFail();
+            $manager = $this->user('void-manager@demo.local', 'Void Manager', 'Store Manager');
+            $admin = $this->user('void-admin@demo.local', 'Void Admin', 'Business Admin');
+            $source = PowerSource::query()->where('name', 'INVERTER')->firstOrFail();
+            $headers = $this->headers($branch);
+
+            $logId = $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+                ->postJson('/api/v1/power/logs/start', [
+                    'power_source_id' => $source->id,
+                    'started_at' => '2026-12-12T08:00:00+00:00',
+                ])->assertOk()->json('data.id');
+
+            $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+                ->postJson("/api/v1/power/logs/{$logId}/stop", [
+                    'stopped_at' => '2026-12-12T09:00:00+00:00',
+                ])->assertOk();
+
+            $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+                ->postJson("/api/v1/power/logs/{$logId}/cancel", ['reason' => 'mistake'])
+                ->assertStatus(403)->assertJsonPath('code', 'FORBIDDEN');
+
+            $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+                ->postJson("/api/v1/power/logs/{$logId}/cancel")
+                ->assertStatus(403)->assertJsonPath('code', 'FORBIDDEN');
+
+            $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+                ->postJson("/api/v1/power/logs/{$logId}/cancel", ['reason' => 'duplicate entry'])
+                ->assertOk()->assertJsonPath('data.status', 'cancelled');
+
+            $summary = PowerDailySummary::query()
+                ->where('power_source_id', $source->id)
+                ->whereDate('date', '2026-12-12')
+                ->firstOrFail();
+            $this->assertEquals(0, $summary->total_on_minutes);
+            $this->assertEquals(1440, $summary->total_off_minutes);
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 
     private function user(string $email, string $name, string $role): User

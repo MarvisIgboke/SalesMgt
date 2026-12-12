@@ -173,40 +173,72 @@ class PowerService
         return $log->fresh('source');
     }
 
-    public function cancel(PowerLog $log): PowerLog
+    public function cancel(User $user, PowerLog $log, ?string $reason = null): PowerLog
     {
         if (! in_array($log->status, ['running', 'completed'], true)) {
             throw new ApiException('LOG_NOT_CANCELLABLE', 'This log can no longer be cancelled.', 422);
         }
 
-        $log->forceFill(['status' => 'cancelled'])->save();
+        $voided = $log->status === 'completed';
+
+        if ($voided && (! $user->can('power.manage') || blank($reason))) {
+            throw new ApiException(
+                'FORBIDDEN',
+                'Only Business Admin can void a completed log, and a reason is required.',
+                403,
+            );
+        }
+
+        $note = $voided
+            ? trim(($log->stop_note ?? '').' [Voided: '.trim((string) $reason).']')
+            : $log->stop_note;
+
+        $log->forceFill(['status' => 'cancelled', 'stop_note' => $note])->save();
         $this->rebuildSummaries($log);
 
-        AuditLog::record('power.cancelled', 'power_log', $log->id, []);
+        AuditLog::record('power.cancelled', 'power_log', $log->id, [
+            'voided' => $voided,
+            'reason' => $reason,
+        ]);
 
         return $log->fresh('source');
     }
 
     public function today(?int $branchId): array
     {
+        $day = today();
         $sources = PowerSource::query()
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId)->orWhereNull('branch_id'))
             ->orderBy('sort_order')
             ->get();
 
+        // Running logs are not day-bound: one started yesterday may still be ON today.
         $running = PowerLog::query()
             ->where('status', 'running')
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
             ->get()
             ->keyBy('power_source_id');
 
-        $cards = $sources->map(function (PowerSource $source) use ($running) {
+        $dayLogs = PowerLog::query()
+            ->whereDate('started_at', $day->toDateString())
+            ->where('status', '!=', 'cancelled')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->orderBy('started_at')
+            ->get()
+            ->groupBy('power_source_id');
+
+        $cards = $sources->map(function (PowerSource $source) use ($day, $running, $dayLogs) {
             $log = $running->get($source->id);
             $summary = PowerDailySummary::query()
                 ->where('power_source_id', $source->id)
-                ->whereDate('date', today())
+                ->whereDate('date', $day->toDateString())
                 ->where('branch_id', $source->branch_id)
                 ->first();
+
+            $entries = ($dayLogs->get($source->id) ?? collect());
+            if ($log !== null && ! $entries->contains('id', $log->id)) {
+                $entries = $entries->push($log)->sortBy('started_at');
+            }
 
             return [
                 'source' => $source->present(),
@@ -215,24 +247,150 @@ class PowerService
                 'on_minutes_today' => (int) ($summary?->total_on_minutes ?? 0)
                     + ($log !== null ? (int) $log->started_at->diffInMinutes(now()) : 0),
                 'estimated_cost_today' => (float) ($summary?->estimated_cost ?? 0),
+                'intervals' => $entries->map(fn (PowerLog $entry) => $this->interval($entry, $day))->all(),
             ];
         })->all();
 
-        return [
-            'date' => today()->toDateString(),
+        $gaps = $this->gaps($branchId, $day);
+        $result = [
+            'date' => $day->toDateString(),
             'cards' => $cards,
             'total_on_minutes' => array_sum(array_column($cards, 'on_minutes_today')),
             'estimated_cost' => round(array_sum(array_column($cards, 'estimated_cost_today')), 2),
-            'gaps' => $this->gaps($branchId, today()),
+            'gaps' => $gaps,
         ];
+
+        $this->syncAlerts($branchId, $day, $running->values()->all(), $gaps);
+
+        return $result;
+    }
+
+    /**
+     * Clip a log to the requested day for timeline rendering.
+     *
+     * @return array<string, mixed>
+     */
+    private function interval(PowerLog $log, Carbon $day): array
+    {
+        $dayStart = $day->copy()->startOfDay();
+        $dayEnd = $day->copy()->endOfDay();
+        $start = $log->started_at->copy()->max($dayStart);
+        $end = ($log->stopped_at?->copy() ?? now())->min($dayEnd);
+
+        return [
+            'id' => (int) $log->id,
+            'from' => $start->toIso8601String(),
+            'to' => $end->toIso8601String(),
+            'minutes' => max(0, (int) ceil($start->diffInMinutes($end))),
+            'status' => $log->status,
+        ];
+    }
+
+    /**
+     * Emit deduplicated admin alerts for overlong runs and no-power gaps.
+     *
+     * @param  array<int, PowerLog>  $running
+     * @param  array<int, array<string, mixed>>  $gaps
+     */
+    private function syncAlerts(?int $branchId, Carbon $day, array $running, array $gaps): void
+    {
+        $admins = User::query()
+            ->where('is_active', true)
+            ->get()
+            ->filter(fn (User $user) => $user->can('power.manage'))
+            ->filter(fn (User $user) => $branchId === null || $user->hasBranchAccess($branchId));
+
+        if ($admins->isEmpty()) {
+            return;
+        }
+
+        $dayKey = $day->toDateString();
+        $longRun = max(1, (int) config('power.long_run_minutes', 720));
+
+        foreach ($running as $log) {
+            if ((int) $log->started_at->diffInMinutes(now()) < $longRun) {
+                continue;
+            }
+
+            $key = sprintf('left_on:%d:%d:%s', $log->power_source_id, $log->branch_id ?? 0, $dayKey);
+            foreach ($admins as $admin) {
+                if ($this->alertExists((int) $admin->id, 'power.source_left_on', $key)) {
+                    continue;
+                }
+
+                Notification::notify(
+                    (int) $admin->id,
+                    'power.source_left_on',
+                    'Power source left ON',
+                    sprintf(
+                        '%s has been running for %s without being switched OFF.',
+                        $log->source?->name ?? 'A power source',
+                        $this->durationLabel((int) $log->started_at->diffInMinutes(now())),
+                    ),
+                    [
+                        'alert_key' => $key,
+                        'power_log_id' => (int) $log->id,
+                        'power_source_id' => (int) $log->power_source_id,
+                        'source_name' => $log->source?->name,
+                        'branch_id' => $log->branch_id,
+                        'observed_at' => now()->toIso8601String(),
+                    ],
+                    $log->branch_id === null ? null : (int) $log->branch_id,
+                );
+            }
+        }
+
+        $gapThreshold = max(1, (int) config('power.gap_alert_minutes', 30));
+        $longestGap = collect($gaps)->max('minutes') ?? 0;
+        if ((int) $longestGap < $gapThreshold) {
+            return;
+        }
+
+        $key = sprintf('no_power:%d:%s', $branchId ?? 0, $dayKey);
+        foreach ($admins as $admin) {
+            if ($this->alertExists((int) $admin->id, 'power.no_power_gap', $key)) {
+                continue;
+            }
+
+            Notification::notify(
+                (int) $admin->id,
+                'power.no_power_gap',
+                'No power recorded',
+                sprintf('There was a %s period with no power recorded today.', $this->durationLabel((int) $longestGap)),
+                [
+                    'alert_key' => $key,
+                    'longest_gap_minutes' => (int) $longestGap,
+                    'branch_id' => $branchId,
+                    'observed_at' => now()->toIso8601String(),
+                ],
+                $branchId,
+            );
+        }
+    }
+
+    private function alertExists(int $userId, string $type, string $key): bool
+    {
+        return Notification::query()
+            ->where('user_id', $userId)
+            ->where('type', $type)
+            ->where('data->alert_key', $key)
+            ->exists();
+    }
+
+    private function durationLabel(int $minutes): string
+    {
+        $hours = intdiv($minutes, 60);
+        $rest = $minutes % 60;
+
+        return $hours > 0 ? sprintf('%dh %dm', $hours, $rest) : sprintf('%dm', $rest);
     }
 
     public function daily(?Carbon $from, ?Carbon $to, ?int $branchId, ?int $sourceId): array
     {
         return PowerDailySummary::query()
             ->with('source')
-            ->when($from !== null, fn ($q) => $q->where('date', '>=', $from->toDateString()))
-            ->when($to !== null, fn ($q) => $q->where('date', '<=', $to->toDateString()))
+            ->when($from !== null, fn ($q) => $q->whereDate('date', '>=', $from->toDateString()))
+            ->when($to !== null, fn ($q) => $q->whereDate('date', '<=', $to->toDateString()))
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
             ->when($sourceId !== null, fn ($q) => $q->where('power_source_id', $sourceId))
             ->orderByDesc('date')
@@ -324,22 +482,26 @@ class PowerService
             $minutes = min($minutes, 1440);
             $source = PowerSource::query()->find($log->power_source_id);
 
-            PowerDailySummary::query()->updateOrCreate(
-                [
-                    'branch_id' => $log->branch_id,
-                    'power_source_id' => $log->power_source_id,
-                    'date' => $date->toDateString(),
-                ],
-                [
-                    'business_id' => $log->business_id,
-                    'total_on_minutes' => $minutes,
-                    'total_off_minutes' => 1440 - $minutes,
-                    'sessions' => $logs->count(),
-                    'longest_on_minutes' => $longest,
-                    'estimated_cost' => round($minutes / 60 * (float) ($source?->hourly_cost ?? 0), 2),
-                    'computed_at' => now(),
-                ],
-            );
+            // The `date` cast stores a full datetime, so match on the day part
+            // instead of an exact string to avoid a duplicate-row insert.
+            $summary = PowerDailySummary::query()
+                ->where('branch_id', $log->branch_id)
+                ->where('power_source_id', $log->power_source_id)
+                ->whereDate('date', $date->toDateString())
+                ->first() ?? new PowerDailySummary();
+
+            $summary->forceFill([
+                'business_id' => $log->business_id,
+                'branch_id' => $log->branch_id,
+                'power_source_id' => $log->power_source_id,
+                'date' => $date->toDateString(),
+                'total_on_minutes' => $minutes,
+                'total_off_minutes' => 1440 - $minutes,
+                'sessions' => $logs->count(),
+                'longest_on_minutes' => $longest,
+                'estimated_cost' => round($minutes / 60 * (float) ($source?->hourly_cost ?? 0), 2),
+                'computed_at' => now(),
+            ])->save();
         }
     }
 }

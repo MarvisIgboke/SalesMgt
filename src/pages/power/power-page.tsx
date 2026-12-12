@@ -27,8 +27,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { powerApi } from '@/lib/api/endpoints/power'
+import { powerApi, type PowerLog, type PowerToday } from '@/lib/api/endpoints/power'
 import { usePermissions } from '@/lib/use-permissions'
+import { useAuthStore } from '@/stores/auth'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
 import { saveBlob, cn, formatCurrency, formatDateTime, formatNumber } from '@/lib/utils'
@@ -39,8 +40,94 @@ function minutesLabel(minutes: number): string {
   return hours > 0 ? `${hours}h ${rest}m` : `${rest}m`
 }
 
+function toDateInput(iso: string): string {
+  const date = new Date(iso)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function todayInput(): string {
+  return toDateInput(new Date().toISOString()).slice(0, 10)
+}
+
+function dayPercent(iso: string): number {
+  const date = new Date(iso)
+  return ((date.getHours() * 60 + date.getMinutes()) / 1440) * 100
+}
+
+function widthPercent(minutes: number): string {
+  return `${Math.max(0.6, (minutes / 1440) * 100)}%`
+}
+
+type TimelineProps = {
+  cards: PowerToday['cards']
+  gaps: PowerToday['gaps']
+}
+
+function Timeline({ cards, gaps }: TimelineProps) {
+  const gapMinutes = gaps.reduce((sum, gap) => sum + gap.minutes, 0)
+
+  return (
+    <Card>
+      <CardContent className="pt-4">
+        <div className="flex items-center justify-between">
+          <p className="text-sm font-semibold text-foreground">Day timeline</p>
+          <p className="font-mono text-[10px] text-muted-foreground">00:00 — 24:00</p>
+        </div>
+        <div className="mt-3 space-y-2.5">
+          {cards.map((card) => (
+            <div key={card.source.id}>
+              <div className="mb-1 flex justify-between font-mono text-[10px]">
+                <span className="font-semibold text-foreground">{card.source.name}</span>
+                <span className="text-muted-foreground">{minutesLabel(card.on_minutes_today)} ON</span>
+              </div>
+              <div className="relative h-3 w-full overflow-hidden rounded-full bg-muted">
+                {card.intervals.map((interval) => (
+                  <div
+                    key={interval.id}
+                    title={`${formatDateTime(interval.from)} – ${formatDateTime(interval.to)}`}
+                    className={cn(
+                      'absolute inset-y-0 rounded-full',
+                      interval.status === 'running' ? 'bg-success' : 'bg-primary',
+                    )}
+                    style={{ left: `${dayPercent(interval.from)}%`, width: widthPercent(interval.minutes) }}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
+          <div>
+            <div className="mb-1 flex justify-between font-mono text-[10px]">
+              <span className="font-semibold text-warning">No power</span>
+              <span className="text-muted-foreground">{minutesLabel(gapMinutes)} total</span>
+            </div>
+            <div className="relative h-3 w-full overflow-hidden rounded-full bg-muted">
+              {gaps.map((gap) => (
+                <div
+                  key={gap.from}
+                  title={`${formatDateTime(gap.from)} – ${formatDateTime(gap.to)}`}
+                  className="absolute inset-y-0 rounded-full bg-warning/70"
+                  style={{ left: `${dayPercent(gap.from)}%`, width: widthPercent(gap.minutes) }}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="flex justify-between font-mono text-[9px] text-muted-foreground">
+            <span>00:00</span>
+            <span>06:00</span>
+            <span>12:00</span>
+            <span>18:00</span>
+            <span>24:00</span>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
 export function PowerPage() {
   const { can } = usePermissions()
+  const currentUserId = useAuthStore((s) => s.session?.user.id)
   const canRecord = can('power.record')
   const canManage = can('power.manage')
   const queryClient = useQueryClient()
@@ -49,6 +136,17 @@ export function PowerPage() {
   const [sourceName, setSourceName] = useState('')
   const [sourceType, setSourceType] = useState('generator')
   const [sourceCost, setSourceCost] = useState('')
+
+  const [dailyFrom, setDailyFrom] = useState('')
+  const [dailyTo, setDailyTo] = useState(todayInput())
+  const [dailySource, setDailySource] = useState('')
+
+  const [editLog, setEditLog] = useState<PowerLog | null>(null)
+  const [editStart, setEditStart] = useState('')
+  const [editStop, setEditStop] = useState('')
+  const [editNote, setEditNote] = useState('')
+  const [voidLog, setVoidLog] = useState<PowerLog | null>(null)
+  const [voidReason, setVoidReason] = useState('')
 
   const todayQuery = useQuery({
     queryKey: ['power', 'today'],
@@ -60,8 +158,13 @@ export function PowerPage() {
     queryFn: () => powerApi.sources(),
   })
   const dailyQuery = useQuery({
-    queryKey: ['power', 'daily'],
-    queryFn: () => powerApi.daily(),
+    queryKey: ['power', 'daily', dailyFrom, dailyTo, dailySource],
+    queryFn: () =>
+      powerApi.daily({
+        from: dailyFrom || undefined,
+        to: dailyTo || undefined,
+        power_source_id: dailySource ? Number(dailySource) : undefined,
+      }),
   })
   const logsQuery = useQuery({
     queryKey: ['power', 'logs'],
@@ -73,6 +176,8 @@ export function PowerPage() {
   const message = (text: string) => ({
     onSuccess: () => {
       toast.success(text)
+      setEditLog(null)
+      setVoidLog(null)
       reload()
     },
     onError: (err: unknown) =>
@@ -108,10 +213,27 @@ export function PowerPage() {
     mutationFn: (id: number) => powerApi.cancel(id),
     ...message('Power log cancelled'),
   })
+  const correct = useMutation({
+    mutationFn: () =>
+      powerApi.correct(editLog!.id, {
+        started_at: new Date(editStart).toISOString(),
+        stopped_at: new Date(editStop).toISOString(),
+        stop_note: editNote || undefined,
+      }),
+    ...message('Power log corrected'),
+  })
+  const voidCompleted = useMutation({
+    mutationFn: () => powerApi.cancel(voidLog!.id, voidReason.trim()),
+    ...message('Power log voided'),
+  })
 
   const exportDaily = async () => {
     try {
-      const blob = await powerApi.export()
+      const blob = await powerApi.export({
+        from: dailyFrom || undefined,
+        to: dailyTo || undefined,
+        power_source_id: dailySource ? Number(dailySource) : undefined,
+      })
       saveBlob(blob, 'power-daily.csv')
     } catch {
       toast.error('Could not export daily summary')
@@ -122,6 +244,18 @@ export function PowerPage() {
   const cards = today?.cards ?? []
   const totalSources = cards.length
   const onNow = cards.filter((card) => card.is_on).length
+  const sources = sourcesQuery.data?.data ?? []
+
+  const isOwnTodayLog = (log: PowerLog) =>
+    log.started_by === currentUserId &&
+    new Date(log.started_at).toDateString() === new Date().toDateString()
+
+  const openEdit = (log: PowerLog) => {
+    setEditLog(log)
+    setEditStart(toDateInput(log.started_at))
+    setEditStop(toDateInput(log.stopped_at ?? log.started_at))
+    setEditNote(log.stop_note ?? '')
+  }
 
   return (
     <div className="animate-fade-in space-y-4">
@@ -156,6 +290,7 @@ export function PowerPage() {
           {cards.length === 0 && !todayQuery.isLoading && (
             <EmptyState title="No power sources" description="Add a power source to begin tracking." />
           )}
+          {cards.length > 0 && <Timeline cards={cards} gaps={today?.gaps ?? []} />}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {cards.map((card) => (
               <Card key={card.source.id} className={cn(card.is_on && 'border-success/40')}>
@@ -195,21 +330,6 @@ export function PowerPage() {
               </Card>
             ))}
           </div>
-
-          {(today?.gaps.length ?? 0) > 0 && (
-            <Card className="border-warning/30 bg-warning/5">
-              <CardContent className="pt-4">
-                <p className="text-sm font-semibold text-warning">Periods with no recorded power</p>
-                <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
-                  {today?.gaps.map((gap) => (
-                    <li key={gap.from}>
-                      {formatDateTime(gap.from)} – {formatDateTime(gap.to)} · {minutesLabel(gap.minutes)}
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
-          )}
         </TabsContent>
 
         <TabsContent value="sources" className="space-y-3">
@@ -230,7 +350,7 @@ export function PowerPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {(sourcesQuery.data?.data ?? []).map((source) => (
+                  {sources.map((source) => (
                     <TableRow key={source.id}>
                       <TableCell>
                         <p className="font-medium">{source.name}</p>
@@ -248,9 +368,32 @@ export function PowerPage() {
         </TabsContent>
 
         <TabsContent value="daily" className="space-y-3">
-          <Button variant="outline" size="sm" onClick={() => void exportDaily()}>
-            <Download className="h-4 w-4" /> Export CSV
-          </Button>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="grid gap-1.5">
+              <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">From</Label>
+              <Input type="date" value={dailyFrom} onChange={(e) => setDailyFrom(e.target.value)} className="h-9 w-36" />
+            </div>
+            <div className="grid gap-1.5">
+              <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">To</Label>
+              <Input type="date" value={dailyTo} onChange={(e) => setDailyTo(e.target.value)} className="h-9 w-36" />
+            </div>
+            <div className="grid gap-1.5">
+              <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">Source</Label>
+              <select
+                value={dailySource}
+                onChange={(e) => setDailySource(e.target.value)}
+                className="h-9 rounded-lg border border-input bg-background px-3 text-sm"
+              >
+                <option value="">All sources</option>
+                {sources.map((source) => (
+                  <option key={source.id} value={source.id}>{source.name}</option>
+                ))}
+              </select>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => void exportDaily()}>
+              <Download className="h-4 w-4" /> Export CSV
+            </Button>
+          </div>
           <Card>
             <CardContent className="px-0 pt-4">
               <Table>
@@ -293,6 +436,7 @@ export function PowerPage() {
                     <TableHead>Started</TableHead>
                     <TableHead>Stopped</TableHead>
                     <TableHead>Duration</TableHead>
+                    <TableHead>By</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead />
                   </TableRow>
@@ -304,13 +448,26 @@ export function PowerPage() {
                       <TableCell>{formatDateTime(log.started_at)}</TableCell>
                       <TableCell>{log.stopped_at ? formatDateTime(log.stopped_at) : '—'}</TableCell>
                       <TableCell className="font-mono">{minutesLabel(log.elapsed_minutes)}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{log.started_by_name ?? '—'}</TableCell>
                       <TableCell><StatusBadge status={log.status} /></TableCell>
                       <TableCell>
-                        {canRecord && log.status === 'running' && (
-                          <Button variant="ghost" size="sm" onClick={() => cancel.mutate(log.id)}>
-                            Cancel
-                          </Button>
-                        )}
+                        <div className="flex justify-end gap-1">
+                          {canRecord && log.status === 'running' && (
+                            <Button variant="ghost" size="sm" onClick={() => cancel.mutate(log.id)} loading={cancel.isPending}>
+                              Cancel
+                            </Button>
+                          )}
+                          {canRecord && log.status === 'completed' && isOwnTodayLog(log) && (
+                            <Button variant="ghost" size="sm" onClick={() => openEdit(log)}>
+                              Edit
+                            </Button>
+                          )}
+                          {canManage && log.status === 'completed' && (
+                            <Button variant="ghost" size="sm" onClick={() => { setVoidLog(log); setVoidReason('') }}>
+                              Void
+                            </Button>
+                          )}
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -358,6 +515,64 @@ export function PowerPage() {
               onClick={() => createSource.mutate()}
             >
               Create source
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={editLog !== null} onOpenChange={(open) => !open && setEditLog(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Correct power log</DialogTitle>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label>Started at</Label>
+              <Input type="datetime-local" value={editStart} onChange={(e) => setEditStart(e.target.value)} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Stopped at</Label>
+              <Input type="datetime-local" value={editStop} onChange={(e) => setEditStop(e.target.value)} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Note</Label>
+              <Input value={editNote} onChange={(e) => setEditNote(e.target.value)} placeholder="Reason for correction" />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditLog(null)}>Cancel</Button>
+            <Button
+              loading={correct.isPending}
+              disabled={!editStart || !editStop}
+              onClick={() => correct.mutate()}
+            >
+              Save correction
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={voidLog !== null} onOpenChange={(open) => !open && setVoidLog(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Void completed log</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            This removes the log from daily totals and requires a reason.
+          </p>
+          <div className="grid gap-1.5">
+            <Label>Reason</Label>
+            <Input value={voidReason} onChange={(e) => setVoidReason(e.target.value)} placeholder="e.g. duplicate entry" />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setVoidLog(null)}>Cancel</Button>
+            <Button
+              variant="destructive"
+              loading={voidCompleted.isPending}
+              disabled={!voidReason.trim()}
+              onClick={() => voidCompleted.mutate()}
+            >
+              Void log
             </Button>
           </DialogFooter>
         </DialogContent>

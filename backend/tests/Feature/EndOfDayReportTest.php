@@ -115,7 +115,7 @@ class EndOfDayReportTest extends TestCase
 
         foreach ([
             'kpis', 'shifts', 'sale_sessions', 'attendants', 'items_sold',
-            'stock_at_close', 'variance', 'stock_added', 'expenses', 'balances', 'audit_hash',
+            'stock_at_close', 'variance', 'stock_added', 'expenses', 'power', 'balances', 'audit_hash',
         ] as $section) {
             $this->assertArrayHasKey($section, $data);
         }

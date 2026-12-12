@@ -21,6 +21,8 @@ export interface PowerLog {
   branch_id: number | null
   started_at: string
   stopped_at: string | null
+  started_by?: number | null
+  stopped_by?: number | null
   started_by_name?: string | null
   stopped_by_name?: string | null
   start_note?: string | null
@@ -44,6 +46,14 @@ export interface PowerDailyRow {
   estimated_cost: number
 }
 
+export interface PowerInterval {
+  id: number
+  from: string
+  to: string
+  minutes: number
+  status: 'running' | 'completed' | 'cancelled'
+}
+
 export interface PowerToday {
   date: string
   cards: Array<{
@@ -52,6 +62,7 @@ export interface PowerToday {
     log: PowerLog | null
     on_minutes_today: number
     estimated_cost_today: number
+    intervals: PowerInterval[]
   }>
   total_on_minutes: number
   estimated_cost: number
@@ -84,7 +95,7 @@ export const powerApi = {
   correct: (id: number, input: Partial<{ started_at: string; stopped_at: string; start_note: string; stop_note: string }>) =>
     http.put<ApiEnvelope<PowerLog>>(`/power/logs/${id}`, input),
 
-  cancel: (id: number) => http.post<ApiEnvelope<PowerLog>>(`/power/logs/${id}/cancel`),
+  cancel: (id: number, reason?: string) => http.post<ApiEnvelope<PowerLog>>(`/power/logs/${id}/cancel`, { reason }),
 
   logs: (params?: { page?: number; per_page?: number; date?: string; power_source_id?: number }) =>
     http.get<Paginated<PowerLog>>('/power/logs', { params }),

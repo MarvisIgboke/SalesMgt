@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\CustomerAccount;
 use App\Models\Expense;
 use App\Models\Payment;
+use App\Models\PowerDailySummary;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
@@ -277,6 +278,20 @@ class EndOfDayReportService
                 'approved_by' => $expense->approver?->name,
                 'date' => ($expense->expense_date ?? $expense->created_at)?->toDateString(),
             ])->all(),
+            'power' => PowerDailySummary::query()
+                ->with('source')
+                ->whereDate('date', $day->toDateString())
+                ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+                ->orderBy('power_source_id')
+                ->get()
+                ->map(fn (PowerDailySummary $summary) => [
+                    'source' => $summary->source?->name,
+                    'type' => $summary->source?->type,
+                    'on_minutes' => (int) $summary->total_on_minutes,
+                    'off_minutes' => (int) $summary->total_off_minutes,
+                    'sessions' => (int) $summary->sessions,
+                    'estimated_cost' => (float) $summary->estimated_cost,
+                ])->all(),
             'balances' => $balances,
         ];
 

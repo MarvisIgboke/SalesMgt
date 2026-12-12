@@ -110,11 +110,18 @@ class PowerController extends Controller
 
     public function cancel(Request $request, int $log)
     {
-        abort_unless($request->user()->can('power.record'), 403);
+        // Managers cancel their own running logs; admins void completed logs.
+        abort_unless($request->user()->can('power.record') || $request->user()->can('power.manage'), 403);
 
         $model = PowerLog::query()->findOrFail($log);
+        $data = $request->validate([
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
 
-        return ApiResponse::success($this->power->cancel($model)->present(), 'Power log cancelled.');
+        return ApiResponse::success(
+            $this->power->cancel($request->user(), $model, $data['reason'] ?? null)->present(),
+            'Power log cancelled.',
+        );
     }
 
     public function logs(Request $request)

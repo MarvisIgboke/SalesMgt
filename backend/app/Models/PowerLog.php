@@ -48,6 +48,8 @@ class PowerLog extends Model
             'branch_id' => $this->branch_id === null ? null : (int) $this->branch_id,
             'started_at' => $this->started_at?->toIso8601String(),
             'stopped_at' => $this->stopped_at?->toIso8601String(),
+            'started_by' => $this->started_by === null ? null : (int) $this->started_by,
+            'stopped_by' => $this->stopped_by === null ? null : (int) $this->stopped_by,
             'started_by_name' => $this->starter?->name,
             'stopped_by_name' => $this->stopper?->name,
             'start_note' => $this->start_note,

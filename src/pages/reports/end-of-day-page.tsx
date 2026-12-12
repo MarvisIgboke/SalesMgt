@@ -30,6 +30,12 @@ import { reportsApi } from '@/lib/api/endpoints/reports'
 import { downloadPdf } from '@/lib/pdf'
 import { cn, formatCurrency, formatDateTime, formatNumber } from '@/lib/utils'
 
+function powerLabel(minutes: number): string {
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return hours > 0 ? `${hours}h ${rest}m` : `${rest}m`
+}
+
 type SectionKey =
   | 'shifts'
   | 'sale_sessions'
@@ -39,6 +45,7 @@ type SectionKey =
   | 'variance'
   | 'stock_added'
   | 'expenses'
+  | 'power'
   | 'balances'
 
 export function EndOfDayPage() {
@@ -69,6 +76,7 @@ export function EndOfDayPage() {
       variance: [report.variance],
       stock_added: report.stock_added,
       expenses: report.expenses,
+      power: report.power,
       balances: [report.balances],
     }
   }, [report])
@@ -85,6 +93,7 @@ export function EndOfDayPage() {
       ['Variance', ['Till', 'Cash', 'Stock', 'Count', 'Total'], [report.variance as unknown as Record<string, unknown>]],
       ['Stock Added', ['Batch', 'Product', 'Qty', 'Cost', 'Value', 'Supplier'], report.stock_added as unknown as Array<Record<string, unknown>>],
       ['Expenses', ['Reference', 'Description', 'Category', 'Amount', 'Status'], report.expenses as unknown as Array<Record<string, unknown>>],
+      ['Power Sources', ['Source', 'Type', 'ON', 'OFF', 'Sessions', 'Cost'], report.power as unknown as Array<Record<string, unknown>>],
       ['Balances', ['Wallet', 'Pending', 'Tills', 'Receivables', 'Payables', 'Net'], [report.balances as unknown as Record<string, unknown>]],
     ]
 
@@ -125,6 +134,11 @@ export function EndOfDayPage() {
       'ITEMS SOLD',
       ...report.items_sold.map((item) =>
         `${item.product.slice(0, 28).padEnd(28)} ${String(item.quantity).padStart(8)} ${formatCurrency(item.revenue).padStart(14)}`,
+      ),
+      '',
+      'POWER SOURCES',
+      ...report.power.map((row) =>
+        `${(row.source ?? '—').slice(0, 16).padEnd(16)} ON ${powerLabel(row.on_minutes).padStart(8)}   OFF ${powerLabel(row.off_minutes).padStart(8)}   Cost ${formatCurrency(row.estimated_cost)}`,
       ),
       '',
       `Audit hash: ${report.audit_hash}`,
@@ -325,6 +339,19 @@ export function EndOfDayPage() {
                 <TableCell>{expense.category ?? '—'}</TableCell>
                 <TableCell>{formatCurrency(expense.amount)}</TableCell>
                 <TableCell><StatusBadge status={expense.status} /></TableCell>
+              </TableRow>
+            ))}
+          </ReportSection>
+
+          <ReportSection title="Power Sources" rows={report.power.length} columns={['Source', 'Type', 'ON', 'OFF', 'Sessions', 'Cost']}>
+            {report.power.map((row, index) => (
+              <TableRow key={`${row.source ?? 'power'}-${index}`}>
+                <TableCell className="font-medium">{row.source ?? '—'}</TableCell>
+                <TableCell className="capitalize">{row.type ?? '—'}</TableCell>
+                <TableCell className="font-mono">{powerLabel(row.on_minutes)}</TableCell>
+                <TableCell className="font-mono">{powerLabel(row.off_minutes)}</TableCell>
+                <TableCell>{row.sessions}</TableCell>
+                <TableCell className="font-mono">{formatCurrency(row.estimated_cost)}</TableCell>
               </TableRow>
             ))}
           </ReportSection>
