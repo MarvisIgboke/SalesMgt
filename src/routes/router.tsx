@@ -137,6 +137,9 @@ const PerformancePage = lazy(() =>
 const AuditsPage = lazy(() =>
   import('@/pages/audits/audits-page').then((m) => ({ default: m.AuditsPage })),
 )
+const FinancialAuditsPage = lazy(() =>
+  import('@/pages/finance/financial-audits-page').then((m) => ({ default: m.FinancialAuditsPage })),
+)
 const NotFoundPage = lazy(() =>
   import('@/pages/not-found-page').then((m) => ({ default: m.NotFoundPage })),
 )
@@ -166,6 +169,9 @@ const ResetPasswordPage = lazy(() =>
 )
 const UsersPage = lazy(() =>
   import('@/pages/users/users-page').then((m) => ({ default: m.UsersPage })),
+)
+const PowerPage = lazy(() =>
+  import('@/pages/power/power-page').then((m) => ({ default: m.PowerPage })),
 )
 
 export const router = createBrowserRouter([
@@ -572,6 +578,22 @@ export const router = createBrowserRouter([
                 element: (
                   <Page variant="cards">
                     <AuditsPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/financial-audits',
+                element: (
+                  <Page variant="cards">
+                    <FinancialAuditsPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/power',
+                element: (
+                  <Page variant="cards">
+                    <PowerPage />
                   </Page>
                 ),
               },

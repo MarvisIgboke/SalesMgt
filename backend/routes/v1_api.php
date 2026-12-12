@@ -10,6 +10,7 @@ use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\ExpiryController;
 use App\Http\Controllers\FinanceController;
+use App\Http\Controllers\FinancialAuditController;
 use App\Http\Controllers\FinancialReportController;
 use App\Http\Controllers\StockAuditController;
 use App\Http\Controllers\AccountingController;
@@ -18,6 +19,7 @@ use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PerformanceController;
 use App\Http\Controllers\PosController;
+use App\Http\Controllers\PowerController;
 use App\Http\Controllers\PrinterController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\PurchasingController;
@@ -138,6 +140,7 @@ Route::get('/expenses', [ExpenseController::class, 'index']);
 Route::post('/expenses', [ExpenseController::class, 'create'])->middleware('idempotent');
 Route::get('/expenses/dashboard', [ExpenseController::class, 'dashboard']);
 Route::get('/expenses/categories', [ExpenseController::class, 'categories']);
+Route::post('/expenses/categories', [ExpenseController::class, 'storeCategory']);
 Route::get('/expenses/approvals', [ExpenseController::class, 'approvals']);
 Route::post('/expenses/{expense}/decision', [ExpenseController::class, 'decide'])->whereNumber('expense');
 
@@ -236,6 +239,29 @@ Route::put('/finance/settings', [FinanceController::class, 'updateSettings']);
 Route::get('/finance/reconciliation', [FinanceController::class, 'reconciliation']);
 Route::get('/finance/receivables-summary', [FinanceController::class, 'receivables']);
 Route::get('/finance/payables-summary', [FinanceController::class, 'payables']);
+
+// Electricity power tracker.
+Route::get('/power/sources', [PowerController::class, 'sources']);
+Route::post('/power/sources', [PowerController::class, 'storeSource']);
+Route::put('/power/sources/{source}', [PowerController::class, 'updateSource'])->whereNumber('source');
+Route::post('/power/logs/start', [PowerController::class, 'start']);
+Route::post('/power/logs/{log}/stop', [PowerController::class, 'stop'])->whereNumber('log');
+Route::put('/power/logs/{log}', [PowerController::class, 'correct'])->whereNumber('log');
+Route::post('/power/logs/{log}/cancel', [PowerController::class, 'cancel'])->whereNumber('log');
+Route::get('/power/logs', [PowerController::class, 'logs']);
+Route::get('/power/today', [PowerController::class, 'today']);
+Route::get('/power/daily', [PowerController::class, 'daily']);
+Route::get('/power/daily/export', [PowerController::class, 'export']);
+
+// Financial payment audits.
+Route::get('/financial-audits', [FinancialAuditController::class, 'index']);
+Route::post('/financial-audits', [FinancialAuditController::class, 'store'])->middleware('idempotent');
+Route::get('/financial-audits/{audit}', [FinancialAuditController::class, 'show'])->whereNumber('audit');
+Route::put('/financial-audits/{audit}/lines/{line}', [FinancialAuditController::class, 'review'])->middleware('idempotent')->whereNumber('audit')->whereNumber('line');
+Route::post('/financial-audits/{audit}/submit', [FinancialAuditController::class, 'submit'])->whereNumber('audit');
+Route::post('/financial-audits/{audit}/finalize', [FinancialAuditController::class, 'finalize'])->whereNumber('audit');
+Route::post('/financial-audits/{audit}/cancel', [FinancialAuditController::class, 'cancel'])->whereNumber('audit');
+Route::get('/financial-audits/{audit}/export', [FinancialAuditController::class, 'export'])->whereNumber('audit');
 
 // Stock auditor reports.
 Route::get('/audits', [StockAuditController::class, 'index']);

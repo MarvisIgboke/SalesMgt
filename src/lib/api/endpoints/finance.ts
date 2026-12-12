@@ -33,6 +33,7 @@ export interface FinanceQueueItem {
     customer?: string | null
     branch?: string | null
     description?: string | null
+    receipt_path?: string | null
   } | null
 }
 

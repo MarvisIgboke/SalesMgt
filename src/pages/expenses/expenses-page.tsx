@@ -713,6 +713,16 @@ function ExpenseCard({
               </span>
             </div>
             <h3 className="truncate text-sm font-semibold text-foreground">{expense.description}</h3>
+            {expense.receipt_path && (
+              <a
+                href={expense.receipt_path}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-1 inline-block text-[10px] text-primary underline"
+              >
+                View receipt
+              </a>
+            )}
           </div>
           <div className="shrink-0 text-right">
             <span className="block font-mono text-sm font-bold tabular-nums text-foreground">
@@ -863,6 +873,7 @@ function NewExpenseDialog({ branchId, presetCategory, onClose }: NewExpenseDialo
   const [amount, setAmount] = useState('')
   const [category, setCategory] = useState(presetCategory ?? 'none')
   const [date, setDate] = useState('')
+  const [receipt, setReceipt] = useState<File | null>(null)
 
   const categoriesQuery = useQuery({
     queryKey: ['expenses', 'categories'],
@@ -873,7 +884,7 @@ function NewExpenseDialog({ branchId, presetCategory, onClose }: NewExpenseDialo
   const hasPreset = presetCategory ? categories.some((cat) => cat.name === presetCategory) : false
 
   const createExpense = useMutation({
-    mutationFn: (input: ExpenseInput) => expensesApi.create(input),
+    mutationFn: (input: ExpenseInput | FormData) => expensesApi.create(input),
     onSuccess: () => {
       toast.success('Expense created')
       onClose()
@@ -890,13 +901,25 @@ function NewExpenseDialog({ branchId, presetCategory, onClose }: NewExpenseDialo
 
   const submit = () => {
     const chosen = category === 'none' || category === 'preset' ? presetCategory : category
-    createExpense.mutate({
+    const input: ExpenseInput = {
       description: description.trim(),
       amount: Number(amount),
       category: chosen || undefined,
       date: date || undefined,
       branch_id: branchId,
+    }
+
+    if (!receipt) {
+      createExpense.mutate(input)
+      return
+    }
+
+    const form = new FormData()
+    Object.entries(input).forEach(([key, value]) => {
+      if (value !== undefined) form.append(key, String(value))
     })
+    form.append('receipt', receipt)
+    createExpense.mutate(form)
   }
 
   return (
@@ -958,6 +981,15 @@ function NewExpenseDialog({ branchId, presetCategory, onClose }: NewExpenseDialo
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="expense-receipt">Receipt / evidence (optional)</Label>
+            <Input
+              id="expense-receipt"
+              type="file"
+              accept="image/*,.pdf"
+              onChange={(e) => setReceipt(e.target.files?.[0] ?? null)}
             />
           </div>
         </div>

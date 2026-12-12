@@ -31,6 +31,7 @@ class IncomeService
             'income_category_id' => (int) $category->id,
             'source' => 'manual',
             'description' => trim((string) $data['description']),
+            'receipt_path' => $data['receipt_path'] ?? null,
             'amount' => round((float) $data['amount'], 2),
             'income_date' => $data['income_date'] ?? now()->toDateString(),
             'status' => 'pending',

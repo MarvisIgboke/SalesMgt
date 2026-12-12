@@ -35,6 +35,7 @@ export interface StaffInput {
   branch_ids?: number[]
   department_id?: number | null
   is_active?: boolean
+  image?: File | null
 }
 
 export interface StaffCapabilities {
@@ -152,10 +153,15 @@ export const staffApi = {
 
   get: (id: number) => http.get<ApiEnvelope<StaffMember>>(`/staff/${id}`),
 
-  create: (input: StaffInput) => http.post<ApiEnvelope<StaffMember>>('/staff', input),
+  create: (input: StaffInput | FormData) => http.post<ApiEnvelope<StaffMember>>('/staff', input),
 
-  update: (id: number, input: Partial<StaffInput>) =>
-    http.put<ApiEnvelope<StaffMember>>(`/staff/${id}`, input),
+  update: (id: number, input: Partial<StaffInput> | FormData) => {
+    if (input instanceof FormData) {
+      input.append('_method', 'PUT')
+      return http.post<ApiEnvelope<StaffMember>>(`/staff/${id}`, input)
+    }
+    return http.put<ApiEnvelope<StaffMember>>(`/staff/${id}`, input)
+  },
 
   roles: () => http.get<ApiEnvelope<Role[]>>('/staff/roles'),
 

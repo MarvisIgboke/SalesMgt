@@ -12,6 +12,7 @@ use App\Support\ReferenceGenerator;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use App\Services\FinanceApprovalService;
 
 class ExpenseController extends Controller
@@ -54,6 +55,7 @@ class ExpenseController extends Controller
             'staff_id' => ['nullable', 'integer'],
             'salary_month' => ['nullable', 'date'],
             'date' => ['nullable', 'date'],
+            'receipt' => ['nullable', 'file', 'max:4096', 'mimes:jpg,jpeg,png,pdf,webp'],
         ]);
 
         $branchId = $data['branch_id'] ?? TenantContext::branchId();
@@ -82,6 +84,7 @@ class ExpenseController extends Controller
             'status' => 'pending',
             'submitted_by' => $request->user()->id,
             'expense_date' => $data['date'] ?? now()->toDateString(),
+            'receipt_path' => $this->storeReceipt($request),
         ]);
 
         $this->finance->request(
@@ -195,6 +198,25 @@ class ExpenseController extends Controller
         );
     }
 
+    public function storeCategory(Request $request)
+    {
+        abort_unless($request->user()->can('expenses.create') || $request->user()->can('expenses.approve'), 403);
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+        ]);
+
+        $category = ExpenseCategory::query()->firstOrCreate([
+            'business_id' => TenantContext::businessId(),
+            'name' => trim($data['name']),
+        ]);
+
+        return ApiResponse::success(
+            ['id' => $category->id, 'name' => $category->name],
+            'Expense category created.',
+        );
+    }
+
     public function approvals(Request $request)
     {
         abort_unless($request->user()->can('expenses.approve'), 403);
@@ -252,6 +274,7 @@ class ExpenseController extends Controller
             'id' => $expense->id,
             'reference' => $expense->reference,
             'description' => $expense->description,
+            'receipt_path' => $expense->receipt_path,
             'amount' => (float) $expense->amount,
             'category' => $expense->category?->name,
             'branch_id' => $expense->branch_id,
@@ -261,6 +284,15 @@ class ExpenseController extends Controller
             'approved_by' => $expense->approver?->name,
             'created_at' => $expense->created_at?->toIso8601String(),
         ];
+    }
+
+    private function storeReceipt(Request $request): ?string
+    {
+        if (! $request->hasFile('receipt')) {
+            return null;
+        }
+
+        return '/storage/'.$request->file('receipt')->store('expense-receipts', 'public');
     }
 
     private function authorizeView(Request $request): void

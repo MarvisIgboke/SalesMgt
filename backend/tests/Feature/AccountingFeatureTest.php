@@ -108,6 +108,18 @@ class AccountingFeatureTest extends TestCase
         $this->assertEquals(1000, $summary['net_profit']);
     }
 
+    public function test_expense_category_can_be_created(): void
+    {
+        $admin = User::query()->where('email', 'owner@demo.local')->firstOrFail();
+
+        $response = $this->actingAs($admin, 'sanctum')->withHeaders($this->headers())
+            ->postJson('/api/v1/expenses/categories', ['name' => 'Staff Welfare'])
+            ->assertOk();
+
+        $this->assertSame('Staff Welfare', $response->json('data.name'));
+        $this->assertDatabaseHas('expense_categories', ['name' => 'Staff Welfare']);
+    }
+
     private function financeOfficer(): User
     {
         $branch = Branch::query()->where('code', 'HQ')->firstOrFail();

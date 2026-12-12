@@ -16,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Role;
 
 class StaffController extends Controller
@@ -265,6 +266,7 @@ class StaffController extends Controller
             'password' => ['nullable', 'string', 'min:8'],
             'phone' => ['nullable', 'string', 'max:30'],
             'salary' => ['required', 'numeric', 'min:0'],
+            'image' => ['nullable', 'image', 'max:4096'],
             'roles' => ['nullable', 'array'],
             'roles.*' => ['string'],
             'branch_ids' => ['nullable', 'array'],
@@ -281,6 +283,7 @@ class StaffController extends Controller
             'email' => $data['email'],
             'phone' => $data['phone'] ?? null,
             'salary' => (float) $data['salary'],
+            'avatar_url' => $this->storeAvatar($request),
             'department_id' => $this->resolveDepartment($data['department_id'] ?? null),
             'password' => $data['password'] ?? Str::password(12),
             'branch_ids' => $data['branch_ids'] ?? [],
@@ -310,6 +313,7 @@ class StaffController extends Controller
             'password' => ['nullable', 'string', 'min:8'],
             'phone' => ['nullable', 'string', 'max:30'],
             'salary' => ['sometimes', 'numeric', 'min:0'],
+            'image' => ['nullable', 'image', 'max:4096'],
             'roles' => ['nullable', 'array'],
             'roles.*' => ['string'],
             'branch_ids' => ['nullable', 'array'],
@@ -322,11 +326,14 @@ class StaffController extends Controller
             throw new ApiException('CANNOT_DEACTIVATE_SELF', 'You cannot deactivate your own account.', 422);
         }
 
+        $avatar = $this->storeAvatar($request);
+
         $user->fill(array_filter([
             'name' => $data['name'] ?? null,
             'email' => $data['email'] ?? null,
             'phone' => $data['phone'] ?? null,
             'salary' => $data['salary'] ?? null,
+            'avatar_url' => $avatar,
         ], fn ($value) => $value !== null));
 
         $roles = array_key_exists('roles', $data) && $data['roles'] !== null
@@ -634,6 +641,15 @@ class StaffController extends Controller
      * @param  array<int, string>  $names
      * @return array<int, string>
      */
+    private function storeAvatar(Request $request): ?string
+    {
+        if (! $request->hasFile('image')) {
+            return null;
+        }
+
+        return '/storage/'.$request->file('image')->store('staff', 'public');
+    }
+
     private function allowedRoles(array $names): array
     {
         $businessId = TenantContext::businessId();

@@ -26,6 +26,7 @@ import {
   ClipboardCheck,
   BookOpen,
   FileText,
+  Zap,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -61,6 +62,7 @@ export const navSections: NavSection[] = [
       { label: 'POS / Sales', path: '/pos', icon: ShoppingCart, section: 'management', permissions: ['sales.create'] },
       { label: 'Sales History', path: '/sales', icon: ReceiptText, section: 'management', permissions: ['sales.view'] },
       { label: 'Finance', path: '/finance', icon: Wallet, section: 'management', permissions: ['finance.view', 'finance.payment_approve', 'finance.payment_reject', 'finance.reconcile'], badge: { key: 'pendingFinance', variant: 'primary' } },
+      { label: 'Financial Audits', path: '/financial-audits', icon: ClipboardCheck, section: 'management', permissions: ['finance_audit.view'] },
     ],
   },
   {
@@ -78,6 +80,7 @@ export const navSections: NavSection[] = [
       { label: 'Purchasing', path: '/purchasing', icon: ShoppingBag, section: 'operations', permissions: ['purchases.create', 'purchases.approve', 'purchases.receive'] },
       { label: 'Suppliers', path: '/suppliers', icon: Truck, section: 'operations', permissions: ['purchases.create', 'purchases.approve', 'purchases.receive'] },
       { label: 'Printers', path: '/printers', icon: Printer, section: 'operations', permissions: ['printers.view'] },
+      { label: 'Power Tracker', path: '/power', icon: Zap, section: 'operations', permissions: ['power.view'] },
     ],
   },
   {

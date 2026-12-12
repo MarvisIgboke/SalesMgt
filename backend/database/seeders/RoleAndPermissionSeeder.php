@@ -29,6 +29,7 @@ class RoleAndPermissionSeeder extends Seeder
             'Inventory Officer' => PermissionCatalog::inventoryOfficer(),
             'Sales Representative' => PermissionCatalog::salesRepresentative(),
             'Auditor' => PermissionCatalog::auditor(),
+            'Financial Auditor' => PermissionCatalog::financialAuditor(),
         ];
 
         foreach ($roles as $name => $permissions) {

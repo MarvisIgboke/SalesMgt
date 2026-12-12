@@ -56,7 +56,12 @@ class IncomeController extends Controller
             'description' => ['required', 'string', 'max:255'],
             'amount' => ['required', 'numeric', 'min:0.01'],
             'income_date' => ['nullable', 'date'],
+            'receipt' => ['nullable', 'file', 'max:4096', 'mimes:jpg,jpeg,png,pdf,webp'],
         ]);
+
+        if ($request->hasFile('receipt')) {
+            $data['receipt_path'] = '/storage/'.$request->file('receipt')->store('income-receipts', 'public');
+        }
 
         $income = $this->incomes->request($request->user(), $data);
 

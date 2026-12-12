@@ -39,7 +39,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -710,6 +710,7 @@ function MemberCard({
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-start gap-3">
             <Avatar className="h-10 w-10 shrink-0">
+              {member.avatar_url && <AvatarImage src={member.avatar_url} alt={member.name} />}
               <AvatarFallback>{initials(member.name)}</AvatarFallback>
             </Avatar>
             <div className="min-w-0">
@@ -1024,6 +1025,7 @@ function MemberDialog({
   const [email, setEmail] = useState(member?.email ?? '')
   const [phone, setPhone] = useState(member?.phone ?? '')
   const [salary, setSalary] = useState(member ? String(member.salary ?? 0) : '')
+  const [image, setImage] = useState<File | null>(null)
   const [password, setPassword] = useState('')
   const [isActive, setIsActive] = useState(member?.is_active ?? true)
   const [selectedRoles, setSelectedRoles] = useState<string[]>(member?.roles ?? [])
@@ -1043,7 +1045,7 @@ function MemberDialog({
   })
 
   const save = useMutation({
-    mutationFn: (input: StaffInput) =>
+    mutationFn: (input: StaffInput | FormData) =>
       member ? staffApi.update(member.id, input) : staffApi.create(input),
     onSuccess: () => {
       toast.success(member ? 'Member updated' : 'Member created')
@@ -1089,7 +1091,22 @@ function MemberDialog({
     } else if (password.trim()) {
       input.password = password.trim()
     }
-    save.mutate(input)
+    if (!image) {
+      save.mutate(input)
+      return
+    }
+
+    const form = new FormData()
+    Object.entries(input).forEach(([key, value]) => {
+      if (value === null || value === undefined) return
+      if (Array.isArray(value)) {
+        value.forEach((item) => form.append(`${key}[]`, String(item)))
+        return
+      }
+      form.append(key, typeof value === 'boolean' ? (value ? '1' : '0') : String(value))
+    })
+    form.append('image', image)
+    save.mutate(form)
   }
 
   const needsDepartment = selectedRoles.includes('Sales Representative')
@@ -1162,6 +1179,15 @@ function MemberDialog({
             <p className="text-xs text-muted-foreground">
               Used when creating salary expenses in Accounting.
             </p>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="staff-image">Photo (optional)</Label>
+            <Input
+              id="staff-image"
+              type="file"
+              accept="image/*"
+              onChange={(e) => setImage(e.target.files?.[0] ?? null)}
+            />
           </div>
           {!member && (
             <div className="grid gap-2">

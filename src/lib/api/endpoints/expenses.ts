@@ -6,6 +6,7 @@ export interface Expense {
   reference: string
   description: string
   amount: number
+  receipt_path?: string | null
   category?: string | null
   branch_id: number
   branch_name: string
@@ -21,10 +22,17 @@ export interface ExpenseInput {
   category?: string
   branch_id?: number
   date?: string
+  staff_id?: number
+  salary_month?: string
+  receipt?: File | null
 }
 
 export interface ExpenseCategory {
   id: number
+  name: string
+}
+
+export interface ExpenseCategoryInput {
   name: string
 }
 
@@ -75,9 +83,12 @@ export const expensesApi = {
     branch_id?: number
   }) => http.get<Paginated<Expense>>('/expenses', { params }),
 
-  create: (input: ExpenseInput) => http.post<ApiEnvelope<Expense>>('/expenses', input),
+  create: (input: ExpenseInput | FormData) => http.post<ApiEnvelope<Expense>>('/expenses', input),
 
   categories: () => http.get<ApiEnvelope<ExpenseCategory[]>>('/expenses/categories'),
+
+  createCategory: (input: ExpenseCategoryInput) =>
+    http.post<ApiEnvelope<ExpenseCategory>>('/expenses/categories', input),
 
   approvals: (params?: { page?: number; per_page?: number }) =>
     http.get<Paginated<Expense>>('/expenses/approvals', { params }),

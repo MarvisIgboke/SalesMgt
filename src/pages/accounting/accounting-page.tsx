@@ -35,6 +35,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { accountingApi } from '@/lib/api/endpoints/accounting'
+import { expensesApi } from '@/lib/api/endpoints/expenses'
 import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
@@ -55,7 +56,10 @@ export function AccountingPage() {
     amount: '',
     income_date: new Date().toISOString().slice(0, 10),
   })
+  const [incomeReceipt, setIncomeReceipt] = useState<File | null>(null)
   const [salaryForm, setSalaryForm] = useState({ staff_id: '', salary_month: new Date().toISOString().slice(0, 7) + '-01' })
+  const [incomeCategoryName, setIncomeCategoryName] = useState('')
+  const [expenseCategoryName, setExpenseCategoryName] = useState('')
 
   const summaryQuery = useQuery({
     queryKey: ['accounting', 'summary'],
@@ -69,10 +73,38 @@ export function AccountingPage() {
     enabled: canView,
   })
 
+  const reload = () => void queryClient.invalidateQueries({ queryKey: ['accounting'] })
+
   const categoriesQuery = useQuery({
     queryKey: ['accounting', 'income-categories'],
     queryFn: () => accountingApi.incomeCategories(),
     enabled: canCreateIncome,
+  })
+
+  const expenseCategoriesQuery = useQuery({
+    queryKey: ['expenses', 'categories'],
+    queryFn: () => expensesApi.categories(),
+    enabled: canCreateIncome,
+  })
+
+  const createIncomeCategory = useMutation({
+    mutationFn: () => accountingApi.createIncomeCategory({ name: incomeCategoryName.trim() }),
+    onSuccess: () => {
+      toast.success('Income category created')
+      setIncomeCategoryName('')
+      reload()
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not create category'),
+  })
+
+  const createExpenseCategory = useMutation({
+    mutationFn: () => expensesApi.createCategory({ name: expenseCategoryName.trim() }),
+    onSuccess: () => {
+      toast.success('Expense category created')
+      setExpenseCategoryName('')
+      void queryClient.invalidateQueries({ queryKey: ['expenses', 'categories'] })
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not create category'),
   })
 
   const ledgerQuery = useQuery({
@@ -87,20 +119,27 @@ export function AccountingPage() {
     enabled: canView,
   })
 
-  const reload = () => void queryClient.invalidateQueries({ queryKey: ['accounting'] })
-
   const createIncome = useMutation({
-    mutationFn: () =>
-      accountingApi.createIncome({
+    mutationFn: () => {
+      const input = {
         income_category_id: Number(incomeForm.income_category_id),
         description: incomeForm.description,
         amount: Number(incomeForm.amount),
         income_date: incomeForm.income_date,
-      }),
+      }
+
+      if (!incomeReceipt) return accountingApi.createIncome(input)
+
+      const form = new FormData()
+      Object.entries(input).forEach(([key, value]) => form.append(key, String(value)))
+      form.append('receipt', incomeReceipt)
+      return accountingApi.createIncome(form)
+    },
     onSuccess: () => {
       toast.success('Income submitted for finance approval')
       setIncomeOpen(false)
       setIncomeForm({ income_category_id: '', description: '', amount: '', income_date: new Date().toISOString().slice(0, 10) })
+      setIncomeReceipt(null)
       reload()
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not record income'),
@@ -165,6 +204,7 @@ export function AccountingPage() {
           <TabsTrigger value="incomes">Incomes</TabsTrigger>
           <TabsTrigger value="ledger">Ledger</TabsTrigger>
           <TabsTrigger value="salaries">Salaries</TabsTrigger>
+          <TabsTrigger value="categories">Categories</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="space-y-3">
@@ -235,7 +275,19 @@ export function AccountingPage() {
                     {incomes.map((income) => (
                       <TableRow key={income.id}>
                         <TableCell className="font-mono text-xs">{income.reference}</TableCell>
-                        <TableCell>{income.description}</TableCell>
+                        <TableCell>
+                          {income.description}
+                          {income.receipt_path && (
+                            <a
+                              href={income.receipt_path}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="ml-2 text-xs text-primary underline"
+                            >
+                              evidence
+                            </a>
+                          )}
+                        </TableCell>
                         <TableCell>{income.category ?? '—'}</TableCell>
                         <TableCell>{formatDate(income.income_date)}</TableCell>
                         <TableCell className="font-mono">{formatCurrency(income.amount)}</TableCell>
@@ -340,6 +392,91 @@ export function AccountingPage() {
             </Card>
           )}
         </TabsContent>
+
+        <TabsContent value="categories" className="space-y-3">
+          <div className="grid gap-3 lg:grid-cols-2">
+            <Card>
+              <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+                <CardTitle className="text-sm">Income categories</CardTitle>
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  {categoriesQuery.data?.data.length ?? 0}
+                </span>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <ul className="space-y-1.5">
+                  {(categoriesQuery.data?.data ?? []).map((category) => (
+                    <li
+                      key={category.id}
+                      className="flex items-center justify-between rounded-lg bg-surface-sunken px-3 py-2 text-sm"
+                    >
+                      <span className="font-medium text-foreground">{category.name}</span>
+                      {category.code && (
+                        <span className="font-mono text-[10px] text-muted-foreground">{category.code}</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {canCreateIncome && (
+                  <div className="flex gap-2 border-t border-border pt-3">
+                    <Input
+                      value={incomeCategoryName}
+                      onChange={(event) => setIncomeCategoryName(event.target.value)}
+                      placeholder="New income category"
+                      className="h-9"
+                    />
+                    <Button
+                      size="sm"
+                      loading={createIncomeCategory.isPending}
+                      disabled={!incomeCategoryName.trim()}
+                      onClick={() => createIncomeCategory.mutate()}
+                    >
+                      Add
+                    </Button>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+                <CardTitle className="text-sm">Expense categories</CardTitle>
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  {expenseCategoriesQuery.data?.data.length ?? 0}
+                </span>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <ul className="space-y-1.5">
+                  {(expenseCategoriesQuery.data?.data ?? []).map((category) => (
+                    <li
+                      key={category.id}
+                      className="rounded-lg bg-surface-sunken px-3 py-2 text-sm font-medium text-foreground"
+                    >
+                      {category.name}
+                    </li>
+                  ))}
+                </ul>
+                {canCreateIncome && (
+                  <div className="flex gap-2 border-t border-border pt-3">
+                    <Input
+                      value={expenseCategoryName}
+                      onChange={(event) => setExpenseCategoryName(event.target.value)}
+                      placeholder="New expense category"
+                      className="h-9"
+                    />
+                    <Button
+                      size="sm"
+                      loading={createExpenseCategory.isPending}
+                      disabled={!expenseCategoryName.trim()}
+                      onClick={() => createExpenseCategory.mutate()}
+                    >
+                      Add
+                    </Button>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
       </Tabs>
 
       <Dialog open={incomeOpen} onOpenChange={setIncomeOpen}>
@@ -373,6 +510,14 @@ export function AccountingPage() {
             <div className="grid gap-1.5">
               <Label>Date</Label>
               <Input type="date" value={incomeForm.income_date} onChange={(e) => setIncomeForm({ ...incomeForm, income_date: e.target.value })} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Receipt / evidence (optional)</Label>
+              <Input
+                type="file"
+                accept="image/*,.pdf"
+                onChange={(e) => setIncomeReceipt(e.target.files?.[0] ?? null)}
+              />
             </div>
           </div>
           <DialogFooter>

@@ -12,6 +12,7 @@ export interface Income {
   source_reference?: string | null
   description: string
   amount: number
+  receipt_path?: string | null
   income_date: string
   status: string
   recorded_by_name?: string | null
@@ -34,6 +35,7 @@ export interface IncomeInput {
   amount: number
   income_date?: string
   branch_id?: number
+  receipt?: File | null
 }
 
 export interface AccountingSummary {
@@ -105,7 +107,7 @@ export const accountingApi = {
       }
     >('/incomes', { params }),
 
-  createIncome: (input: IncomeInput) => http.post<ApiEnvelope<Income>>('/incomes', input),
+  createIncome: (input: IncomeInput | FormData) => http.post<ApiEnvelope<Income>>('/incomes', input),
 
   decideIncome: (id: number, decision: 'approved' | 'rejected', notes?: string) =>
     http.post<ApiEnvelope<Income>>(`/incomes/${id}/decide`, { decision, notes }),

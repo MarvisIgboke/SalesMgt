@@ -134,6 +134,7 @@ class FinanceController extends Controller
                         'verification_status' => $sale->verification_status,
                         'customer' => $sale->customer?->name,
                         'branch' => $sale->branch?->name,
+                        'receipt_path' => $sale->receipt_path,
                     ];
                 }
                 break;

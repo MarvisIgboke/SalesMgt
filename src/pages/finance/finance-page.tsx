@@ -821,6 +821,22 @@ function ApprovalDetailDialog({
                 />
               </dl>
 
+              {item.subject?.receipt_path && (
+                <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
+                  <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                    Payment evidence
+                  </p>
+                  <a
+                    href={item.subject.receipt_path}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-1 inline-block text-primary underline"
+                  >
+                    View receipt uploaded by the sales representative
+                  </a>
+                </div>
+              )}
+
               {item.reason && (
                 <div className="rounded-lg border border-border/60 p-3 text-sm">
                   <p className="text-[11px] uppercase tracking-wider text-muted-foreground">

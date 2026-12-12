@@ -96,6 +96,8 @@ final class PermissionCatalog
         ],
         'Reports' => ['reports.view'],
         'Audit' => ['audit.view', 'audit.record', 'audit.execute'],
+        'Financial Audit' => ['finance_audit.view', 'finance_audit.record', 'finance_audit.finalize'],
+        'Power Tracker' => ['power.view', 'power.record', 'power.manage'],
         'Search' => ['search.view'],
         'Notifications' => ['notifications.view'],
     ];
@@ -173,6 +175,8 @@ final class PermissionCatalog
             'finance.view',
             'expenses.create', 'expenses.approve',
             'income.view', 'income.create', 'accounting.view', 'salary.manage',
+            'finance_audit.view', 'finance_audit.finalize',
+            'power.view', 'power.manage',
             'purchases.create', 'purchases.approve', 'purchases.receive',
             'staff.view', 'staff.create', 'staff.edit', 'staff.permissions',
             'shifts.view', 'shifts.operate', 'shifts.reconcile',
@@ -199,6 +203,7 @@ final class PermissionCatalog
             'finance.view',
             'expenses.create',
             'income.view', 'income.create',
+            'power.view', 'power.record',
             'purchases.create', 'purchases.receive',
             'staff.view',
             'shifts.view', 'shifts.operate', 'shifts.reconcile',
@@ -221,6 +226,8 @@ final class PermissionCatalog
             'finance.view', 'finance.payment_approve', 'finance.payment_reject', 'finance.reconcile',
             'expenses.create', 'expenses.approve',
             'income.view', 'income.create', 'income.approve', 'accounting.view', 'salary.manage',
+            'finance_audit.view', 'finance_audit.finalize',
+            'power.view',
             'purchases.approve',
             'reports.view',
             'departments.view',
@@ -260,6 +267,20 @@ final class PermissionCatalog
         ];
     }
 
+    public static function financialAuditor(): array
+    {
+        return [
+            'dashboard.view',
+            'sales.view',
+            'customers.view',
+            'finance.view',
+            'finance_audit.view', 'finance_audit.record',
+            'reports.view',
+            'search.view',
+            'notifications.view',
+        ];
+    }
+
     public static function auditor(): array
     {
         return [
@@ -274,6 +295,7 @@ final class PermissionCatalog
             'departments.view',
             'reports.view',
             'audit.view', 'audit.record',
+            'power.view',
             'search.view',
             'notifications.view',
         ];

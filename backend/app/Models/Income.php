@@ -12,7 +12,7 @@ class Income extends Model
 
     protected $fillable = [
         'business_id', 'branch_id', 'reference', 'income_category_id', 'source',
-        'source_reference', 'description', 'amount', 'income_date', 'status',
+        'source_reference', 'description', 'receipt_path', 'amount', 'income_date', 'status',
         'recorded_by', 'approved_by', 'approved_at',
     ];
 
@@ -57,6 +57,7 @@ class Income extends Model
             'source' => $this->source,
             'source_reference' => $this->source_reference,
             'description' => $this->description,
+            'receipt_path' => $this->receipt_path,
             'amount' => (float) $this->amount,
             'income_date' => $this->income_date?->toDateString(),
             'status' => $this->status,
