@@ -6,11 +6,10 @@ import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { StatusBadge } from '@/components/common/status-badge'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -76,6 +75,7 @@ export function AuditsPage() {
 
   const audit = detailQuery.data?.data
 
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!audit) return
     setFindings(audit.general_findings ?? '')
@@ -86,7 +86,8 @@ export function AuditsPage() {
       ),
     )
     setNotes(Object.fromEntries((audit.lines ?? []).map((line) => [line.id, line.note ?? ''])))
-  }, [audit?.id, audit?.status, audit?.lines?.length])
+  }, [audit])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['audits'] })
 
@@ -139,8 +140,8 @@ export function AuditsPage() {
 
   const exportReport = async (audit: Audit) => {
     try {
-      const { data } = await auditsApi.export(audit.id)
-      saveBlob(data, `${audit.reference.replace(/-/g, '_')}.csv`)
+      const blob = await auditsApi.export(audit.id)
+      saveBlob(blob, `${audit.reference.replace(/-/g, '_')}.csv`)
     } catch {
       toast.error('Could not export the report')
     }

@@ -1,5 +1,5 @@
 import { http } from '../client'
-import type { ApiEnvelope, Paginated, PaginationMeta } from '../types'
+import type { ApiEnvelope, Paginated } from '../types'
 
 export interface AuditLine {
   id: number
