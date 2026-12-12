@@ -22,7 +22,10 @@ class PowerController extends Controller
 
         return ApiResponse::success(
             PowerSource::query()
-                ->when($this->branchId($request) !== null, fn ($q) => $q->where('branch_id', $this->branchId($request))->orWhereNull('branch_id'))
+                ->when(
+                    $this->branchId($request) !== null,
+                    fn ($q) => $q->where(fn ($q) => $q->where('branch_id', $this->branchId($request))->orWhereNull('branch_id')),
+                )
                 ->orderBy('sort_order')
                 ->get()
                 ->map(fn (PowerSource $source) => $source->present())
@@ -173,7 +176,7 @@ class PowerController extends Controller
         fputcsv($handle, ['Date', 'Source', 'Branch', 'ON Minutes', 'OFF Minutes', 'Sessions', 'Longest Run', 'Estimated Cost']);
         foreach ($rows as $row) {
             fputcsv($handle, [
-                $row['date'], $row['source_name'], '', $row['total_on_minutes'],
+                $row['date'], $row['source_name'], $row['branch_name'] ?? '', $row['total_on_minutes'],
                 $row['total_off_minutes'], $row['sessions'], $row['longest_on_minutes'], $row['estimated_cost'],
             ]);
         }

@@ -29,6 +29,11 @@ class PowerDailySummary extends Model
         return $this->belongsTo(PowerSource::class, 'power_source_id');
     }
 
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
     public function present(): array
     {
         return [
@@ -38,6 +43,7 @@ class PowerDailySummary extends Model
             'source_name' => $this->source?->name,
             'source_type' => $this->source?->type,
             'branch_id' => $this->branch_id === null ? null : (int) $this->branch_id,
+            'branch_name' => $this->branch?->name,
             'total_on_minutes' => (int) $this->total_on_minutes,
             'total_off_minutes' => (int) $this->total_off_minutes,
             'sessions' => (int) $this->sessions,

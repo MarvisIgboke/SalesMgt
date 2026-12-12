@@ -39,6 +39,7 @@ export interface PowerDailyRow {
   source_name?: string | null
   source_type?: string | null
   branch_id: number | null
+  branch_name?: string | null
   total_on_minutes: number
   total_off_minutes: number
   sessions: number

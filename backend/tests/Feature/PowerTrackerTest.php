@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Branch;
+use App\Models\Business;
 use App\Models\Notification;
 use App\Models\PowerDailySummary;
 use App\Models\PowerLog;
@@ -257,6 +258,94 @@ class PowerTrackerTest extends TestCase
                 ->firstOrFail();
             $this->assertEquals(0, $summary->total_on_minutes);
             $this->assertEquals(1440, $summary->total_off_minutes);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_deactivated_source_cannot_be_started(): void
+    {
+        $branch = Branch::query()->where('code', 'HQ')->firstOrFail();
+        $manager = $this->user('inactive-manager@demo.local', 'Inactive Manager', 'Store Manager');
+        $admin = $this->user('inactive-admin@demo.local', 'Inactive Admin', 'Business Admin');
+        $source = PowerSource::query()->where('name', 'MAINS')->firstOrFail();
+        $headers = $this->headers($branch);
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->putJson("/api/v1/power/sources/{$source->id}", ['is_active' => false])
+            ->assertOk();
+
+        $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/power/logs/start', ['power_source_id' => $source->id])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'SOURCE_INACTIVE');
+    }
+
+    public function test_branch_filter_does_not_leak_sources_from_other_businesses(): void
+    {
+        $branch = Branch::query()->where('code', 'HQ')->firstOrFail();
+        $admin = $this->user('isolation-admin@demo.local', 'Isolation Admin', 'Business Admin');
+        $headers = $this->headers($branch);
+
+        $other = Business::create([
+            'name' => 'Other Business',
+            'slug' => 'other-business',
+            'currency' => 'NGN',
+            'timezone' => 'UTC',
+        ]);
+
+        PowerSource::query()->forceCreate([
+            'business_id' => $other->id,
+            'branch_id' => null,
+            'name' => 'FOREIGN',
+            'code' => 'FOR',
+            'type' => 'other',
+            'hourly_cost' => 0,
+            'is_active' => true,
+            'sort_order' => 0,
+        ]);
+
+        $names = collect($this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/power/sources')
+            ->assertOk()->json('data'))
+            ->pluck('name')->all();
+
+        $this->assertNotContains('FOREIGN', $names);
+
+        $today = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/power/today')
+            ->assertOk()->json('data');
+
+        $this->assertNotContains('FOREIGN', collect($today['cards'])->pluck('source.name')->all());
+    }
+
+    public function test_running_source_does_not_create_a_future_gap(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-12 12:00:00'));
+
+        try {
+            $branch = Branch::query()->where('code', 'HQ')->firstOrFail();
+            $manager = $this->user('gap-manager@demo.local', 'Gap Manager', 'Store Manager');
+            $admin = $this->user('gap-admin@demo.local', 'Gap Admin', 'Business Admin');
+            $source = PowerSource::query()->where('name', 'MAINS')->firstOrFail();
+            $headers = $this->headers($branch);
+
+            $this->actingAs($manager, 'sanctum')->withHeaders($headers)
+                ->postJson('/api/v1/power/logs/start', [
+                    'power_source_id' => $source->id,
+                    'started_at' => '2026-12-12T08:00:00+00:00',
+                ])->assertOk();
+
+            $today = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+                ->getJson('/api/v1/power/today')
+                ->assertOk()->json('data');
+
+            foreach ($today['gaps'] as $gap) {
+                $this->assertLessThanOrEqual(
+                    Carbon::parse('2026-12-12 12:00:00')->timestamp,
+                    Carbon::parse($gap['to'])->timestamp,
+                );
+            }
         } finally {
             Carbon::setTestNow();
         }

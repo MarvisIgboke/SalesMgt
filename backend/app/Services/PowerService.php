@@ -54,6 +54,11 @@ class PowerService
     public function start(User $user, array $data): PowerLog
     {
         $source = PowerSource::query()->findOrFail((int) $data['power_source_id']);
+
+        if (! $source->is_active) {
+            throw new ApiException('SOURCE_INACTIVE', 'This power source is deactivated and cannot be switched ON.', 422);
+        }
+
         $branchId = $data['branch_id'] ?? TenantContext::branchId();
         $startedAt = isset($data['started_at'])
             ? Carbon::parse((string) $data['started_at'])
@@ -208,7 +213,7 @@ class PowerService
     {
         $day = today();
         $sources = PowerSource::query()
-            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId)->orWhereNull('branch_id'))
+            ->when($branchId !== null, fn ($q) => $q->where(fn ($q) => $q->where('branch_id', $branchId)->orWhereNull('branch_id')))
             ->orderBy('sort_order')
             ->get();
 
@@ -432,12 +437,15 @@ class PowerService
             }
         }
 
-        if ($cursor->lt($day->copy()->endOfDay())) {
-            $minutes = (int) $cursor->diffInMinutes($day->copy()->endOfDay());
+        // For today, the future is not a gap — only elapsed time counts.
+        $until = $day->isToday() ? now() : $day->copy()->endOfDay();
+
+        if ($cursor->lt($until)) {
+            $minutes = (int) $cursor->diffInMinutes($until);
             if ($minutes >= 5) {
                 $gaps[] = [
                     'from' => $cursor->toIso8601String(),
-                    'to' => $day->copy()->endOfDay()->toIso8601String(),
+                    'to' => $until->toIso8601String(),
                     'minutes' => $minutes,
                 ];
             }
