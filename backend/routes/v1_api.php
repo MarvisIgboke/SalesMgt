@@ -155,6 +155,8 @@ Route::get('/shifts/history/summary', [ShiftController::class, 'historySummary']
 Route::get('/shifts', [ShiftController::class, 'history']);
 Route::get('/shifts/config', [ShiftController::class, 'config']);
 Route::put('/shifts/config', [ShiftController::class, 'setConfig']);
+Route::get('/shifts/branch-settings', [ShiftController::class, 'branchSettings']);
+Route::put('/shifts/branch-settings', [ShiftController::class, 'setBranchSetting']);
 Route::get('/shifts/current', [ShiftController::class, 'current']);
 Route::post('/shifts/open', [ShiftController::class, 'open'])->middleware('idempotent');
 Route::post('/shifts/close', [ShiftController::class, 'close'])->middleware('idempotent');

@@ -216,6 +216,23 @@
     -ms-overflow-style: none;
     scrollbar-width: none;
   }
+
+  .visible-x-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--primary) / 0.55) hsl(var(--surface-sunken) / 0.6);
+    padding-bottom: 6px;
+  }
+  .visible-x-scrollbar::-webkit-scrollbar {
+    height: 6px;
+  }
+  .visible-x-scrollbar::-webkit-scrollbar-track {
+    background: hsl(var(--surface-sunken) / 0.6);
+    border-radius: 9999px;
+  }
+  .visible-x-scrollbar::-webkit-scrollbar-thumb {
+    background: hsl(var(--primary) / 0.55);
+    border-radius: 9999px;
+  }
 }
 
 @layer utilities {

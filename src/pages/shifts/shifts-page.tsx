@@ -44,6 +44,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { Badge } from '@/components/ui/badge'
 import {
   Select,
   SelectContent,
@@ -99,6 +100,8 @@ export function ShiftsPage() {
 
 function ManagerView() {
   const queryClient = useQueryClient()
+  const { can } = usePermissions()
+  const canConfigure = can('shifts.reconcile')
   const branchId = useAppStore((s) => s.context?.branch?.id)
   const roles = useAuthStore((s) => s.session?.user.roles ?? [])
   const isStoreManager = roles.includes('Store Manager')
@@ -125,6 +128,13 @@ function ManagerView() {
   const config = useQuery({
     queryKey: ['shifts', 'config'],
     queryFn: () => shiftApi.config(),
+    placeholderData: (prev) => prev,
+  })
+
+  const branchSettings = useQuery({
+    queryKey: ['shifts', 'branch-settings'],
+    queryFn: () => shiftApi.branchSettings(),
+    enabled: canConfigure,
     placeholderData: (prev) => prev,
   })
 
@@ -202,6 +212,20 @@ function ManagerView() {
     },
     onError: (err) => {
       toast.error('Could not update settings', {
+        description: err instanceof ApiError ? err.message : undefined,
+      })
+    },
+  })
+
+  const setBranchSetting = useMutation({
+    mutationFn: (input: { branch_id: number; shifts_enabled: boolean }) =>
+      shiftApi.setBranchSetting(input),
+    onSuccess: () => {
+      toast.success('Branch shift setting updated')
+      void queryClient.invalidateQueries({ queryKey: ['shifts', 'branch-settings'] })
+    },
+    onError: (err) => {
+      toast.error('Could not update branch setting', {
         description: err instanceof ApiError ? err.message : undefined,
       })
     },
@@ -419,6 +443,62 @@ function ManagerView() {
               />
               {config.isFetching && !config.isLoading && (
                 <Button variant="ghost" size="sm" className="w-full" onClick={() => config.refetch()}>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Refresh
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {canConfigure && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-1.5">
+                <Store className="h-4 w-4 text-muted-foreground" />
+                Branch shift control
+              </CardTitle>
+              <CardDescription>
+                Override the business default per branch. Turn shifts off to let
+                reps sell without a manager opening a shift.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {branchSettings.isLoading && <LoadingState rows={3} />}
+              {branchSettings.isError && (
+                <ErrorState error={branchSettings.error} onRetry={() => branchSettings.refetch()} />
+              )}
+              {(branchSettings.data?.data ?? []).map((row) => (
+                <div
+                  key={row.branch_id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-surface/50 px-3 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-foreground">{row.branch_name}</p>
+                    <p className="font-mono text-[10px] text-muted-foreground">
+                      {row.has_override
+                        ? row.shifts_enabled
+                          ? 'Required · branch override'
+                          : 'Disabled · branch override'
+                        : `Business default · ${row.shifts_enabled ? 'required' : 'disabled'}`}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Badge variant={row.shifts_enabled ? 'success' : 'secondary'}>
+                      {row.shifts_enabled ? 'On' : 'Off'}
+                    </Badge>
+                    <Switch
+                      checked={row.shifts_enabled}
+                      disabled={setBranchSetting.isPending}
+                      onCheckedChange={(next) =>
+                        setBranchSetting.mutate({ branch_id: row.branch_id, shifts_enabled: next })
+                      }
+                    />
+                  </div>
+                </div>
+              ))}
+              {branchSettings.isFetching && !branchSettings.isLoading && (
+                <Button variant="ghost" size="sm" className="w-full" onClick={() => branchSettings.refetch()}>
                   <RefreshCw className="h-3.5 w-3.5" />
                   Refresh
                 </Button>

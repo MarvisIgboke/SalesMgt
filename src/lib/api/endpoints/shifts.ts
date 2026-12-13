@@ -174,9 +174,18 @@ export type ShiftJournalEvent = {
 
 export interface ShiftConfig {
   shifts_enabled: boolean
+  shifts_enabled_default: boolean
+  shifts_enabled_branch_override: boolean
   require_cash_reconciliation: boolean
   require_sale_session: boolean
   require_stock_confirmation: boolean
+}
+
+export interface BranchShiftSetting {
+  branch_id: number
+  branch_name: string
+  shifts_enabled: boolean
+  has_override: boolean
 }
 
 export interface StockCountLine {
@@ -311,10 +320,18 @@ export interface ShiftHistorySummary {
 }
 
 export const shiftApi = {
-  config: () => http.get<ApiEnvelope<ShiftConfig>>('/shifts/config'),
+  config: (branchId?: number) =>
+    http.get<ApiEnvelope<ShiftConfig>>('/shifts/config', {
+      params: branchId ? { branch_id: branchId } : undefined,
+    }),
 
   setConfig: (input: Partial<ShiftConfig>) =>
     http.put<ApiEnvelope<ShiftConfig>>('/shifts/config', input),
+
+  branchSettings: () => http.get<ApiEnvelope<BranchShiftSetting[]>>('/shifts/branch-settings'),
+
+  setBranchSetting: (input: { branch_id: number; shifts_enabled: boolean }) =>
+    http.put<ApiEnvelope<BranchShiftSetting>>('/shifts/branch-settings', input),
 
   current: (branchId?: number) =>
     http.get<ApiEnvelope<Shift | null>>('/shifts/current', {

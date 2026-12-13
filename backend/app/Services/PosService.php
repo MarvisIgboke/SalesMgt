@@ -574,10 +574,9 @@ class PosService
 
         $branchId = $cart->branch_id === null ? null : (int) $cart->branch_id;
 
-        // A POS sale may only be taken while a shift is open at the branch. Shift
-        // policy is business-wide, so it is read at the business scope; a missing
-        // branch still must not skip the requirement.
-        $shiftsEnabled = BusinessSetting::bool(ShiftService::SETTING_ENABLED, true, null);
+        // A POS sale may only be taken while a shift is open at the branch, unless
+        // shifts are disabled for that branch (branch override, else business default).
+        $shiftsEnabled = $this->shifts->enabled($branchId);
         $shift = $this->shifts->currentForBranch($branchId);
 
         if ($shiftsEnabled && $shift === null) {

@@ -140,13 +140,12 @@ export function PosPage() {
 
   const shiftConfigQuery = useQuery({
     queryKey: ['shift-config', branchId],
-    queryFn: () => shiftApi.config(),
+    queryFn: () => shiftApi.config(branchId),
     enabled: !!branchId,
     retry: false,
   })
   const shiftsEnabled = shiftConfigQuery.data?.data.shifts_enabled ?? true
   const requireSaleSession = shiftConfigQuery.data?.data.require_sale_session ?? true
-  const needsSession = requireSaleSession && !session
 
   const branchShiftQuery = useQuery({
     queryKey: ['shifts', 'open', branchId],
@@ -157,6 +156,8 @@ export function PosPage() {
   const branchShift =
     (branchShiftQuery.data?.data ?? []).find((item: Shift) => item.branch_id === branchId) ?? null
   const shiftBlocked = shiftsEnabled && !!branchId && !branchShift
+  // Mirrors the backend: a sale session is only mandatory while a shift is open.
+  const needsSession = requireSaleSession && !!branchShift && !session
   const notSalesRep = !canSell
   const payBlocked = shiftBlocked || needsSession || notSalesRep
 
@@ -368,27 +369,25 @@ export function PosPage() {
             </button>
           </div>
 
-          {/* Category chips */}
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
-            <CategoryChip active={category === null} onClick={() => setCategory(null)}>
-              All Items
-            </CategoryChip>
-            {categories.map((c) => (
-              <CategoryChip
-                key={c.id}
-                active={category === c.name}
-                onClick={() => setCategory(category === c.name ? null : c.name)}
-              >
-                {c.name}
-              </CategoryChip>
-            ))}
-          </div>
+          {/* Category & department filters */}
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              value={category ?? 'all'}
+              onValueChange={(value) => setCategory(value === 'all' ? null : value)}
+            >
+              <SelectTrigger className="h-9 w-[180px]">
+                <SelectValue placeholder="All categories" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All categories</SelectItem>
+                {categories.map((c) => (
+                  <SelectItem key={c.id} value={c.name}>
+                    {c.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-          {/* Department filter */}
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Department
-            </span>
             <Select
               value={departmentId != null ? String(departmentId) : 'all'}
               onValueChange={(value) => setDepartmentId(value === 'all' ? null : Number(value))}
@@ -684,31 +683,6 @@ function TillBanner({
   )
 }
 
-function CategoryChip({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean
-  onClick: () => void
-  children: React.ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        'shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors active:scale-95',
-        active
-          ? 'bg-primary text-primary-foreground shadow-sm'
-          : 'bg-accent text-muted-foreground hover:text-foreground',
-      )}
-    >
-      {children}
-    </button>
-  )
-}
-
 function OperatorRibbon({
   canHold,
   canClear,
@@ -733,7 +707,7 @@ function OperatorRibbon({
   heldCount: number
 }) {
   return (
-    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar rounded-xl bg-surface-sunken p-2">
+    <div className="visible-x-scrollbar flex items-center gap-2 overflow-x-auto rounded-xl bg-surface-sunken p-2">
       <RibbonButton icon={<Plus className="h-4 w-4 text-primary" />} onClick={onNewSale} disabled={holdBusy}>
         New sale
       </RibbonButton>

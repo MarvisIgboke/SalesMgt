@@ -538,7 +538,7 @@ function FilterPills({
   onSelect: (key: string) => void
 }) {
   return (
-    <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div className="visible-x-scrollbar -mx-1 flex gap-2 overflow-x-scroll px-1">
       {options.map((option) => {
         const selected = active === option.key
         return (

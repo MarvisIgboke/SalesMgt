@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\ApiException;
+use App\Models\Branch;
 use App\Models\FinanceApproval;
 use App\Models\Shift;
 use App\Models\User;
@@ -26,7 +27,35 @@ class ShiftController extends Controller
     {
         abort_unless($request->user()->can('shifts.view') || $request->user()->can('shifts.operate'), 403);
 
-        return ApiResponse::success($this->shifts->config());
+        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+
+        return ApiResponse::success($this->shifts->config($branchId));
+    }
+
+    public function branchSettings(Request $request)
+    {
+        abort_unless($request->user()->can('shifts.view') || $request->user()->can('shifts.reconcile'), 403);
+
+        return ApiResponse::success($this->shifts->branchSettings());
+    }
+
+    public function setBranchSetting(Request $request)
+    {
+        abort_unless($request->user()->can('shifts.reconcile'), 403);
+
+        $data = $request->validate([
+            'branch_id' => ['required', 'integer'],
+            'shifts_enabled' => ['required', 'boolean'],
+        ]);
+
+        $branch = Branch::query()->whereKey((int) $data['branch_id'])->firstOrFail();
+        abort_unless((int) $branch->business_id === (int) ($request->user()->business_id ?? TenantContext::businessId()), 403);
+
+        $setting = $this->shifts->setBranchEnabled((int) $branch->id, (bool) $data['shifts_enabled']);
+
+        AuditLog::record('shifts.branch_config_updated', 'business_setting', (int) $branch->id, $setting);
+
+        return ApiResponse::success($setting, 'Branch shift setting updated.');
     }
 
     public function setConfig(Request $request)

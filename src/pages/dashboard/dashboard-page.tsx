@@ -39,7 +39,6 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { toast } from '@/components/ui/sonner'
 import { StatusBadge } from '@/components/common/status-badge'
-import { CatalogDepartmentsCard } from '@/components/dashboard/catalog-departments-card'
 import { SectionCard } from '@/components/common/section-card'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
@@ -173,8 +172,6 @@ export function DashboardPage() {
 
   return (
     <div className="animate-fade-in flex flex-col gap-4">
-      <CatalogDepartmentsCard branchId={branchId} />
-
       {/* Branch node & live health */}
       <Card className="overflow-hidden">
         <CardContent className="space-y-3 p-4">

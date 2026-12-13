@@ -39,7 +39,7 @@ class ShiftPolicyTest extends TestCase
         $this->assertSame(0, Sale::query()->count());
     }
 
-    public function test_branch_level_override_cannot_disable_the_shift_requirement(): void
+    public function test_branch_override_can_disable_the_shift_requirement(): void
     {
         [$branch, $product] = $this->boot();
 
@@ -56,9 +56,45 @@ class ShiftPolicyTest extends TestCase
             'reference' => $cart,
             'method' => 'cash',
             'cash_received' => 200,
-        ])->assertStatus(422)->assertJsonPath('code', 'NO_OPEN_SHIFT');
+        ])->assertOk()->assertJsonPath('data.status', 'completed');
 
-        $this->assertSame(0, Sale::query()->count());
+        $this->assertSame(1, Sale::query()->count());
+    }
+
+    public function test_branch_shift_settings_can_be_managed_by_admin(): void
+    {
+        [$branch, $product] = $this->boot();
+        $other = Branch::query()->where('code', 'FST')->firstOrFail();
+
+        $list = $this->getJson('/api/v1/shifts/branch-settings')
+            ->assertOk()->json('data');
+
+        $this->assertNotEmpty($list);
+        $this->assertTrue(collect($list)->firstWhere('branch_id', $branch->id)['shifts_enabled']);
+        $this->assertFalse(collect($list)->firstWhere('branch_id', $branch->id)['has_override']);
+
+        $this->putJson('/api/v1/shifts/branch-settings', [
+            'branch_id' => $branch->id,
+            'shifts_enabled' => false,
+        ])->assertOk()->assertJsonPath('data.shifts_enabled', false);
+
+        $config = $this->getJson('/api/v1/shifts/config?branch_id='.$branch->id)
+            ->assertOk()->json('data');
+        $this->assertFalse($config['shifts_enabled']);
+        $this->assertTrue($config['shifts_enabled_default']);
+        $this->assertTrue($config['shifts_enabled_branch_override']);
+
+        $otherConfig = $this->getJson('/api/v1/shifts/config?branch_id='.$other->id)
+            ->assertOk()->json('data');
+        $this->assertTrue($otherConfig['shifts_enabled']);
+        $this->assertFalse($otherConfig['shifts_enabled_branch_override']);
+
+        $cart = $this->startCart($product);
+        $this->postJson('/api/v1/pos/sales/charge', [
+            'reference' => $cart,
+            'method' => 'cash',
+            'cash_received' => 200,
+        ])->assertOk()->assertJsonPath('data.status', 'completed');
     }
 
     public function test_shifts_can_be_disabled_for_the_whole_business(): void

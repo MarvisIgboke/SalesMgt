@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\ApiException;
+use App\Models\Branch;
 use App\Models\BusinessSetting;
 use App\Models\Payment;
 use App\Models\Refund;
@@ -53,14 +54,16 @@ class ShiftService
     }
 
     /**
-     * Shift policies are business-wide ("saved per business"), so they are always
-     * read from the business scope (branch_id = null). Reading them per branch let a
-     * stale branch-level row silently disable the shift requirement.
+     * Other policies stay business-wide. Shift enablement may be overridden per
+     * branch: a branch without an explicit override inherits the business default.
      */
-    public function config(): array
+    public function config(?int $branchId = null): array
     {
         return [
-            'shifts_enabled' => BusinessSetting::bool(self::SETTING_ENABLED, true, null),
+            'shifts_enabled' => $this->enabled($branchId),
+            'shifts_enabled_default' => BusinessSetting::bool(self::SETTING_ENABLED, true, null),
+            'shifts_enabled_branch_override' => $branchId !== null
+                && BusinessSetting::locate(self::SETTING_ENABLED, $branchId) !== null,
             'require_cash_reconciliation' => BusinessSetting::bool(self::SETTING_REQUIRE_RECONCILIATION, true, null),
             'require_sale_session' => BusinessSetting::bool(self::SETTING_REQUIRE_SALE_SESSION, true, null),
             'require_stock_confirmation' => self::stockConfirmationRequired(),
@@ -100,9 +103,50 @@ class ShiftService
         return $this->config();
     }
 
+    /**
+     * Whether shifts are required at a branch. The business-wide value is the
+     * default; a branch-specific row (when present) takes precedence.
+     */
     public function enabled(?int $branchId = null): bool
     {
-        return BusinessSetting::bool(self::SETTING_ENABLED, true, null);
+        $default = BusinessSetting::bool(self::SETTING_ENABLED, true, null);
+
+        if ($branchId === null) {
+            return $default;
+        }
+
+        return BusinessSetting::bool(self::SETTING_ENABLED, $default, $branchId);
+    }
+
+    /**
+     * Per-branch shift switches for the business admin page.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function branchSettings(): array
+    {
+        return Branch::query()
+            ->orderBy('name')
+            ->get()
+            ->map(fn (Branch $branch) => [
+                'branch_id' => (int) $branch->id,
+                'branch_name' => $branch->name,
+                'shifts_enabled' => $this->enabled((int) $branch->id),
+                'has_override' => BusinessSetting::locate(self::SETTING_ENABLED, (int) $branch->id) !== null,
+            ])->all();
+    }
+
+    public function setBranchEnabled(int $branchId, bool $enabled): array
+    {
+        $branch = Branch::query()->findOrFail($branchId);
+        $this->store((int) $branch->business_id, (int) $branch->id, self::SETTING_ENABLED, $enabled);
+
+        return [
+            'branch_id' => (int) $branch->id,
+            'branch_name' => $branch->name,
+            'shifts_enabled' => $enabled,
+            'has_override' => true,
+        ];
     }
 
     /**
