@@ -26,6 +26,7 @@ import {
   ClipboardCheck,
   BookOpen,
   FileText,
+  FileBarChart,
   Zap,
   type LucideIcon,
 } from 'lucide-react'
@@ -92,12 +93,16 @@ export const navSections: NavSection[] = [
       { label: 'Staff', path: '/staff', icon: UserCog, section: 'people', permissions: ['staff.view'] },
       { label: 'Shifts', path: '/shifts', icon: Clock4, section: 'people', permissions: ['shifts.view', 'shifts.operate'] },
       { label: 'Customers', path: '/customers', icon: Users, section: 'people', permissions: ['customers.view', 'sales.create'] },
+      { label: 'Customer Sessions', path: '/customer-sessions', icon: Layers, section: 'people', permissions: ['customer_session.view'] },
+      { label: 'Customer Invoices', path: '/customer-invoices', icon: FileText, section: 'people', permissions: ['customer_invoice.view'] },
+      { label: 'Customer Ledger', path: '/customer-ledger', icon: BookOpen, section: 'people', permissions: ['customer_ledger.view'] },
     ],
   },
   {
     id: 'system',
     title: 'System',
     items: [
+      { label: 'Report Centre', path: '/reports/hub', icon: FileBarChart, section: 'system', permissions: ['report.view'] },
       { label: 'Performance Analysis', path: '/performance', icon: BarChart3, section: 'system', permissions: ['reports.view', 'dashboard.view'] },
       { label: 'Accounting', path: '/accounting', icon: Landmark, section: 'system', permissions: ['accounting.view', 'income.view'] },
       { label: 'KPI Appendix', path: '/kpi-appendix', icon: BookOpen, section: 'system' },

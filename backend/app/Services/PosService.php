@@ -652,6 +652,8 @@ class PosService
                 'notes' => $input['notes'] ?? null,
             ]);
 
+            CustomerSessionService::linkSale($sale);
+
             if ($deferFinalization) {
                 foreach ($items as $line) {
                     $sale->items()->create($this->saleItemAttributes($line, 0));

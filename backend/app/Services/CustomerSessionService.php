@@ -1,0 +1,458 @@
+<?php
+
+namespace App\Services;
+
+use App\Exceptions\ApiException;
+use App\Models\AuditLog;
+use App\Models\Customer;
+use App\Models\CustomerPayment;
+use App\Models\CustomerSession;
+use App\Models\CustomerSessionItem;
+use App\Models\CustomerSessionReport;
+use App\Models\CustomerTransaction;
+use App\Models\Notification;
+use App\Models\Sale;
+use App\Models\User;
+use App\Support\ReferenceGenerator;
+use App\Support\TenantContext;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+
+class CustomerSessionService
+{
+    public function open(User $user, array $data): CustomerSession
+    {
+        $customer = Customer::query()->findOrFail((int) $data['customer_id']);
+        $branchId = $data['branch_id'] ?? TenantContext::branchId();
+
+        $existing = self::openFor($customer, $branchId === null ? null : (int) $branchId);
+        if ($existing !== null) {
+            throw new ApiException(
+                'SESSION_ALREADY_OPEN',
+                sprintf('This customer already has an open session (%s).', $existing->reference),
+                422,
+            );
+        }
+
+        $session = CustomerSession::create([
+            'business_id' => TenantContext::businessId(),
+            'branch_id' => $branchId,
+            'customer_id' => (int) $customer->id,
+            'reference' => ReferenceGenerator::make('CSES'),
+            'title' => $data['title'] ?? null,
+            'status' => 'open',
+            'opened_by' => $user->id,
+            'opened_at' => now(),
+            'notes' => $data['notes'] ?? null,
+        ]);
+
+        AuditLog::record('customer_session.opened', 'customer_session', $session->id, [
+            'reference' => $session->reference,
+            'customer' => $customer->name,
+        ]);
+        $this->notify(
+            'customer_session.view',
+            'customer.session_opened',
+            'Customer session opened',
+            sprintf('%s opened a session for %s.', $user->name, $customer->name),
+            ['customer_session_id' => $session->id, 'reference' => $session->reference],
+            $session->branch_id,
+            $user->id,
+        );
+
+        return $session->load(['customer', 'branch', 'opener']);
+    }
+
+    public static function openFor(Customer $customer, ?int $branchId): ?CustomerSession
+    {
+        return CustomerSession::query()
+            ->where('customer_id', $customer->id)
+            ->where('branch_id', $branchId)
+            ->where('status', 'open')
+            ->first();
+    }
+
+    /** Automatically link a POS sale to the customer's open session. */
+    public static function linkSale(Sale $sale): void
+    {
+        if ($sale->customer_id === null) {
+            return;
+        }
+
+        $customer = Customer::query()->find($sale->customer_id);
+        if ($customer === null) {
+            return;
+        }
+
+        $session = self::openFor($customer, $sale->branch_id === null ? null : (int) $sale->branch_id);
+        if ($session === null) {
+            return;
+        }
+
+        DB::transaction(function () use ($sale, $session) {
+            $sale->forceFill(['customer_session_id' => $session->id])->save();
+            CustomerSessionItem::query()->firstOrCreate(
+                [
+                    'customer_session_id' => $session->id,
+                    'source_type' => 'sale',
+                    'source_id' => $sale->id,
+                ],
+                [
+                    'business_id' => $session->business_id,
+                    'branch_id' => $session->branch_id,
+                    'transaction_type' => 'sale',
+                    'amount' => round((float) $sale->total, 2),
+                    'currency' => $sale->currency,
+                    'attached_by' => $sale->user_id,
+                    'attached_at' => now(),
+                ],
+            );
+            CustomerTransaction::query()
+                ->where('sale_id', $sale->id)
+                ->update(['customer_session_id' => $session->id]);
+        });
+    }
+
+    public function list(array $filters, int $perPage = 15): LengthAwarePaginator
+    {
+        return CustomerSession::query()
+            ->with(['customer', 'branch', 'opener', 'closer'])
+            ->when(! empty($filters['customer_id']), fn ($q) => $q->where('customer_id', (int) $filters['customer_id']))
+            ->when(! empty($filters['branch_id']), fn ($q) => $q->where('branch_id', (int) $filters['branch_id']))
+            ->when(! empty($filters['status']), fn ($q) => $q->where('status', $filters['status']))
+            ->when(! empty($filters['from']), fn ($q) => $q->where('opened_at', '>=', Carbon::parse($filters['from'])->startOfDay()))
+            ->when(! empty($filters['to']), fn ($q) => $q->where('opened_at', '<=', Carbon::parse($filters['to'])->endOfDay()))
+            ->orderByDesc('opened_at')
+            ->paginate($perPage);
+    }
+
+    /** Sales and payments for the customer that are not yet grouped into a session. */
+    public function eligibleItems(Customer $customer): array
+    {
+        $groupedSales = CustomerSessionItem::query()
+            ->where('source_type', 'sale')
+            ->pluck('source_id')->all();
+        $groupedPayments = CustomerSessionItem::query()
+            ->where('source_type', 'payment')
+            ->pluck('source_id')->all();
+
+        $sales = Sale::query()
+            ->where('customer_id', $customer->id)
+            ->whereNotIn('id', $groupedSales)
+            ->orderByDesc('created_at')
+            ->limit(100)
+            ->get()
+            ->map(fn (Sale $sale) => [
+                'source_type' => 'sale',
+                'source_id' => (int) $sale->id,
+                'reference' => $sale->reference,
+                'description' => 'Credit sale',
+                'amount' => (float) $sale->total,
+                'date' => $sale->created_at?->toIso8601String(),
+            ])->all();
+
+        $payments = CustomerPayment::query()
+            ->where('customer_id', $customer->id)
+            ->whereNotIn('id', $groupedPayments)
+            ->orderByDesc('created_at')
+            ->limit(100)
+            ->get()
+            ->map(fn (CustomerPayment $payment) => [
+                'source_type' => 'payment',
+                'source_id' => (int) $payment->id,
+                'reference' => $payment->reference,
+                'description' => 'Payment received',
+                'amount' => -(float) $payment->amount,
+                'date' => $payment->created_at?->toIso8601String(),
+            ])->all();
+
+        return array_merge($sales, $payments);
+    }
+
+    public function detail(CustomerSession $session): array
+    {
+        $items = $session->items()->with('source')->orderBy('attached_at')->get();
+        $sales = (float) $items->where('transaction_type', 'sale')->sum('amount');
+        $payments = (float) $items->where('transaction_type', 'payment')->sum('amount');
+        $credit = (float) $items->where('transaction_type', 'sale')
+            ->filter(fn (CustomerSessionItem $item) => $item->source?->payment_status === 'credit')
+            ->sum('amount');
+
+        return [
+            'session' => $session->present(),
+            'items' => $items->map(fn (CustomerSessionItem $item) => $item->present())->all(),
+            'report' => $session->report?->present(),
+            'totals' => [
+                'transactions' => $items->count(),
+                'sales' => round($sales, 2),
+                'credit' => round($credit, 2),
+                'payments' => round(abs($payments), 2),
+                'net' => round($sales + $payments, 2),
+            ],
+        ];
+    }
+
+    public function attach(User $user, CustomerSession $session, array $data): CustomerSessionItem
+    {
+        $this->assertOpen($session);
+
+        $type = (string) $data['source_type'];
+        $sourceId = (int) $data['source_id'];
+        [$model, $amount, $transactionType] = $this->resolveSource($type, $sourceId, $session);
+
+        $existing = CustomerSessionItem::query()
+            ->where('source_type', $type)
+            ->where('source_id', $sourceId)
+            ->first();
+        if ($existing !== null) {
+            throw new ApiException('ITEM_ALREADY_GROUPED', 'This transaction already belongs to a session.', 422);
+        }
+
+        $item = CustomerSessionItem::create([
+            'business_id' => $session->business_id,
+            'branch_id' => $session->branch_id,
+            'customer_session_id' => $session->id,
+            'source_type' => $type,
+            'source_id' => $sourceId,
+            'transaction_type' => $transactionType,
+            'amount' => round($amount, 2),
+            'currency' => $model->currency ?? null,
+            'attached_by' => $user->id,
+            'attached_at' => now(),
+        ]);
+
+        if ($model instanceof Sale) {
+            $model->forceFill(['customer_session_id' => $session->id])->save();
+            CustomerTransaction::query()->where('sale_id', $model->id)->update(['customer_session_id' => $session->id]);
+        }
+        if ($model instanceof CustomerPayment) {
+            CustomerTransaction::query()->where('payment_id', $model->id)->update(['customer_session_id' => $session->id]);
+        }
+        if ($model instanceof CustomerTransaction) {
+            $model->forceFill(['customer_session_id' => $session->id])->save();
+        }
+
+        AuditLog::record('customer_session.item_attached', 'customer_session', $session->id, [
+            'source_type' => $type, 'source_id' => $sourceId, 'amount' => $item->amount,
+        ]);
+
+        return $item->load('source');
+    }
+
+    public function detach(User $user, CustomerSession $session, int $itemId): void
+    {
+        $this->assertOpen($session);
+
+        $item = CustomerSessionItem::query()->whereKey($itemId)->firstOrFail();
+        abort_unless((int) $item->customer_session_id === (int) $session->id, 404);
+
+        $snapshot = $item->present();
+        if ($item->source_type === 'sale') {
+            Sale::query()->whereKey($item->source_id)->update(['customer_session_id' => null]);
+            CustomerTransaction::query()->where('sale_id', $item->source_id)->update(['customer_session_id' => null]);
+        }
+        if ($item->source_type === 'payment') {
+            CustomerTransaction::query()->where('payment_id', $item->source_id)->update(['customer_session_id' => null]);
+        }
+        if ($item->source_type === 'manual_charge' || $item->source_type === 'refund') {
+            CustomerTransaction::query()->whereKey($item->source_id)->update(['customer_session_id' => null]);
+        }
+
+        $item->delete();
+        AuditLog::record('customer_session.item_detached', 'customer_session', $session->id, $snapshot);
+    }
+
+    public function close(User $user, CustomerSession $session, ?string $notes = null): CustomerSessionReport
+    {
+        $this->assertOpen($session);
+
+        return DB::transaction(function () use ($user, $session, $notes) {
+            $session = CustomerSession::query()->whereKey($session->id)->lockForUpdate()->firstOrFail();
+            $items = $session->items()->with('source')->orderBy('attached_at')->get();
+
+            $sales = (float) $items->where('transaction_type', 'sale')->sum('amount');
+            $payments = (float) $items->where('transaction_type', 'payment')->sum('amount');
+            $credit = (float) $items->where('transaction_type', 'sale')
+                ->filter(fn (CustomerSessionItem $item) => $item->source?->payment_status === 'credit')
+                ->sum('amount');
+
+            $dayStart = $session->opened_at->copy()->startOfDay();
+            $opening = (float) CustomerTransaction::query()
+                ->where('customer_id', $session->customer_id)
+                ->where('created_at', '<', $session->opened_at)
+                ->selectRaw('COALESCE(SUM(debit - credit), 0) AS opening')
+                ->value('opening');
+            $account = $session->customer->account;
+            $closing = (float) ($account?->balance ?? 0);
+
+            $running = $opening;
+            $lines = $items->map(function (CustomerSessionItem $item) use (&$running) {
+                $running += (float) $item->amount;
+                return [
+                    'date' => $item->attached_at?->toIso8601String(),
+                    'type' => $item->transaction_type,
+                    'reference' => $item->source?->reference,
+                    'description' => $item->source?->description ?? ucfirst($item->source_type),
+                    'amount' => (float) $item->amount,
+                    'running_balance' => round($running, 2),
+                ];
+            })->all();
+
+            $revision = (int) (CustomerSessionReport::query()->where('customer_session_id', $session->id)->max('revision') ?? 0) + 1;
+            $report = CustomerSessionReport::create([
+                'business_id' => $session->business_id,
+                'branch_id' => $session->branch_id,
+                'customer_session_id' => $session->id,
+                'report_no' => ReferenceGenerator::make('CSER'),
+                'revision' => $revision,
+                'period_from' => $items->min('attached_at') ?? $session->opened_at,
+                'period_to' => $items->max('attached_at') ?? now(),
+                'total_transactions' => $items->count(),
+                'total_sales' => round($sales, 2),
+                'total_credit' => round($credit, 2),
+                'total_payments' => round(abs($payments), 2),
+                'net_position' => round($sales + $payments, 2),
+                'opening_balance' => round($opening, 2),
+                'closing_balance' => round($closing, 2),
+                'snapshot' => [
+                    'customer' => [
+                        'name' => $session->customer?->name,
+                        'account_code' => $session->customer?->account_code,
+                        'segment' => $session->customer?->segment,
+                        'tier' => $session->customer?->tier,
+                        'credit_limit' => (float) ($session->customer?->credit_limit ?? 0),
+                    ],
+                    'business' => $session->business?->name,
+                    'branch' => $session->branch?->name,
+                    'session' => $session->present(),
+                    'prepared_by' => $user->name,
+                    'generated_at' => now()->toIso8601String(),
+                    'lines' => $lines,
+                    'pending_approvals' => Sale::query()
+                        ->whereIn('id', $items->where('source_type', 'sale')->pluck('source_id'))
+                        ->where('requires_approval', true)
+                        ->where('payment_status', 'pending')
+                        ->count(),
+                ],
+                'generated_by' => $user->id,
+                'generated_at' => now(),
+            ]);
+
+            $session->forceFill([
+                'status' => 'closed',
+                'closed_by' => $user->id,
+                'closed_at' => now(),
+                'notes' => $notes ?? $session->notes,
+            ])->save();
+
+            AuditLog::record('customer_session.closed', 'customer_session', $session->id, [
+                'reference' => $report->report_no, 'totals' => $report->snapshot,
+            ]);
+            $this->notify(
+                'customer_session.reopen',
+                'customer.session_closed',
+                'Customer session closed',
+                sprintf('%s closed the session for %s.', $user->name, $session->customer?->name),
+                ['customer_session_id' => $session->id, 'report_no' => $report->report_no],
+                $session->branch_id,
+                $user->id,
+            );
+
+            return $report;
+        });
+    }
+
+    public function reopen(User $user, CustomerSession $session): CustomerSession
+    {
+        if ($session->status !== 'closed') {
+            throw new ApiException('SESSION_NOT_CLOSED', 'Only a closed session can be reopened.', 422);
+        }
+
+        $session->forceFill(['status' => 'open', 'closed_by' => null, 'closed_at' => null])->save();
+        AuditLog::record('customer_session.reopened', 'customer_session', $session->id, []);
+        $this->notify(
+            'customer_session.view',
+            'customer.session_reopened',
+            'Customer session reopened',
+            sprintf('%s reopened session %s.', $user->name, $session->reference),
+            ['customer_session_id' => $session->id],
+            $session->branch_id,
+            $user->id,
+        );
+
+        return $session->fresh();
+    }
+
+    public function cancel(User $user, CustomerSession $session, string $reason): CustomerSession
+    {
+        $this->assertOpen($session);
+
+        $session->forceFill([
+            'status' => 'cancelled',
+            'closed_by' => $user->id,
+            'closed_at' => now(),
+            'cancel_reason' => $reason,
+        ])->save();
+
+        AuditLog::record('customer_session.cancelled', 'customer_session', $session->id, ['reason' => $reason]);
+
+        return $session->fresh();
+    }
+
+    private function assertOpen(CustomerSession $session): void
+    {
+        if ($session->status !== 'open') {
+            throw new ApiException('SESSION_NOT_OPEN', 'This session is not open.', 422);
+        }
+    }
+
+    /** @return array{0: mixed, 1: float, 2: string} */
+    private function resolveSource(string $type, int $sourceId, CustomerSession $session): array
+    {
+        return match ($type) {
+            'sale' => (function () use ($sourceId, $session) {
+                $sale = Sale::query()->findOrFail($sourceId);
+                abort_unless((int) $sale->customer_id === (int) $session->customer_id, 422, 'The sale belongs to a different customer.');
+                return [$sale, (float) $sale->total, 'sale'];
+            })(),
+            'payment' => (function () use ($sourceId, $session) {
+                $payment = CustomerPayment::query()->findOrFail($sourceId);
+                abort_unless((int) $payment->customer_id === (int) $session->customer_id, 422, 'The payment belongs to a different customer.');
+                return [$payment, -(float) $payment->amount, 'payment'];
+            })(),
+            'manual_charge' => (function () use ($sourceId, $session) {
+                $entry = CustomerTransaction::query()->findOrFail($sourceId);
+                abort_unless((int) $entry->customer_id === (int) $session->customer_id, 422, 'The entry belongs to a different customer.');
+                return [$entry, (float) $entry->debit, 'manual_charge'];
+            })(),
+            'refund' => (function () use ($sourceId, $session) {
+                $entry = CustomerTransaction::query()->findOrFail($sourceId);
+                abort_unless((int) $entry->customer_id === (int) $session->customer_id, 422, 'The entry belongs to a different customer.');
+                return [$entry, -(float) $entry->credit, 'refund'];
+            })(),
+            default => throw new ApiException('INVALID_SOURCE', 'Unsupported session item source.', 422),
+        };
+    }
+
+    private function notify(
+        string $permission,
+        string $type,
+        string $title,
+        string $body,
+        array $data,
+        ?int $branchId,
+        int $excludeUserId,
+    ): void {
+        $recipients = User::query()
+            ->where('is_active', true)
+            ->whereKeyNot($excludeUserId)
+            ->get()
+            ->filter(fn (User $user) => $user->can($permission))
+            ->filter(fn (User $user) => $branchId === null || $user->hasBranchAccess($branchId));
+
+        foreach ($recipients as $user) {
+            Notification::notify((int) $user->id, $type, $title, $body, $data, $branchId);
+        }
+    }
+}

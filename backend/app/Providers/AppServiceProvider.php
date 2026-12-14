@@ -4,6 +4,10 @@ namespace App\Providers;
 
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
+use App\Models\CustomerPayment;
+use App\Models\CustomerTransaction;
+use App\Models\Sale;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -17,6 +21,13 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        Relation::morphMap([
+            'sale' => Sale::class,
+            'payment' => CustomerPayment::class,
+            'manual_charge' => CustomerTransaction::class,
+            'refund' => CustomerTransaction::class,
+        ]);
+
         ResetPassword::createUrlUsing(function (object $notifiable, string $token): string {
             $frontend = rtrim((string) config('app.frontend_url', config('app.url')), '/');
 

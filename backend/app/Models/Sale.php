@@ -12,7 +12,7 @@ class Sale extends Model
     use BelongsToBusiness;
 
     protected $fillable = [
-        'business_id', 'branch_id', 'shift_id', 'sale_session_id', 'reference', 'client_request_id', 'customer_id',
+        'business_id', 'branch_id', 'shift_id', 'sale_session_id', 'customer_session_id', 'reference', 'client_request_id', 'customer_id',
         'user_id', 'status', 'verification_status', 'subtotal', 'discount_total', 'tax_total', 'total',
         'currency', 'payment_status', 'paid_amount', 'change_due', 'requires_approval',
         'approval_state', 'held_until', 'notes', 'receipt_path',
@@ -81,5 +81,10 @@ class Sale extends Model
     public function saleSession(): BelongsTo
     {
         return $this->belongsTo(SaleSession::class);
+    }
+
+    public function customerSession(): BelongsTo
+    {
+        return $this->belongsTo(CustomerSession::class, 'customer_session_id');
     }
 }

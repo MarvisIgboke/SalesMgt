@@ -173,6 +173,30 @@ const UsersPage = lazy(() =>
 const PowerPage = lazy(() =>
   import('@/pages/power/power-page').then((m) => ({ default: m.PowerPage })),
 )
+const CustomerSessionsPage = lazy(() =>
+  import('@/pages/customers/sessions-page').then((m) => ({ default: m.CustomerSessionsPage })),
+)
+const CustomerSessionDetailPage = lazy(() =>
+  import('@/pages/customers/session-detail-page').then((m) => ({ default: m.CustomerSessionDetailPage })),
+)
+const CustomerInvoicesPage = lazy(() =>
+  import('@/pages/customers/invoices-page').then((m) => ({ default: m.CustomerInvoicesPage })),
+)
+const CustomerInvoiceDetailPage = lazy(() =>
+  import('@/pages/customers/invoice-detail-page').then((m) => ({ default: m.CustomerInvoiceDetailPage })),
+)
+const CustomerLedgerPage = lazy(() =>
+  import('@/pages/customers/ledger-page').then((m) => ({ default: m.CustomerLedgerPage })),
+)
+const CustomerReceiptPage = lazy(() =>
+  import('@/pages/customers/receipt-page').then((m) => ({ default: m.CustomerReceiptPage })),
+)
+const ReportHubPage = lazy(() =>
+  import('@/pages/reports/report-hub-page').then((m) => ({ default: m.ReportHubPage })),
+)
+const ReportRunPage = lazy(() =>
+  import('@/pages/reports/report-run-page').then((m) => ({ default: m.ReportRunPage })),
+)
 
 export const router = createBrowserRouter([
   {
@@ -446,6 +470,22 @@ export const router = createBrowserRouter([
                 ),
               },
               {
+                path: '/reports/hub',
+                element: (
+                  <Page variant="cards">
+                    <ReportHubPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/reports/runs/:id',
+                element: (
+                  <Page variant="cards">
+                    <ReportRunPage />
+                  </Page>
+                ),
+              },
+              {
                 path: '/reports/financial',
                 element: (
                   <Page variant="cards">
@@ -594,6 +634,54 @@ export const router = createBrowserRouter([
                 element: (
                   <Page variant="cards">
                     <PowerPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/customer-sessions',
+                element: (
+                  <Page variant="cards">
+                    <CustomerSessionsPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/customer-sessions/:id',
+                element: (
+                  <Page variant="cards">
+                    <CustomerSessionDetailPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/customer-invoices',
+                element: (
+                  <Page variant="cards">
+                    <CustomerInvoicesPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/customer-invoices/:id',
+                element: (
+                  <Page variant="cards">
+                    <CustomerInvoiceDetailPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/customer-ledger',
+                element: (
+                  <Page variant="cards">
+                    <CustomerLedgerPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/customer-receipts/:id',
+                element: (
+                  <Page variant="cards">
+                    <CustomerReceiptPage />
                   </Page>
                 ),
               },

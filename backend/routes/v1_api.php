@@ -4,7 +4,10 @@ use App\Http\Controllers\AuditController;
 use App\Http\Controllers\BusinessController;
 use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\CustomerController;
+use App\Http\Controllers\CustomerInvoiceController;
 use App\Http\Controllers\CustomerPaymentController;
+use App\Http\Controllers\CustomerReceiptController;
+use App\Http\Controllers\CustomerSessionController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\ExpenseController;
@@ -24,6 +27,7 @@ use App\Http\Controllers\PrinterController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\PurchasingController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\ReportRunController;
 use App\Http\Controllers\ResourceAllocationController;
 use App\Http\Controllers\RiskController;
 use App\Http\Controllers\SalesController;
@@ -122,9 +126,34 @@ Route::post('/customers', [CustomerController::class, 'store'])->middleware('ide
 Route::get('/customers/{customer}/statement', [CustomerController::class, 'statement'])->whereNumber('customer');
 Route::get('/customers/{customer}/purchases', [CustomerController::class, 'purchases'])->whereNumber('customer');
 Route::get('/customers/{customer}/payments', [CustomerController::class, 'payments'])->whereNumber('customer');
+Route::get('/customers/{customer}/ledger', [CustomerController::class, 'ledger'])->whereNumber('customer');
+Route::get('/customers/{customer}/sessions', [CustomerController::class, 'sessions'])->whereNumber('customer');
 Route::get('/customers/{customer}', [CustomerController::class, 'show'])->whereNumber('customer');
 Route::put('/customers/{customer}', [CustomerController::class, 'update'])->whereNumber('customer');
 Route::post('/customer-payments', [CustomerPaymentController::class, 'store'])->middleware('idempotent');
+Route::post('/customer-payments/{payment}/confirm', [CustomerPaymentController::class, 'confirm'])->whereNumber('payment');
+
+// Customer sessions, invoices and receipts.
+Route::get('/customer-sessions', [CustomerSessionController::class, 'index']);
+Route::post('/customer-sessions', [CustomerSessionController::class, 'store'])->middleware('idempotent');
+Route::get('/customer-sessions/{session}/eligible-items', [CustomerSessionController::class, 'eligibleItems'])->whereNumber('session');
+Route::get('/customer-sessions/{session}', [CustomerSessionController::class, 'show'])->whereNumber('session');
+Route::post('/customer-sessions/{session}/items', [CustomerSessionController::class, 'attach'])->whereNumber('session');
+Route::delete('/customer-sessions/{session}/items/{item}', [CustomerSessionController::class, 'detach'])->whereNumber('session')->whereNumber('item');
+Route::post('/customer-sessions/{session}/close', [CustomerSessionController::class, 'close'])->whereNumber('session');
+Route::post('/customer-sessions/{session}/reopen', [CustomerSessionController::class, 'reopen'])->whereNumber('session');
+Route::post('/customer-sessions/{session}/cancel', [CustomerSessionController::class, 'cancel'])->whereNumber('session');
+Route::get('/customer-sessions/{session}/report', [CustomerSessionController::class, 'report'])->whereNumber('session');
+
+Route::get('/customer-invoices', [CustomerInvoiceController::class, 'index']);
+Route::get('/customer-invoices/eligible-credits', [CustomerInvoiceController::class, 'eligibleCredits']);
+Route::post('/customer-invoices', [CustomerInvoiceController::class, 'store'])->middleware('idempotent');
+Route::get('/customer-invoices/{invoice}', [CustomerInvoiceController::class, 'show'])->whereNumber('invoice');
+Route::post('/customer-invoices/{invoice}/void', [CustomerInvoiceController::class, 'void'])->whereNumber('invoice');
+Route::get('/customer-invoices/{invoice}/document', [CustomerInvoiceController::class, 'document'])->whereNumber('invoice');
+
+Route::get('/customer-receipts/{receipt}', [CustomerReceiptController::class, 'show'])->whereNumber('receipt');
+Route::get('/customer-receipts/{receipt}/document', [CustomerReceiptController::class, 'document'])->whereNumber('receipt');
 
 // Suppliers.
 Route::get('/suppliers', [SupplierController::class, 'index']);
@@ -288,6 +317,22 @@ Route::post('/accounting/salaries', [AccountingController::class, 'createSalary'
 
 // Reports.
 Route::get('/performance', [PerformanceController::class, 'index']);
+// Governance report runs (frozen, submitted, printable).
+Route::get('/reports/catalogue', [ReportRunController::class, 'catalogue']);
+Route::get('/reports/recipients', [ReportRunController::class, 'recipients']);
+Route::get('/reports/runs', [ReportRunController::class, 'index']);
+Route::post('/reports/runs', [ReportRunController::class, 'store']);
+Route::get('/reports/runs/inbox', [ReportRunController::class, 'inbox']);
+Route::get('/reports/runs/{run}', [ReportRunController::class, 'show'])->whereNumber('run');
+Route::post('/reports/runs/{run}/verify', [ReportRunController::class, 'verify'])->whereNumber('run');
+Route::post('/reports/runs/{run}/return', [ReportRunController::class, 'return'])->whereNumber('run');
+Route::post('/reports/runs/{run}/submit', [ReportRunController::class, 'submit'])->whereNumber('run');
+Route::post('/reports/runs/{run}/acknowledge', [ReportRunController::class, 'acknowledge'])->whereNumber('run');
+Route::post('/reports/runs/{run}/reject', [ReportRunController::class, 'reject'])->whereNumber('run');
+Route::get('/reports/runs/{run}/document', [ReportRunController::class, 'document'])->whereNumber('run');
+Route::get('/reports/runs/{run}/export', [ReportRunController::class, 'export'])->whereNumber('run');
+Route::get('/reports/consolidated', [ReportRunController::class, 'consolidated']);
+
 Route::get('/reports/end-of-day', [ReportController::class, 'endOfDay']);
 Route::get('/reports', [ReportController::class, 'show']);
 Route::get('/reports/financial', [FinancialReportController::class, 'summary']);

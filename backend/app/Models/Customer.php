@@ -12,13 +12,15 @@ class Customer extends Model
     use BelongsToBusiness;
 
     protected $fillable = [
-        'business_id', 'name', 'email', 'phone', 'address', 'credit_limit', 'segment', 'tier', 'photo_url', 'created_by',
+        'business_id', 'name', 'email', 'phone', 'address', 'credit_limit', 'default_invoice_due_days',
+        'segment', 'tier', 'photo_url', 'created_by',
     ];
 
     protected function casts(): array
     {
         return [
             'credit_limit' => 'float',
+            'default_invoice_due_days' => 'integer',
         ];
     }
 

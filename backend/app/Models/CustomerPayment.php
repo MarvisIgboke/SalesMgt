@@ -11,16 +11,22 @@ class CustomerPayment extends Model
     use BelongsToBusiness;
 
     protected $fillable = [
-        'customer_id', 'business_id', 'amount', 'method', 'reference', 'notes', 'status', 'recorded_by',
+        'customer_id', 'business_id', 'customer_invoice_id', 'amount', 'method', 'reference',
+        'notes', 'status', 'recorded_by', 'confirmed_at', 'confirmed_by',
     ];
 
     protected function casts(): array
     {
-        return ['amount' => 'float'];
+        return ['amount' => 'float', 'confirmed_at' => 'datetime'];
     }
 
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);
+    }
+
+    public function invoice(): BelongsTo
+    {
+        return $this->belongsTo(CustomerInvoice::class, 'customer_invoice_id');
     }
 }

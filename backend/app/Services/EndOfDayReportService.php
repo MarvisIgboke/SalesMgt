@@ -3,7 +3,10 @@
 namespace App\Services;
 
 use App\Models\CustomerAccount;
+use App\Models\CustomerPayment;
 use App\Models\Expense;
+use App\Models\FinanceApproval;
+use App\Models\Income;
 use App\Models\Payment;
 use App\Models\PowerDailySummary;
 use App\Models\Product;
@@ -292,6 +295,38 @@ class EndOfDayReportService
                     'sessions' => (int) $summary->sessions,
                     'estimated_cost' => (float) $summary->estimated_cost,
                 ])->all(),
+            'incomes' => Income::query()
+                ->with('category')
+                ->whereDate('income_date', $day->toDateString())
+                ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+                ->orderBy('id')
+                ->get()
+                ->map(fn (Income $income) => [
+                    'reference' => $income->reference,
+                    'description' => $income->description,
+                    'category' => $income->category?->name,
+                    'source' => $income->source,
+                    'amount' => (float) $income->amount,
+                    'status' => $income->status,
+                    'date' => $income->income_date?->toDateString(),
+                ])->all(),
+            'credit' => [
+                'credit_sales' => (int) Sale::query()->whereIn('id', $saleIds)->where('payment_status', 'credit')->count(),
+                'credit_amount' => round((float) Sale::query()->whereIn('id', $saleIds)->where('payment_status', 'credit')->sum('total'), 2),
+                'payments_received' => round((float) CustomerPayment::query()
+                    ->whereDate('created_at', $day->toDateString())
+                    ->sum('amount'), 2),
+                'outstanding' => round((float) CustomerAccount::query()->sum('balance'), 2),
+                'overdue_invoices' => (int) \App\Models\CustomerInvoice::query()
+                    ->where('status', '!=', 'paid')
+                    ->where('due_date', '<', $day->toDateString())
+                    ->count(),
+            ],
+            'audit' => [
+                'pending_approvals' => (int) FinanceApproval::query()->where('status', 'pending')->count(),
+                'pending_verifications' => (int) Sale::query()->whereIn('id', $saleIds)->where('verification_status', 'pending')->count(),
+                'open_stock_findings' => (int) \App\Models\AuditLine::query()->where('status', 'open')->count(),
+            ],
             'balances' => $balances,
         ];
 

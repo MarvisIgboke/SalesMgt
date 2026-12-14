@@ -284,6 +284,7 @@ class CustomerController extends Controller
             'phone' => ['nullable', 'string', 'max:30'],
             'address' => ['nullable', 'string', 'max:255'],
             'credit_limit' => ['nullable', 'numeric', 'min:0'],
+            'default_invoice_due_days' => ['nullable', 'integer', 'min:0', 'max:365'],
             'segment' => ['nullable', 'string', Rule::in(self::SEGMENTS)],
             'tier' => ['nullable', 'string', Rule::in(self::TIERS)],
         ]);
@@ -295,6 +296,7 @@ class CustomerController extends Controller
             'phone' => $data['phone'] ?? null,
             'address' => $data['address'] ?? null,
             'credit_limit' => $data['credit_limit'] ?? null,
+            'default_invoice_due_days' => $data['default_invoice_due_days'] ?? null,
             'segment' => $data['segment'] ?? null,
             'tier' => $data['tier'] ?? null,
             'created_by' => $request->user()->id,
@@ -319,11 +321,12 @@ class CustomerController extends Controller
             'phone' => ['nullable', 'string', 'max:30'],
             'address' => ['nullable', 'string', 'max:255'],
             'credit_limit' => ['nullable', 'numeric', 'min:0'],
+            'default_invoice_due_days' => ['nullable', 'integer', 'min:0', 'max:365'],
             'segment' => ['nullable', 'string', Rule::in(self::SEGMENTS)],
             'tier' => ['nullable', 'string', Rule::in(self::TIERS)],
         ]);
 
-        $customer->fill(array_intersect_key($data, array_flip(['name', 'email', 'phone', 'address', 'credit_limit', 'segment', 'tier'])));
+        $customer->fill(array_intersect_key($data, array_flip(['name', 'email', 'phone', 'address', 'credit_limit', 'default_invoice_due_days', 'segment', 'tier'])));
         $customer->save();
 
         AuditLog::record('customer.updated', 'customer', $customer->id, $customer->only(['name']));
@@ -409,6 +412,47 @@ class CustomerController extends Controller
             'total_purchases' => (float) ($customer->total_purchases ?? 0),
             'created_at' => $customer->created_at?->toIso8601String(),
         ];
+    }
+
+    public function ledger(Request $request, int $customer)
+    {
+        abort_unless($request->user()->canAny(['customer_ledger.view', 'customers.view']), 403);
+
+        $model = Customer::query()->findOrFail($customer);
+        $paginator = $this->ledger->ledger(
+            $model,
+            $request->only(['type', 'from', 'to', 'customer_session_id', 'invoice_id']),
+            (int) $request->query('per_page', 15),
+        );
+
+        return ApiResponse::paginator($paginator, map: fn ($entry) => [
+            'id' => (int) $entry->id,
+            'date' => $entry->created_at?->toIso8601String(),
+            'type' => $entry->type,
+            'description' => $entry->description,
+            'reference' => $entry->reference,
+            'debit' => (float) $entry->debit,
+            'credit' => (float) $entry->credit,
+            'balance' => (float) $entry->balance_after,
+            'customer_session_id' => $entry->customer_session_id,
+            'invoice_id' => $entry->invoice_id,
+            'payment_id' => $entry->payment_id,
+            'sale_id' => $entry->sale_id,
+            'created_by' => $entry->createdBy?->name,
+        ]);
+    }
+
+    public function sessions(Request $request, int $customer)
+    {
+        abort_unless($request->user()->canAny(['customer_session.view', 'customers.view']), 403);
+
+        $model = Customer::query()->findOrFail($customer);
+        $paginator = app(\App\Services\CustomerSessionService::class)->list(
+            ['customer_id' => $model->id],
+            (int) $request->query('per_page', 15),
+        );
+
+        return ApiResponse::paginator($paginator, map: fn ($session) => $session->present());
     }
 
     private function authorize(Request $request, array $permissions): void

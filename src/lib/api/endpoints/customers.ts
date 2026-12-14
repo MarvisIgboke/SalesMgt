@@ -53,6 +53,24 @@ export interface CustomerPaymentInput {
   method: string
   reference?: string
   notes?: string
+  customer_invoice_id?: number
+  customer_session_id?: number
+}
+
+export interface CustomerLedgerEntry {
+  id: number
+  date: string
+  type: string
+  description: string
+  reference: string | null
+  debit: number
+  credit: number
+  balance: number
+  customer_session_id: number | null
+  invoice_id: number | null
+  payment_id: number | null
+  sale_id: number | null
+  created_by?: string | null
 }
 
 export interface CustomerProfileStats {
@@ -157,8 +175,19 @@ export const customersApi = {
     http.get<Paginated<unknown>>(`/customers/${id}/purchases`, { params }),
 
   pay: (input: CustomerPaymentInput) =>
-    http.post<ApiEnvelope<{ id: number }>>('/customer-payments', input),
+    http.post<ApiEnvelope<{ id: number; status: string }>>('/customer-payments', input),
+
+  confirmPayment: (id: number) =>
+    http.post<ApiEnvelope<{ id: number; status: string; receipt_id: number; receipt_reference: string; ledger_id: number }>>(
+      `/customer-payments/${id}/confirm`,
+    ),
 
   payments: (id: number, params?: { page?: number; per_page?: number }) =>
     http.get<Paginated<unknown>>(`/customers/${id}/payments`, { params }),
+
+  ledger: (id: number, params?: { type?: string; from?: string; to?: string; customer_session_id?: number; invoice_id?: number; page?: number; per_page?: number }) =>
+    http.get<Paginated<CustomerLedgerEntry>>(`/customers/${id}/ledger`, { params }),
+
+  sessions: (id: number, params?: { page?: number; per_page?: number }) =>
+    http.get<Paginated<unknown>>(`/customers/${id}/sessions`, { params }),
 }
