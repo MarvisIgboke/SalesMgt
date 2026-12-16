@@ -197,6 +197,33 @@ const ReportHubPage = lazy(() =>
 const ReportRunPage = lazy(() =>
   import('@/pages/reports/report-run-page').then((m) => ({ default: m.ReportRunPage })),
 )
+const SupplierPayablesPage = lazy(() =>
+  import('@/pages/suppliers/payables-page').then((m) => ({ default: m.SupplierPayablesPage })),
+)
+const SupplierInvoiceDetailPage = lazy(() =>
+  import('@/pages/suppliers/invoice-detail-page').then((m) => ({ default: m.SupplierInvoiceDetailPage })),
+)
+const SupplierPaymentDetailPage = lazy(() =>
+  import('@/pages/suppliers/payment-detail-page').then((m) => ({ default: m.SupplierPaymentDetailPage })),
+)
+const SupplierLedgerPage = lazy(() =>
+  import('@/pages/suppliers/ledger-page').then((m) => ({ default: m.SupplierLedgerPage })),
+)
+const StaffEodPage = lazy(() =>
+  import('@/pages/staff/staff-eod-page').then((m) => ({ default: m.StaffEodPage })),
+)
+const MiniPage = lazy(() =>
+  import('@/pages/mini/mini-page').then((m) => ({ default: m.MiniPage })),
+)
+const StorePage = lazy(() =>
+  import('@/pages/store/store-page').then((m) => ({ default: m.StorePage })),
+)
+const HrPage = lazy(() =>
+  import('@/pages/hr/hr-page').then((m) => ({ default: m.HrPage })),
+)
+const EmployeePage = lazy(() =>
+  import('@/pages/hr/employee-page').then((m) => ({ default: m.EmployeePage })),
+)
 
 export const router = createBrowserRouter([
   {
@@ -277,6 +304,38 @@ export const router = createBrowserRouter([
           {
             element: <AppShell />,
             children: [
+              {
+                path: '/mini',
+                element: (
+                  <Page variant="cards">
+                    <MiniPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/store',
+                element: (
+                  <Page variant="cards">
+                    <StorePage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/hr',
+                element: (
+                  <Page variant="cards">
+                    <HrPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/hr/employees/:id',
+                element: (
+                  <Page variant="cards">
+                    <EmployeePage />
+                  </Page>
+                ),
+              },
               {
                 path: '/dashboard',
                 element: (
@@ -674,6 +733,46 @@ export const router = createBrowserRouter([
                 element: (
                   <Page variant="cards">
                     <CustomerLedgerPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/supplier-payables',
+                element: (
+                  <Page variant="cards">
+                    <SupplierPayablesPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/supplier-invoices/:id',
+                element: (
+                  <Page variant="cards">
+                    <SupplierInvoiceDetailPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/supplier-payments/:id',
+                element: (
+                  <Page variant="cards">
+                    <SupplierPaymentDetailPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/supplier-ledger',
+                element: (
+                  <Page variant="cards">
+                    <SupplierLedgerPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/staff-eod',
+                element: (
+                  <Page variant="cards">
+                    <StaffEodPage />
                   </Page>
                 ),
               },

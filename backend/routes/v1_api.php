@@ -16,7 +16,9 @@ use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\FinancialAuditController;
 use App\Http\Controllers\FinancialReportController;
 use App\Http\Controllers\StockAuditController;
+use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AccountingController;
+use App\Http\Controllers\JournalController;
 use App\Http\Controllers\IncomeController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\NotificationController;
@@ -35,10 +37,14 @@ use App\Http\Controllers\SaleSessionController;
 use App\Http\Controllers\SearchController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\ShiftController;
+use App\Http\Controllers\HrController;
 use App\Http\Controllers\StaffController;
+use App\Http\Controllers\StaffEodController;
 use App\Http\Controllers\SubscriptionController;
 use App\Http\Controllers\SubscriptionInvoiceController;
+use App\Http\Controllers\StoreController;
 use App\Http\Controllers\SupplierController;
+use App\Http\Controllers\SupplierPayableController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\WalletController;
 use Illuminate\Support\Facades\Route;
@@ -105,6 +111,30 @@ Route::post('/products/{product}/barcodes', [ProductController::class, 'addBarco
 Route::delete('/products/{product}/barcodes/{barcode}', [ProductController::class, 'removeBarcode'])->whereNumber('product');
 
 // Staff.
+// Mini HR module.
+Route::get('/hr/overview', [HrController::class, 'overview']);
+Route::get('/hr/employees', [HrController::class, 'employees']);
+Route::get('/hr/employees/{user}', [HrController::class, 'employee'])->whereNumber('user');
+Route::put('/hr/employees/{user}/profile', [HrController::class, 'updateProfile'])->whereNumber('user');
+Route::post('/hr/employees/{user}/documents', [HrController::class, 'uploadDocument'])->whereNumber('user');
+Route::delete('/hr/documents/{document}', [HrController::class, 'deleteDocument'])->whereNumber('document');
+Route::get('/hr/attendance', [HrController::class, 'attendance']);
+Route::post('/hr/attendance/check-in', [HrController::class, 'checkIn']);
+Route::post('/hr/attendance/check-out', [HrController::class, 'checkOut']);
+Route::get('/hr/leave-types', [HrController::class, 'leaveTypes']);
+Route::post('/hr/leave/seed-balances', [HrController::class, 'seedBalances']);
+Route::get('/hr/leave-requests', [HrController::class, 'leaveRequests']);
+Route::post('/hr/leave-requests', [HrController::class, 'requestLeave']);
+Route::post('/hr/leave-requests/{leave}/approve', [HrController::class, 'approveLeave'])->whereNumber('leave');
+Route::post('/hr/leave-requests/{leave}/reject', [HrController::class, 'rejectLeave'])->whereNumber('leave');
+Route::get('/hr/payroll/runs', [HrController::class, 'payrollRuns']);
+Route::post('/hr/payroll/runs', [HrController::class, 'generatePayroll']);
+Route::get('/hr/payroll/runs/{run}', [HrController::class, 'payrollRun'])->whereNumber('run');
+Route::post('/hr/payroll/runs/{run}/verify', [HrController::class, 'verifyPayroll'])->whereNumber('run');
+Route::post('/hr/payroll/runs/{run}/approve', [HrController::class, 'approvePayroll'])->whereNumber('run');
+Route::get('/hr/payroll/payslips/{line}', [HrController::class, 'payslip'])->whereNumber('line');
+Route::get('/hr/payroll/employees/{user}/payslip', [HrController::class, 'employeePayslip'])->whereNumber('user');
+
 Route::get('/staff', [StaffController::class, 'index']);
 Route::get('/staff/summary', [StaffController::class, 'summary']);
 Route::post('/staff', [StaffController::class, 'store'])->middleware('idempotent');
@@ -113,6 +143,8 @@ Route::post('/staff/roles', [StaffController::class, 'createRole']);
 Route::get('/staff/permissions', [StaffController::class, 'permissions']);
 Route::get('/staff/activity', [StaffController::class, 'activity']);
 Route::get('/staff/sessions', [StaffController::class, 'sessions']);
+Route::get('/staff/eod', [StaffEodController::class, 'show']);
+Route::get('/staff/eod/staff', [StaffEodController::class, 'staff']);
 Route::delete('/staff/sessions/{session}', [StaffController::class, 'revokeSession'])->whereNumber('session');
 Route::get('/staff/{staff}', [StaffController::class, 'show'])->whereNumber('staff');
 Route::put('/staff/{staff}', [StaffController::class, 'update'])->whereNumber('staff');
@@ -161,6 +193,31 @@ Route::get('/suppliers/summary', [SupplierController::class, 'summary']);
 Route::post('/suppliers', [SupplierController::class, 'store'])->middleware('idempotent');
 Route::get('/suppliers/{supplier}/purchases', [SupplierController::class, 'purchases'])->whereNumber('supplier');
 Route::get('/suppliers/{supplier}/payments', [SupplierController::class, 'payments'])->whereNumber('supplier');
+Route::get('/suppliers/{supplier}/ledger', [SupplierPayableController::class, 'ledger'])->whereNumber('supplier');
+Route::get('/suppliers/{supplier}/statement', [SupplierPayableController::class, 'statement'])->whereNumber('supplier');
+
+// Supplier payables: invoices, part-payments, receipts, credit notes.
+Route::get('/supplier-invoices', [SupplierPayableController::class, 'invoices']);
+Route::get('/supplier-invoices/purchase-items', [SupplierPayableController::class, 'purchaseItems']);
+Route::post('/supplier-invoices', [SupplierPayableController::class, 'createInvoice']);
+Route::get('/supplier-invoices/{invoice}', [SupplierPayableController::class, 'showInvoice'])->whereNumber('invoice');
+Route::post('/supplier-invoices/{invoice}/submit', [SupplierPayableController::class, 'submitInvoice'])->whereNumber('invoice');
+Route::post('/supplier-invoices/{invoice}/approve', [SupplierPayableController::class, 'approveInvoice'])->whereNumber('invoice');
+Route::post('/supplier-invoices/{invoice}/reject', [SupplierPayableController::class, 'rejectInvoice'])->whereNumber('invoice');
+Route::get('/supplier-invoices/{invoice}/document', [SupplierPayableController::class, 'invoiceDocument'])->whereNumber('invoice');
+Route::get('/supplier-invoices/{invoice}/payments', [SupplierPayableController::class, 'invoicePayments'])->whereNumber('invoice');
+
+Route::get('/supplier-payments', [SupplierPayableController::class, 'payments']);
+Route::post('/supplier-payments', [SupplierPayableController::class, 'recordPayment'])->middleware('idempotent');
+Route::get('/supplier-payments/{payment}', [SupplierPayableController::class, 'showPayment'])->whereNumber('payment');
+Route::post('/supplier-payments/{payment}/allocate', [SupplierPayableController::class, 'allocate'])->whereNumber('payment');
+Route::post('/supplier-payments/{payment}/confirm', [SupplierPayableController::class, 'confirmPayment'])->whereNumber('payment');
+Route::post('/supplier-payments/{payment}/reject', [SupplierPayableController::class, 'rejectPayment'])->whereNumber('payment');
+Route::get('/supplier-receipts/{receipt}/document', [SupplierPayableController::class, 'receiptDocument'])->whereNumber('receipt');
+
+Route::get('/supplier-credit-notes', [SupplierPayableController::class, 'creditNotes']);
+Route::post('/supplier-credit-notes', [SupplierPayableController::class, 'createCreditNote']);
+Route::post('/supplier-credit-notes/{note}/approve', [SupplierPayableController::class, 'approveCreditNote'])->whereNumber('note');
 Route::get('/suppliers/{supplier}', [SupplierController::class, 'show'])->whereNumber('supplier');
 Route::put('/suppliers/{supplier}', [SupplierController::class, 'update'])->whereNumber('supplier');
 
@@ -249,6 +306,19 @@ Route::get('/sales/{sale}', [SalesController::class, 'show'])->whereNumber('sale
 Route::post('/sales/{sale}/cancel', [SalesController::class, 'cancel'])->whereNumber('sale')->middleware('idempotent');
 Route::post('/sales/{sale}/refund', [SalesController::class, 'refund'])->whereNumber('sale')->middleware('idempotent');
 
+// Central store / warehouse.
+Route::get('/store', [StoreController::class, 'show']);
+Route::get('/store/stock', [StoreController::class, 'stock']);
+Route::post('/store/receive', [StoreController::class, 'receive'])->middleware('idempotent');
+Route::get('/store/receipts', [StoreController::class, 'receipts']);
+Route::post('/store/requests', [StoreController::class, 'requestStock'])->middleware('idempotent');
+Route::get('/store/requests', [StoreController::class, 'requisitions']);
+Route::get('/store/requests/{requisition}', [StoreController::class, 'requisition'])->whereNumber('requisition');
+Route::post('/store/requests/{requisition}/approve', [StoreController::class, 'approve'])->whereNumber('requisition');
+Route::post('/store/requests/{requisition}/reject', [StoreController::class, 'reject'])->whereNumber('requisition');
+Route::get('/store/ledger', [StoreController::class, 'ledger']);
+Route::get('/store/eod', [StoreController::class, 'eod']);
+
 // Purchasing.
 Route::get('/purchasing/summary', [PurchasingController::class, 'summary']);
 Route::get('/purchasing/requisitions', [PurchasingController::class, 'requisitions']);
@@ -310,6 +380,17 @@ Route::post('/incomes', [IncomeController::class, 'store'])->middleware('idempot
 Route::post('/incomes/{income}/decide', [IncomeController::class, 'decide'])->whereNumber('income');
 Route::get('/income-categories', [IncomeController::class, 'categories']);
 Route::post('/income-categories', [IncomeController::class, 'storeCategory']);
+// Accounting core: chart of accounts and double-entry journal.
+Route::get('/accounts', [AccountController::class, 'index']);
+Route::post('/accounts', [AccountController::class, 'store']);
+Route::put('/accounts/{account}', [AccountController::class, 'update'])->whereNumber('account');
+Route::get('/journal', [JournalController::class, 'index']);
+Route::post('/journal', [JournalController::class, 'store']);
+Route::get('/journal/trial-balance', [JournalController::class, 'trialBalance']);
+Route::get('/journal/accounts/{account}/ledger', [JournalController::class, 'accountLedger'])->whereNumber('account');
+Route::get('/journal/{entry}', [JournalController::class, 'show'])->whereNumber('entry');
+Route::post('/journal/{entry}/reverse', [JournalController::class, 'reverse'])->whereNumber('entry');
+
 Route::get('/accounting/summary', [AccountingController::class, 'summary']);
 Route::get('/accounting/ledger', [AccountingController::class, 'ledger']);
 Route::get('/accounting/salaries', [AccountingController::class, 'salaries']);
@@ -352,6 +433,8 @@ Route::get('/search', [SearchController::class, 'global']);
 
 // Settings.
 Route::get('/settings/preferences', [SettingsController::class, 'preferences']);
+Route::get('/settings/mini-mode', [SettingsController::class, 'miniMode']);
+Route::put('/settings/mini-mode', [SettingsController::class, 'updateMiniMode']);
 Route::get('/settings/receipt', [SettingsController::class, 'receipt']);
 Route::put('/settings/receipt', [SettingsController::class, 'updateReceipt']);
 Route::get('/settings', [SettingsController::class, 'show']);

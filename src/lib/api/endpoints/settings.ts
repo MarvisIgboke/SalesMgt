@@ -51,6 +51,13 @@ export interface ReceiptSettingsInput {
   config: Partial<ReceiptConfig>
 }
 
+export const storeModeApi = {
+  get: () => http.get<ApiEnvelope<{ mini_mode: boolean }>>('/settings/mini-mode'),
+
+  update: (miniMode: boolean) =>
+    http.put<ApiEnvelope<{ mini_mode: boolean }>>('/settings/mini-mode', { mini_mode: miniMode }),
+}
+
 export const receiptSettingsApi = {
   get: () => http.get<ApiEnvelope<ReceiptSettingsPayload>>('/settings/receipt'),
 

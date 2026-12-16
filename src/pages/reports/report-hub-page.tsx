@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { Check, FileBarChart, Play, RotateCcw, X } from 'lucide-react'
+import { Check, FileBarChart, Play, X } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
@@ -24,7 +24,7 @@ import { useAppStore } from '@/stores/app'
 import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
-import { cn, formatDate, formatDateTime } from '@/lib/utils'
+import { formatDateTime } from '@/lib/utils'
 
 export function ReportHubPage() {
   const navigate = useNavigate()

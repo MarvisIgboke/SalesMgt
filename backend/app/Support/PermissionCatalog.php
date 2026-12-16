@@ -99,6 +99,13 @@ final class PermissionCatalog
             'report.view', 'report.generate', 'report.verify', 'report.submit',
             'report.acknowledge', 'report.export',
         ],
+        'Staff EOD' => ['staff_eod.view', 'staff_eod.view_all'],
+        'Store' => ['store.view', 'store.manage', 'store.request', 'store.approve'],
+        'Journal' => ['journal.view', 'journal.post', 'journal.reverse'],
+        'HR' => [
+            'hr.view', 'hr.manage', 'hr.attendance', 'hr.attendance.manage',
+            'hr.leave.request', 'hr.leave.approve', 'hr.payroll.run', 'hr.payroll.approve',
+        ],
         'Audit' => ['audit.view', 'audit.record', 'audit.execute'],
         'Financial Audit' => ['finance_audit.view', 'finance_audit.record', 'finance_audit.finalize'],
         'Power Tracker' => ['power.view', 'power.record', 'power.manage'],
@@ -169,6 +176,7 @@ final class PermissionCatalog
             'reports.view',
             'report.view',
             'audit.view', 'audit.record',
+            'journal.view',
             'search.view',
             'notifications.view',
         ];
@@ -187,6 +195,7 @@ final class PermissionCatalog
             'finance.view',
             'expenses.create', 'expenses.approve',
             'income.view', 'income.create', 'accounting.view', 'salary.manage',
+            'journal.view', 'journal.post', 'journal.reverse',
             'finance_audit.view', 'finance_audit.finalize',
             'power.view', 'power.manage',
             'purchases.create', 'purchases.approve', 'purchases.receive',
@@ -199,6 +208,10 @@ final class PermissionCatalog
             'printers.view', 'printers.manage',
             'reports.view',
             'report.view', 'report.generate', 'report.verify', 'report.submit', 'report.acknowledge', 'report.export',
+            'staff_eod.view', 'staff_eod.view_all',
+            'store.view', 'store.manage', 'store.request', 'store.approve',
+            'hr.view', 'hr.manage', 'hr.attendance', 'hr.attendance.manage', 'hr.leave.request', 'hr.leave.approve',
+            'hr.payroll.run', 'hr.payroll.approve',
             'audit.view', 'audit.execute',
             'search.view',
             'notifications.view',
@@ -221,15 +234,50 @@ final class PermissionCatalog
             'power.view', 'power.record',
             'purchases.create', 'purchases.receive',
             'staff.view',
+            'hr.view', 'hr.leave.request', 'hr.attendance', 'hr.attendance.manage',
             'shifts.view', 'shifts.operate', 'shifts.reconcile',
             'departments.view', 'departments.manage',
             'settings.receipt',
             'printers.view', 'printers.manage',
             'reports.view',
             'report.view', 'report.generate', 'report.export',
+            'staff_eod.view', 'staff_eod.view_all',
+            'store.view', 'store.manage', 'store.request', 'store.approve',
             'audit.view',
             'search.view',
             'notifications.view',
+        ];
+    }
+
+    public static function branchManager(): array
+    {
+        return [
+            'dashboard.view',
+            'sales.view', 'sales.create',
+            'products.view',
+            'customers.view',
+            'inventory.view',
+            'store.view', 'store.request',
+            'hr.view', 'hr.leave.request', 'hr.attendance', 'hr.attendance.manage',
+            'shifts.view', 'shifts.operate',
+            'expenses.create',
+            'reports.view',
+            'report.view', 'report.export',
+            'staff_eod.view',
+            'search.view',
+            'notifications.view',
+        ];
+    }
+
+    public static function hrOfficer(): array
+    {
+        return [
+            'dashboard.view',
+            'staff.view', 'staff.create', 'staff.edit',
+            'hr.view', 'hr.manage', 'hr.attendance', 'hr.attendance.manage',
+            'hr.leave.request', 'hr.leave.approve', 'hr.payroll.run', 'hr.payroll.approve',
+            'reports.view', 'report.view', 'report.export',
+            'search.view', 'notifications.view',
         ];
     }
 
@@ -243,11 +291,15 @@ final class PermissionCatalog
             'finance.view', 'finance.payment_approve', 'finance.payment_reject', 'finance.reconcile',
             'expenses.create', 'expenses.approve',
             'income.view', 'income.create', 'income.approve', 'accounting.view', 'salary.manage',
+            'journal.view', 'journal.post', 'journal.reverse',
             'finance_audit.view', 'finance_audit.finalize',
             'power.view',
             'purchases.approve',
             'reports.view',
             'report.view', 'report.generate', 'report.verify', 'report.submit', 'report.export',
+            'staff_eod.view', 'staff_eod.view_all',
+            'store.view',
+            'hr.view',
             'departments.view',
             'wallet.view', 'wallet.transactions',
             'subscription.view',
@@ -267,6 +319,8 @@ final class PermissionCatalog
             'departments.view',
             'reports.view',
             'report.view', 'report.generate', 'report.export',
+            'store.view', 'store.request', 'store.manage',
+            'hr.view', 'hr.leave.request', 'hr.attendance',
             'search.view',
             'notifications.view',
         ];
@@ -282,7 +336,9 @@ final class PermissionCatalog
             'customer_session.view', 'customer_session.close',
             'customer_invoice.view', 'customer_invoice.issue', 'customer_ledger.view',
             'departments.view',
-            'report.view', 'report.export',
+            'report.view', 'report.export', 'staff_eod.view',
+            'store.view', 'store.request',
+            'hr.view', 'hr.leave.request', 'hr.attendance',
             'search.view',
             'shifts.view',
             'notifications.view',
@@ -299,7 +355,8 @@ final class PermissionCatalog
             'finance.view',
             'finance_audit.view', 'finance_audit.record',
             'reports.view',
-            'report.view', 'report.export',
+            'report.view', 'report.export', 'staff_eod.view',
+            'store.view',
             'search.view',
             'notifications.view',
         ];
@@ -319,9 +376,11 @@ final class PermissionCatalog
             'staff.view',
             'departments.view',
             'reports.view',
-            'report.view', 'report.export',
+            'report.view', 'report.export', 'staff_eod.view',
+            'store.view',
             'audit.view', 'audit.record',
             'power.view',
+            'journal.view',
             'search.view',
             'notifications.view',
         ];

@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { Download, FileText, Printer, RefreshCw, ShieldCheck } from 'lucide-react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
+import { Download, FileText, Printer, RefreshCw, Send, ShieldCheck } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { ErrorState } from '@/components/common/error-state'
 import { LoadingState } from '@/components/common/loading-state'
@@ -20,6 +21,9 @@ import {
 } from '@/components/ui/select'
 import { useAppStore } from '@/stores/app'
 import { reportsApi, type EndOfDayReport } from '@/lib/api/endpoints/reports'
+import { reportRunApi } from '@/lib/api/endpoints/report-runs'
+import { toast } from '@/components/ui/sonner'
+import { ApiError } from '@/lib/api/errors'
 import { downloadPdf } from '@/lib/pdf'
 import { cn, formatCurrency, formatDateTime, formatNumber } from '@/lib/utils'
 
@@ -158,6 +162,7 @@ type SectionKey =
   | 'balances'
 
 export function EndOfDayPage() {
+  const navigate = useNavigate()
   const branches = useAppStore((s) => s.branches)
   const contextBranch = useAppStore((s) => s.context?.branch?.id)
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
@@ -173,6 +178,20 @@ export function EndOfDayPage() {
   })
 
   const report = reportQuery.data?.data
+
+  const generateRun = useMutation({
+    mutationFn: () => reportRunApi.create({
+      report_type: 'end_of_day',
+      branch_id: branchId === 'all' ? null : Number(branchId),
+      from: date,
+      to: date,
+    }),
+    onSuccess: (res) => {
+      toast.success('End of Day report generated and frozen')
+      navigate(`/reports/runs/${res.data.id}`)
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not generate report'),
+  })
 
   const sectionRows = useMemo(() => {
     if (!report) return {} as Record<SectionKey, unknown[]>
@@ -325,6 +344,9 @@ export function EndOfDayPage() {
             <RefreshCw className={cn('h-4 w-4', reportQuery.isFetching && 'animate-spin')} />
           </Button>
           <div className="ml-auto flex gap-2">
+            <Button size="sm" onClick={() => generateRun.mutate()} loading={generateRun.isPending} disabled={!report}>
+              <Send className="h-4 w-4" /> Generate report run
+            </Button>
             <Button variant="outline" size="sm" onClick={print} disabled={!report}>
               <Printer className="h-4 w-4" /> Print
             </Button>

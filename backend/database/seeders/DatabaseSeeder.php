@@ -15,6 +15,8 @@ class DatabaseSeeder extends Seeder
             DepartmentSeeder::class,
             AccountingSeeder::class,
             PowerSeeder::class,
+            HrSeeder::class,
+            AccountSeeder::class,
         ]);
     }
 }

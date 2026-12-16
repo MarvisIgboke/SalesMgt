@@ -1,0 +1,326 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\HrDocument;
+use App\Models\HrLeaveRequest;
+use App\Models\HrPayrollLine;
+use App\Models\HrPayrollRun;
+use App\Models\HrProfile;
+use App\Models\User;
+use App\Services\HrService;
+use App\Support\ApiResponse;
+use Illuminate\Http\Request;
+
+class HrController extends Controller
+{
+    public function __construct(private readonly HrService $hr)
+    {
+    }
+
+    private function authorize(Request $request, string $permission): void
+    {
+        abort_unless($request->user()->can($permission), 403);
+    }
+
+    public function overview(Request $request)
+    {
+        $this->authorize($request, 'hr.view');
+
+        return ApiResponse::success([
+            'employees' => (int) HrProfile::query()->whereHas('user', fn ($q) => $q->where('is_active', true))->count(),
+            'leave_types' => (int) $this->hr->leaveTypes()->count(),
+            'pending_leave' => (int) HrLeaveRequest::query()->where('status', 'pending')->count(),
+            'attendance_today' => (int) \App\Models\HrAttendance::query()->whereDate('date', today())->count(),
+            'payroll_runs' => (int) HrPayrollRun::query()->count(),
+        ]);
+    }
+
+    public function employees(Request $request)
+    {
+        $this->authorize($request, 'hr.view');
+
+        return ApiResponse::paginator(
+            $this->hr->employees($request->only(['search', 'department_id', 'is_active']), (int) $request->query('per_page', 15)),
+            map: fn (HrProfile $profile) => $profile->present(),
+        );
+    }
+
+    public function employee(Request $request, int $user)
+    {
+        $this->authorize($request, 'hr.view');
+
+        $profile = HrProfile::query()->with('user')->where('user_id', $user)->firstOrFail();
+        $data = $profile->present();
+        $data['documents'] = HrDocument::query()->where('user_id', $user)->orderByDesc('id')->get()
+            ->map(fn (HrDocument $doc) => $doc->present())->all();
+        $data['leave_balances'] = \App\Models\HrLeaveBalance::query()
+            ->with('type')->where('user_id', $user)->where('year', now()->year)->get()
+            ->map(fn ($balance) => $balance->present())->all();
+        $data['recent_attendance'] = \App\Models\HrAttendance::query()
+            ->where('user_id', $user)->orderByDesc('date')->limit(10)->get()
+            ->map(fn ($row) => $row->present())->all();
+
+        return ApiResponse::success($data);
+    }
+
+    public function updateProfile(Request $request, int $user)
+    {
+        $this->authorize($request, 'hr.manage');
+
+        $data = $request->validate([
+            'employee_code' => ['nullable', 'string', 'max:40'],
+            'job_title' => ['nullable', 'string', 'max:120'],
+            'employment_type' => ['nullable', 'in:full_time,part_time,contract,intern'],
+            'hire_date' => ['nullable', 'date'],
+            'date_of_birth' => ['nullable', 'date'],
+            'sex' => ['nullable', 'string', 'max:20'],
+            'marital_status' => ['nullable', 'string', 'max:20'],
+            'nationality' => ['nullable', 'string', 'max:80'],
+            'address' => ['nullable', 'string', 'max:255'],
+            'city' => ['nullable', 'string', 'max:80'],
+            'state' => ['nullable', 'string', 'max:80'],
+            'postal_code' => ['nullable', 'string', 'max:20'],
+            'emergency_contact_name' => ['nullable', 'string', 'max:120'],
+            'emergency_contact_phone' => ['nullable', 'string', 'max:30'],
+            'next_of_kin_name' => ['nullable', 'string', 'max:120'],
+            'next_of_kin_relationship' => ['nullable', 'string', 'max:80'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $employee = User::query()->findOrFail($user);
+
+        return ApiResponse::success(
+            $this->hr->updateProfile($employee, $data)->present(),
+            'Employee profile updated.',
+        );
+    }
+
+    public function uploadDocument(Request $request, int $user)
+    {
+        $this->authorize($request, 'hr.manage');
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'type' => ['nullable', 'string', 'max:60'],
+            'file' => ['required', 'file', 'max:5120'],
+        ]);
+        User::query()->findOrFail($user);
+
+        return ApiResponse::success(
+            $this->hr->addDocument($request->user(), [
+                'user_id' => $user,
+                'name' => $data['name'],
+                'type' => $data['type'] ?? null,
+                'path' => '/storage/'.$request->file('file')->store('hr-documents', 'public'),
+            ])->present(),
+            'Document uploaded.',
+        );
+    }
+
+    public function deleteDocument(Request $request, int $document)
+    {
+        $this->authorize($request, 'hr.manage');
+
+        $this->hr->removeDocument(HrDocument::query()->findOrFail($document));
+
+        return ApiResponse::success(null, 'Document removed.');
+    }
+
+    public function checkIn(Request $request)
+    {
+        $this->authorize($request, 'hr.attendance');
+
+        $data = $request->validate([
+            'user_id' => ['nullable', 'integer', 'exists:users,id'],
+            'date' => ['nullable', 'date'],
+            'time' => ['nullable', 'date'],
+            'note' => ['nullable', 'string', 'max:255'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
+            'photo' => ['nullable', 'file', 'max:5120'],
+        ]);
+
+        if ($request->hasFile('photo')) {
+            $data['check_in_photo'] = '/storage/'.$request->file('photo')->store('hr-attendance', 'public');
+        }
+
+        return ApiResponse::success($this->hr->checkIn($request->user(), $data)->present(), 'Checked in.');
+    }
+
+    public function checkOut(Request $request)
+    {
+        $this->authorize($request, 'hr.attendance');
+
+        $data = $request->validate([
+            'user_id' => ['nullable', 'integer', 'exists:users,id'],
+            'date' => ['nullable', 'date'],
+            'time' => ['nullable', 'date'],
+            'note' => ['nullable', 'string', 'max:255'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
+            'photo' => ['nullable', 'file', 'max:5120'],
+        ]);
+
+        if ($request->hasFile('photo')) {
+            $data['check_out_photo'] = '/storage/'.$request->file('photo')->store('hr-attendance', 'public');
+        }
+
+        return ApiResponse::success($this->hr->checkOut($request->user(), $data)->present(), 'Checked out.');
+    }
+
+    public function attendance(Request $request)
+    {
+        $this->authorize($request, 'hr.view');
+
+        return ApiResponse::paginator(
+            $this->hr->attendance($request->only(['user_id', 'from', 'to']), (int) $request->query('per_page', 15)),
+            map: fn ($row) => $row->present(),
+        );
+    }
+
+    public function leaveTypes(Request $request)
+    {
+        $this->authorize($request, 'hr.view');
+
+        return ApiResponse::success($this->hr->leaveTypes()->map(fn ($type) => $type->present())->all());
+    }
+
+    public function seedBalances(Request $request)
+    {
+        $this->authorize($request, 'hr.manage');
+
+        $count = $this->hr->seedBalances((int) $request->query('year', now()->year));
+
+        return ApiResponse::success(['seeded' => $count], 'Leave balances seeded.');
+    }
+
+    public function leaveRequests(Request $request)
+    {
+        $this->authorize($request, 'hr.view');
+
+        return ApiResponse::paginator(
+            $this->hr->leaveRequests(
+                $request->only(['user_id', 'status', 'from', 'to']),
+                (int) $request->query('per_page', 15),
+            ),
+            map: fn (HrLeaveRequest $row) => $row->present(),
+        );
+    }
+
+    public function requestLeave(Request $request)
+    {
+        $this->authorize($request, 'hr.leave.request');
+
+        $data = $request->validate([
+            'hr_leave_type_id' => ['required', 'integer', 'exists:hr_leave_types,id'],
+            'from_date' => ['required', 'date'],
+            'to_date' => ['required', 'date'],
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        return ApiResponse::success($this->hr->requestLeave($request->user(), $data)->present(), 'Leave request submitted.');
+    }
+
+    public function approveLeave(Request $request, int $leave)
+    {
+        return $this->decideLeave($request, $leave, true);
+    }
+
+    public function rejectLeave(Request $request, int $leave)
+    {
+        return $this->decideLeave($request, $leave, false);
+    }
+
+    private function decideLeave(Request $request, int $leave, bool $approve)
+    {
+        $this->authorize($request, 'hr.leave.approve');
+
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:255']]);
+        $model = HrLeaveRequest::query()->findOrFail($leave);
+
+        return ApiResponse::success(
+            $this->hr->decideLeave($request->user(), $model, $approve, $data['note'] ?? null)->present(),
+            $approve ? 'Leave approved.' : 'Leave rejected.',
+        );
+    }
+
+    public function payrollRuns(Request $request)
+    {
+        $this->authorize($request, 'hr.view');
+
+        return ApiResponse::paginator(
+            $this->hr->payrollRuns((int) $request->query('per_page', 15)),
+            map: fn (HrPayrollRun $run) => $run->present(),
+        );
+    }
+
+    public function generatePayroll(Request $request)
+    {
+        $this->authorize($request, 'hr.payroll.run');
+
+        $data = $request->validate([
+            'month' => ['required', 'date_format:Y-m'],
+            'notes' => ['nullable', 'string', 'max:500'],
+            'lines' => ['nullable', 'array'],
+            'lines.*.user_id' => ['required_with:lines', 'integer', 'exists:users,id'],
+            'lines.*.overtime_hours' => ['nullable', 'numeric', 'min:0'],
+            'lines.*.bonus' => ['nullable', 'numeric', 'min:0'],
+            'lines.*.deductions' => ['nullable', 'array'],
+            'lines.*.deductions.*.label' => ['required_with:lines.*.deductions', 'string', 'max:80'],
+            'lines.*.deductions.*.amount' => ['required_with:lines.*.deductions', 'numeric', 'min:0'],
+        ]);
+
+        return ApiResponse::success(
+            $this->hr->generatePayroll($request->user(), $data['month'], $data['lines'] ?? [], $data['notes'] ?? null)->present(true),
+            'Payroll generated.',
+        );
+    }
+
+    public function payrollRun(Request $request, int $run)
+    {
+        $this->authorize($request, 'hr.view');
+
+        return ApiResponse::success(HrPayrollRun::query()->findOrFail($run)->present(true));
+    }
+
+    public function verifyPayroll(Request $request, int $run)
+    {
+        $this->authorize($request, 'hr.payroll.run');
+
+        return ApiResponse::success(
+            $this->hr->verifyPayroll($request->user(), HrPayrollRun::query()->findOrFail($run))->present(),
+            'Payroll verified.',
+        );
+    }
+
+    public function approvePayroll(Request $request, int $run)
+    {
+        $this->authorize($request, 'hr.payroll.approve');
+
+        return ApiResponse::success(
+            $this->hr->approvePayroll($request->user(), HrPayrollRun::query()->findOrFail($run))->present(),
+            'Payroll approved and salary expenses posted.',
+        );
+    }
+
+    public function payslip(Request $request, int $line)
+    {
+        $this->authorize($request, 'hr.view');
+
+        return ApiResponse::success($this->hr->payslip(HrPayrollLine::query()->findOrFail($line)));
+    }
+
+    public function employeePayslip(Request $request, int $user)
+    {
+        $this->authorize($request, 'hr.view');
+
+        $month = (string) $request->query('month', now()->format('Y-m'));
+        $line = HrPayrollLine::query()
+            ->where('user_id', $user)
+            ->whereHas('run', fn ($q) => $q->where('month', $month.'-01'))
+            ->firstOrFail();
+
+        return ApiResponse::success($this->hr->payslip($line));
+    }
+}

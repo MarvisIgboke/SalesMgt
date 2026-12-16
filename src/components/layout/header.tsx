@@ -11,6 +11,7 @@ import { UserMenu } from './user-menu'
 export function Header() {
   const setMobileNavOpen = useAppStore((s) => s.setMobileNavOpen)
   const context = useAppStore((s) => s.context)
+  const miniMode = useAppStore((s) => s.context?.mini_mode ?? false)
   const navigate = useNavigate()
 
   return (
@@ -28,8 +29,16 @@ export function Header() {
         <span className="hidden max-w-[10rem] truncate text-sm font-semibold text-foreground lg:inline">
           {context?.business.name}
         </span>
-        <span className="hidden text-muted-foreground/50 lg:inline">/</span>
-        <BranchSwitcher />
+        {!miniMode ? (
+          <>
+            <span className="hidden text-muted-foreground/50 lg:inline">/</span>
+            <BranchSwitcher />
+          </>
+        ) : (
+          <span className="truncate text-xs text-muted-foreground">
+            {context?.branch?.name ?? 'Store'}
+          </span>
+        )}
       </div>
 
       <div className="ml-auto flex items-center gap-2 sm:gap-3">

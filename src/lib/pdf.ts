@@ -1,3 +1,5 @@
+import { triggerDownload } from '@/lib/utils'
+
 export interface PdfOptions {
   pageWidth?: number
   pageHeight?: number
@@ -113,12 +115,5 @@ export function buildPdf(lines: string[], options: PdfOptions = {}): Uint8Array 
 export function downloadPdf(lines: string[], filename: string, options: PdfOptions = {}): void {
   const bytes = buildPdf(lines, options)
   const blob = new Blob([bytes.buffer as BlobPart], { type: 'application/pdf' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  triggerDownload(blob, `${filename.replace(/\.pdf$/i, '')}.pdf`)
 }

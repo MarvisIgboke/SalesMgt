@@ -325,7 +325,7 @@ class EndOfDayReportService
             'audit' => [
                 'pending_approvals' => (int) FinanceApproval::query()->where('status', 'pending')->count(),
                 'pending_verifications' => (int) Sale::query()->whereIn('id', $saleIds)->where('verification_status', 'pending')->count(),
-                'open_stock_findings' => (int) \App\Models\AuditLine::query()->where('status', 'open')->count(),
+                'open_stock_findings' => (int) \App\Models\Audit::query()->where('status', 'open')->count(),
             ],
             'balances' => $balances,
         ];

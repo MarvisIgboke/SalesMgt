@@ -1,6 +1,8 @@
 import { useState } from 'react'
-import { Monitor, Sun, BellRing, ShieldCheck, ImageOff, Gem } from 'lucide-react'
+import { useMutation } from '@tanstack/react-query'
+import { Monitor, Sun, BellRing, ShieldCheck, ImageOff, Gem, Store } from 'lucide-react'
 import { useAppStore, type Theme } from '@/stores/app'
+import { storeModeApi } from '@/lib/api/endpoints/settings'
 import { useAuthStore } from '@/stores/auth'
 import { PageHeader } from '@/components/common/page-header'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -21,8 +23,18 @@ const themeOptions: Array<{ value: Theme; label: string; description: string; ic
 export function SettingsPage() {
   const theme = useAppStore((s) => s.theme)
   const setTheme = useAppStore((s) => s.setTheme)
+  const miniMode = useAppStore((s) => s.context?.mini_mode ?? false)
   const session = useAuthStore((s) => s.session)
   const user = session?.user
+
+  const updateMode = useMutation({
+    mutationFn: (enabled: boolean) => storeModeApi.update(enabled),
+    onSuccess: (res) => {
+      toast.success(res.data.mini_mode ? 'Mini store mode enabled' : 'Full management mode enabled')
+      void useAppStore.getState().loadContext(session ?? null)
+    },
+    onError: () => toast.error('Could not update store mode'),
+  })
 
   const [prefs, setPrefs] = useState({
     pushNotifications: true,
@@ -36,6 +48,33 @@ export function SettingsPage() {
   return (
     <div className="animate-fade-in max-w-3xl space-y-4">
       <PageHeader title="Settings" description="Preferences, profile and appearance." />
+
+      {(user?.permissions.includes('staff.permissions') || user?.permissions.includes('wallet.manage')) && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Store className="h-4 w-4 text-primary" /> Store mode
+            </CardTitle>
+            <CardDescription>
+              Mini mode keeps only the essential store workflows: sell, products, stock, customers,
+              expenses and daily reports. Full mode shows every management module.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-center justify-between rounded-xl border border-border bg-surface-elevated p-3">
+              <div>
+                <p className="text-sm font-semibold">Mini store mode</p>
+                <p className="text-xs text-muted-foreground">Currently: {miniMode ? 'Mini store' : 'Full management'}</p>
+              </div>
+              <Switch
+                checked={miniMode}
+                disabled={updateMode.isPending}
+                onCheckedChange={(next) => updateMode.mutate(next)}
+              />
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>

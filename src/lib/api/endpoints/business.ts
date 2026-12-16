@@ -73,6 +73,7 @@ export interface ActiveContext {
   branch: Branch | null
   subscription: SubscriptionInfo
   wallet: WalletInfo
+  mini_mode?: boolean
 }
 
 export const businessApi = {

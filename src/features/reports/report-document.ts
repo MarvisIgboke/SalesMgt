@@ -1,5 +1,6 @@
 import type { ReportDocument } from '@/lib/api/endpoints/report-runs'
 import { downloadPdf } from '@/lib/pdf'
+import { triggerDownload } from '@/lib/utils'
 import { formatCurrency, formatDate, formatNumber } from '@/lib/utils'
 
 const WIDTH = 64
@@ -111,12 +112,7 @@ export async function downloadReportImage(doc: ReportDocument, filename: string)
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
     if (!blob) throw new Error('Could not encode image')
 
-    const downloadUrl = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = downloadUrl
-    anchor.download = `${filename}.png`
-    anchor.click()
-    URL.revokeObjectURL(downloadUrl)
+    triggerDownload(blob, `${filename}.png`)
   } finally {
     URL.revokeObjectURL(url)
   }

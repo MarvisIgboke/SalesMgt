@@ -1,0 +1,313 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Supplier;
+use App\Models\SupplierCreditNote;
+use App\Models\SupplierInvoice;
+use App\Models\SupplierPayment;
+use App\Models\SupplierReceipt;
+use App\Services\SupplierPayableService;
+use App\Support\ApiResponse;
+use Illuminate\Http\Request;
+
+class SupplierPayableController extends Controller
+{
+    public function __construct(private readonly SupplierPayableService $payables)
+    {
+    }
+
+    // ------------------------------------------------------------- invoices
+
+    public function invoices(Request $request)
+    {
+        abort_unless($request->user()->canAny(['purchases.create', 'purchases.approve']), 403);
+
+        $paginator = SupplierInvoice::query()
+            ->with(['supplier', 'items'])
+            ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', (int) $request->query('supplier_id')))
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->query('status')))
+            ->when($request->filled('from'), fn ($q) => $q->whereDate('issue_date', '>=', $request->query('from')))
+            ->when($request->filled('to'), fn ($q) => $q->whereDate('issue_date', '<=', $request->query('to')))
+            ->orderByDesc('id')
+            ->paginate((int) $request->query('per_page', 15));
+
+        return ApiResponse::paginator($paginator, map: fn (SupplierInvoice $invoice) => $invoice->present());
+    }
+
+    public function createInvoice(Request $request)
+    {
+        abort_unless($request->user()->can('purchases.create'), 403);
+
+        $data = $request->validate([
+            'supplier_id' => ['required', 'integer', 'exists:suppliers,id'],
+            'purchase_order_id' => ['nullable', 'integer', 'exists:purchase_orders,id'],
+            'invoice_number' => ['nullable', 'string', 'max:80'],
+            'source' => ['nullable', 'in:manual,goods_receipt,purchase_order'],
+            'source_reference' => ['nullable', 'string', 'max:80'],
+            'issue_date' => ['nullable', 'date'],
+            'due_date' => ['nullable', 'date'],
+            'currency' => ['nullable', 'string', 'max:8'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'attachment_path' => ['nullable', 'string', 'max:255'],
+            'items' => ['nullable', 'array'],
+            'items.*.product_id' => ['nullable', 'integer'],
+            'items.*.source_type' => ['nullable', 'in:goods_receipt_item,purchase_item'],
+            'items.*.source_id' => ['nullable', 'integer'],
+            'items.*.sku' => ['nullable', 'string', 'max:80'],
+            'items.*.description' => ['nullable', 'string', 'max:255'],
+            'items.*.quantity' => ['nullable', 'numeric', 'min:0.01'],
+            'items.*.unit_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.tax_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'items.*.discount' => ['nullable', 'numeric', 'min:0'],
+        ]);
+
+        return ApiResponse::success(
+            $this->payables->createInvoice($request->user(), $data)->present(true),
+            'Supplier invoice created as draft.',
+        );
+    }
+
+    public function purchaseItems(Request $request)
+    {
+        abort_unless($request->user()->can('purchases.create'), 403);
+
+        $data = $request->validate([
+            'supplier_id' => ['required', 'integer', 'exists:suppliers,id'],
+            'purchase_order_id' => ['nullable', 'integer', 'exists:purchase_orders,id'],
+        ]);
+
+        return ApiResponse::success($this->payables->purchaseItemsForInvoice(
+            (int) $data['supplier_id'],
+            isset($data['purchase_order_id']) ? (int) $data['purchase_order_id'] : null,
+        ));
+    }
+
+    public function showInvoice(Request $request, int $invoice)
+    {
+        abort_unless($request->user()->canAny(['purchases.create', 'purchases.approve']), 403);
+
+        $model = SupplierInvoice::query()->with(['supplier', 'items', 'business', 'branch'])->findOrFail($invoice);
+        $data = $model->present(true);
+        $data['payment_history'] = $this->payables->invoicePayments($model);
+
+        return ApiResponse::success($data);
+    }
+
+    public function submitInvoice(Request $request, int $invoice)
+    {
+        $model = SupplierInvoice::query()->findOrFail($invoice);
+
+        return ApiResponse::success(
+            $this->payables->submitInvoice($request->user(), $model)->present(),
+            'Invoice submitted for approval.',
+        );
+    }
+
+    public function approveInvoice(Request $request, int $invoice)
+    {
+        abort_unless($request->user()->canAny(['purchases.approve', 'finance.payment_approve']), 403);
+
+        $model = SupplierInvoice::query()->findOrFail($invoice);
+
+        return ApiResponse::success(
+            $this->payables->approveInvoice($request->user(), $model)->present(),
+            'Invoice approved and posted to the ledger.',
+        );
+    }
+
+    public function rejectInvoice(Request $request, int $invoice)
+    {
+        abort_unless($request->user()->canAny(['purchases.approve', 'finance.payment_approve']), 403);
+
+        $data = $request->validate(['reason' => ['required', 'string', 'max:255']]);
+        $model = SupplierInvoice::query()->findOrFail($invoice);
+
+        return ApiResponse::success(
+            $this->payables->rejectInvoice($request->user(), $model, $data['reason'])->present(),
+            'Invoice returned to draft.',
+        );
+    }
+
+    public function invoiceDocument(Request $request, int $invoice)
+    {
+        abort_unless($request->user()->canAny(['purchases.create', 'purchases.approve']), 403);
+
+        return ApiResponse::success($this->payables->invoiceDocument(SupplierInvoice::query()->findOrFail($invoice)));
+    }
+
+    public function invoicePayments(Request $request, int $invoice)
+    {
+        abort_unless($request->user()->canAny(['purchases.create', 'purchases.approve']), 403);
+
+        return ApiResponse::success($this->payables->invoicePayments(SupplierInvoice::query()->findOrFail($invoice)));
+    }
+
+    // ------------------------------------------------------------- payments
+
+    public function payments(Request $request)
+    {
+        abort_unless($request->user()->canAny(['purchases.create', 'purchases.approve']), 403);
+
+        $paginator = SupplierPayment::query()
+            ->with(['supplier', 'allocations'])
+            ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', (int) $request->query('supplier_id')))
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->query('status')))
+            ->orderByDesc('id')
+            ->paginate((int) $request->query('per_page', 15));
+
+        return ApiResponse::paginator($paginator, map: fn (SupplierPayment $payment) => $payment->present());
+    }
+
+    public function recordPayment(Request $request)
+    {
+        abort_unless($request->user()->can('purchases.create'), 403);
+
+        $data = $request->validate([
+            'supplier_id' => ['required', 'integer', 'exists:suppliers,id'],
+            'amount' => ['required', 'numeric', 'min:0.01'],
+            'payment_date' => ['nullable', 'date'],
+            'method' => ['nullable', 'string', 'max:30'],
+            'bank_reference' => ['nullable', 'string', 'max:100'],
+            'currency' => ['nullable', 'string', 'max:8'],
+            'notes' => ['nullable', 'string', 'max:500'],
+            'allocations' => ['nullable', 'array'],
+            'allocations.*.supplier_invoice_id' => ['required_with:allocations', 'integer', 'exists:supplier_invoices,id'],
+            'allocations.*.amount' => ['required_with:allocations', 'numeric', 'min:0.01'],
+        ]);
+
+        return ApiResponse::success(
+            $this->payables->recordPayment($request->user(), $data)->present(true),
+            'Payment recorded.',
+        );
+    }
+
+    public function showPayment(Request $request, int $payment)
+    {
+        abort_unless($request->user()->canAny(['purchases.create', 'purchases.approve']), 403);
+
+        return ApiResponse::success(
+            SupplierPayment::query()->with('allocations')->findOrFail($payment)->present(true)
+        );
+    }
+
+    public function allocate(Request $request, int $payment)
+    {
+        abort_unless($request->user()->can('purchases.create'), 403);
+
+        $data = $request->validate([
+            'allocations' => ['required', 'array'],
+            'allocations.*.supplier_invoice_id' => ['required', 'integer', 'exists:supplier_invoices,id'],
+            'allocations.*.amount' => ['required', 'numeric', 'min:0.01'],
+        ]);
+
+        return ApiResponse::success(
+            $this->payables->allocate($request->user(), SupplierPayment::query()->findOrFail($payment), $data['allocations'])->present(true),
+            'Payment allocations saved.',
+        );
+    }
+
+    public function confirmPayment(Request $request, int $payment)
+    {
+        abort_unless($request->user()->canAny(['purchases.approve', 'finance.payment_approve']), 403);
+
+        [$paymentModel, $ledger, $receipt] = $this->payables->confirmPayment(
+            $request->user(), SupplierPayment::query()->findOrFail($payment),
+        );
+
+        return ApiResponse::success([
+            'payment' => $paymentModel->present(true),
+            'ledger' => $ledger->present(),
+            'receipt' => $receipt->present(),
+        ], 'Payment confirmed and receipt generated.');
+    }
+
+    public function rejectPayment(Request $request, int $payment)
+    {
+        abort_unless($request->user()->canAny(['purchases.approve', 'finance.payment_approve']), 403);
+
+        $data = $request->validate(['reason' => ['required', 'string', 'max:255']]);
+
+        return ApiResponse::success(
+            $this->payables->rejectPayment($request->user(), SupplierPayment::query()->findOrFail($payment), $data['reason'])->present(),
+            'Payment rejected.',
+        );
+    }
+
+    public function receiptDocument(Request $request, int $receipt)
+    {
+        abort_unless($request->user()->canAny(['purchases.create', 'purchases.approve']), 403);
+
+        return ApiResponse::success($this->payables->receiptDocument(SupplierReceipt::query()->findOrFail($receipt)));
+    }
+
+    // --------------------------------------------------------- credit notes
+
+    public function creditNotes(Request $request)
+    {
+        abort_unless($request->user()->canAny(['purchases.create', 'purchases.approve']), 403);
+
+        $paginator = SupplierCreditNote::query()
+            ->with('supplier')
+            ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', (int) $request->query('supplier_id')))
+            ->orderByDesc('id')
+            ->paginate((int) $request->query('per_page', 15));
+
+        return ApiResponse::paginator($paginator, map: fn (SupplierCreditNote $note) => $note->present());
+    }
+
+    public function createCreditNote(Request $request)
+    {
+        abort_unless($request->user()->can('purchases.create'), 403);
+
+        $data = $request->validate([
+            'supplier_id' => ['required', 'integer', 'exists:suppliers,id'],
+            'supplier_invoice_id' => ['nullable', 'integer', 'exists:supplier_invoices,id'],
+            'amount' => ['required', 'numeric', 'min:0.01'],
+            'issue_date' => ['nullable', 'date'],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        return ApiResponse::success(
+            $this->payables->createCreditNote($request->user(), $data)->present(),
+            'Credit note created as draft.',
+        );
+    }
+
+    public function approveCreditNote(Request $request, int $note)
+    {
+        abort_unless($request->user()->canAny(['purchases.approve', 'finance.payment_approve']), 403);
+
+        return ApiResponse::success(
+            $this->payables->approveCreditNote($request->user(), SupplierCreditNote::query()->findOrFail($note))->present(),
+            'Credit note approved.',
+        );
+    }
+
+    // -------------------------------------------------------------- ledger
+
+    public function ledger(Request $request, int $supplier)
+    {
+        abort_unless($request->user()->canAny(['purchases.create', 'purchases.approve', 'audit.view']), 403);
+
+        $model = Supplier::query()->findOrFail($supplier);
+
+        return ApiResponse::paginator(
+            $this->payables->ledger($model, $request->only(['type', 'from', 'to']), (int) $request->query('per_page', 15)),
+            map: fn ($entry) => $entry->present(),
+        );
+    }
+
+    public function statement(Request $request, int $supplier)
+    {
+        abort_unless($request->user()->canAny(['purchases.create', 'purchases.approve', 'audit.view']), 403);
+
+        $model = Supplier::query()->findOrFail($supplier);
+
+        return ApiResponse::success($this->payables->statement(
+            $model,
+            $request->filled('from') ? $request->query('from') : null,
+            $request->filled('to') ? $request->query('to') : null,
+        ));
+    }
+}

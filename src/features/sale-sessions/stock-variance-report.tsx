@@ -18,7 +18,7 @@ import { CardList, ListCard } from '@/components/common/card-list'
 import { ErrorState } from '@/components/common/error-state'
 import { LoadingState } from '@/components/common/loading-state'
 import { saleSessionApi } from '@/lib/api/endpoints/shifts'
-import { cn, formatCurrency, formatNumber } from '@/lib/utils'
+import { cn, formatCurrency, formatNumber, saveBlob } from '@/lib/utils'
 
 interface Props {
   open: boolean
@@ -102,12 +102,7 @@ export function StockVarianceReportDialog({ open, onOpenChange, sessionId, phase
       .map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(','))
       .join('\n')
 
-    const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' }))
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `stock-variance-${report.reference}.csv`
-    anchor.click()
-    URL.revokeObjectURL(url)
+    saveBlob(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' }), `stock-variance-${report.reference}.csv`)
   }
 
   const exportPdf = () => {

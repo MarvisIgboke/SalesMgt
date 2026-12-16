@@ -3,7 +3,7 @@ import {
   ChevronsLeft,
   ScanLine,
 } from 'lucide-react'
-import { navSections, type NavItem } from '@/config/navigation'
+import { visibleNavSections, type NavItem } from '@/config/navigation'
 import { cn } from '@/lib/utils'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
@@ -80,7 +80,8 @@ export function Sidebar() {
 
   const collapsed = !sidebarOpen
 
-  const sections = navSections
+  const miniMode = useAppStore((s) => s.context?.mini_mode ?? false)
+  const sections = visibleNavSections(miniMode)
     .map((section) => ({
       ...section,
       items: section.items.filter(

@@ -71,6 +71,36 @@ class SettingsController extends Controller
         return ApiResponse::success($this->presentPreferences());
     }
 
+    public function miniMode(Request $request)
+    {
+        $this->authorize($request);
+
+        return ApiResponse::success([
+            'mini_mode' => BusinessSetting::bool('mini_mode', false, null),
+        ]);
+    }
+
+    public function updateMiniMode(Request $request)
+    {
+        $this->authorize($request);
+
+        $data = $request->validate(['mini_mode' => ['required', 'boolean']]);
+        $setting = BusinessSetting::query()->updateOrCreate(
+            [
+                'business_id' => TenantContext::businessId(),
+                'branch_id' => null,
+                'setting_key' => 'mini_mode',
+            ],
+            ['value' => (bool) $data['mini_mode']],
+        );
+
+        AuditLog::record('settings.mini_mode_updated', 'business', TenantContext::businessId(), [
+            'mini_mode' => (bool) $data['mini_mode'],
+        ]);
+
+        return ApiResponse::success(['mini_mode' => (bool) $setting->value], 'Store mode updated.');
+    }
+
     public function receipt(Request $request)
     {
         $this->authorizeReceipt($request);

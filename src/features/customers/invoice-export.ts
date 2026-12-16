@@ -1,5 +1,6 @@
 import type { CustomerInvoiceDocument } from '@/lib/api/endpoints/customer-invoices'
 import { downloadPdf } from '@/lib/pdf'
+import { triggerDownload } from '@/lib/utils'
 import { formatCurrency, formatDate } from '@/lib/utils'
 
 function pad(label: string, value: string, width = 46): string {
@@ -107,12 +108,7 @@ export async function downloadInvoiceImage(doc: CustomerInvoiceDocument): Promis
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
     if (!blob) throw new Error('Could not encode invoice image')
 
-    const downloadUrl = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = downloadUrl
-    anchor.download = `${doc.reference}.png`
-    anchor.click()
-    URL.revokeObjectURL(downloadUrl)
+    triggerDownload(blob, `${doc.reference}.png`)
   } finally {
     URL.revokeObjectURL(url)
   }

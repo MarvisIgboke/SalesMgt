@@ -89,13 +89,26 @@ export function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-export function saveBlob(blob: Blob, filename: string) {
+/**
+ * Trigger a browser download reliably. The anchor must be attached to the DOM
+ * for programmatic clicks in Firefox/Safari, and the object URL must stay alive
+ * until the browser has actually started reading it.
+ */
+export function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
   link.download = filename
+  link.rel = 'noopener'
+  link.style.display = 'none'
   document.body.appendChild(link)
   link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
+  window.setTimeout(() => {
+    link.remove()
+    URL.revokeObjectURL(url)
+  }, 30_000)
+}
+
+export function saveBlob(blob: Blob, filename: string) {
+  triggerDownload(blob, filename)
 }

@@ -27,6 +27,13 @@ class BusinessContextService
 
         $subscription = $business->subscription;
         $wallet = $business->wallet;
+        $miniMode = BusinessSetting::bool('mini_mode', false, null);
+
+        // Mini store mode always operates on the business's single active store,
+        // ignoring any branch asserted by the client.
+        if ($miniMode) {
+            $branchId = $business->branches()->where('is_active', true)->orderBy('id')->value('id');
+        }
 
         $branch = null;
 
@@ -43,6 +50,7 @@ class BusinessContextService
             'branch' => Presenter::branch($branch),
             'subscription' => Presenter::subscription($business, $subscription, $wallet),
             'wallet' => Presenter::wallet($wallet, $business->currency),
+            'mini_mode' => $miniMode,
         ];
     }
 
@@ -75,6 +83,7 @@ class BusinessContextService
             'branch' => null,
             'subscription' => $subscription,
             'wallet' => ['balance' => 0, 'currency' => 'NGN', 'pending' => 0],
+            'mini_mode' => false,
         ];
     }
 
