@@ -14,11 +14,14 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use App\Services\FinanceApprovalService;
+use App\Services\JournalService;
 
 class ExpenseController extends Controller
 {
-    public function __construct(private readonly FinanceApprovalService $finance)
-    {
+    public function __construct(
+        private readonly FinanceApprovalService $finance,
+        private readonly JournalService $journal,
+    ) {
     }
 
     public function index(Request $request)
@@ -258,6 +261,25 @@ class ExpenseController extends Controller
                 'decision' => $data['decision'],
                 'notes' => $data['notes'] ?? null,
             ]);
+
+            if ($data['decision'] === 'approved') {
+                $cash = $this->journal->accountByCode('1100');
+                $expenseAccount = $this->journal->expenseAccount($record->category?->name);
+                if ($cash !== null && $expenseAccount !== null) {
+                    $date = $record->expense_date instanceof \Illuminate\Support\Carbon
+                        ? $record->expense_date
+                        : \Illuminate\Support\Carbon::parse((string) ($record->expense_date ?? $record->created_at));
+                    $this->journal->postForSource(
+                        $request->user(),
+                        'expense',
+                        (int) $record->id,
+                        'Expense: '.($record->description ?? $record->reference),
+                        $date->toDateString(),
+                        $this->journal->accountLines($expenseAccount, $cash, (float) $record->amount, $record->description),
+                        (int) $record->branch_id,
+                    );
+                }
+            }
         });
 
         AuditLog::record('expense.'.$data['decision'], 'expense', $record->id, ['notes' => $data['notes'] ?? null]);

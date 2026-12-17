@@ -75,6 +75,100 @@ export interface AccountLedger {
   closing_balance: number
 }
 
+export interface BalanceSheetLine {
+  account_id: number
+  code: string
+  name: string
+  type: string
+  balance: number
+}
+
+export interface BalanceSheet {
+  as_of: string | null
+  assets: BalanceSheetLine[]
+  liabilities: BalanceSheetLine[]
+  equity: BalanceSheetLine[]
+  retained_earnings: number
+  total_assets: number
+  total_liabilities: number
+  total_equity: number
+  net_income: number
+  balanced: boolean
+}
+
+export interface PeriodSnapshot {
+  captured_at: string
+  through: string
+  total_debit: number
+  total_credit: number
+  trial_balance_balanced: boolean
+  total_assets: number
+  total_liabilities: number
+  total_equity: number
+  balance_sheet_balanced: boolean
+  journal_entries: number
+}
+
+export interface AccountingPeriod {
+  id: number | null
+  period: string
+  label: string
+  status: 'open' | 'closed'
+  closed_by_name?: string | null
+  closed_at?: string | null
+  notes?: string | null
+  snapshot?: PeriodSnapshot | null
+}
+
+export interface AccountingPeriodCheck {
+  id: number
+  code: string
+  title: string
+  description?: string | null
+  is_mandatory: boolean
+  status: 'pending' | 'completed'
+  completed_by_name?: string | null
+  completed_at?: string | null
+  notes?: string | null
+}
+
+export interface AccountingPeriodEvent {
+  id: number
+  period: string
+  event: string
+  actor_name?: string | null
+  notes?: string | null
+  metadata?: Record<string, unknown> | null
+  created_at?: string | null
+}
+
+export interface ProfitAndLoss {
+  period_from: string | null
+  period_to: string | null
+  income: BalanceSheetLine[]
+  expenses: BalanceSheetLine[]
+  total_income: number
+  total_expenses: number
+  net_income: number
+}
+
+export interface GeneralLedgerAccount {
+  account_id: number
+  code: string
+  name: string
+  type: string
+  rows: AccountLedger['rows']
+  total_debit: number
+  total_credit: number
+  closing_balance: number
+}
+
+export interface GeneralLedger {
+  period_from: string | null
+  period_to: string | null
+  accounts: GeneralLedgerAccount[]
+}
+
 export const accountingCoreApi = {
   accounts: (params?: { type?: string; is_active?: boolean }) =>
     http.get<ApiEnvelope<Account[]>>('/accounts', { params }),
@@ -105,4 +199,36 @@ export const accountingCoreApi = {
 
   accountLedger: (accountId: number, params?: { from?: string; to?: string }) =>
     http.get<ApiEnvelope<AccountLedger>>(`/journal/accounts/${accountId}/ledger`, { params }),
+
+  balanceSheet: (params?: { as_of?: string }) =>
+    http.get<ApiEnvelope<BalanceSheet>>('/journal/balance-sheet', { params }),
+
+  periods: () => http.get<ApiEnvelope<AccountingPeriod[]>>('/accounting-periods'),
+
+  closePeriod: (period: string, notes?: string) =>
+    http.post<ApiEnvelope<AccountingPeriod>>('/accounting-periods/close', { period, notes }),
+
+  reopenPeriod: (period: string, reason?: string) =>
+    http.post<ApiEnvelope<AccountingPeriod>>('/accounting-periods/reopen', { period, reason }),
+
+  checklist: (period: string) =>
+    http.get<ApiEnvelope<AccountingPeriodCheck[]>>('/accounting-periods/checklist', { params: { period } }),
+
+  completeCheck: (period: string, code: string, notes?: string) =>
+    http.post<ApiEnvelope<AccountingPeriodCheck>>('/accounting-periods/checks/complete', { period, code, notes }),
+
+  reopenCheck: (period: string, code: string) =>
+    http.post<ApiEnvelope<AccountingPeriodCheck>>('/accounting-periods/checks/reopen', { period, code }),
+
+  completeAllChecks: (period: string) =>
+    http.post<ApiEnvelope<AccountingPeriodCheck[]>>('/accounting-periods/checks/complete-all', { period }),
+
+  events: (period: string) =>
+    http.get<ApiEnvelope<AccountingPeriodEvent[]>>('/accounting-periods/events', { params: { period } }),
+
+  profitAndLoss: (params?: { from?: string; to?: string }) =>
+    http.get<ApiEnvelope<ProfitAndLoss>>('/journal/profit-and-loss', { params }),
+
+  generalLedger: (params?: { from?: string; to?: string }) =>
+    http.get<ApiEnvelope<GeneralLedger>>('/journal/general-ledger', { params }),
 }

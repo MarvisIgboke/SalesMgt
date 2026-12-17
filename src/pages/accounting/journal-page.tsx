@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, FileText, Plus, X } from 'lucide-react'
+import { Check, FileText, ImageIcon, Lock, Plus, Printer, Unlock, X } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
@@ -20,10 +20,27 @@ import {
 import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
-import { accountingCoreApi, type Account, type JournalEntry } from '@/lib/api/endpoints/accounting-core'
+import {
+  accountingCoreApi,
+  type Account,
+  type AccountingPeriod,
+  type AccountingPeriodCheck,
+  type AccountingPeriodEvent,
+  type BalanceSheetLine,
+  type JournalEntry,
+} from '@/lib/api/endpoints/accounting-core'
 import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
+import {
+  balanceSheetLines,
+  downloadAccountingImage,
+  downloadAccountingPdf,
+  generalLedgerLines,
+  profitAndLossLines,
+  trialBalanceLines,
+} from '@/features/accounting/accounting-document'
+import { useAppStore } from '@/stores/app'
 import { cn, formatCurrency, formatDate, formatDateTime, formatNumber } from '@/lib/utils'
 
 type LineInput = { account_id: string; debit: string; credit: string; description: string }
@@ -31,6 +48,13 @@ type LineInput = { account_id: string; debit: string; credit: string; descriptio
 export function JournalPage() {
   const { can } = usePermissions()
   const queryClient = useQueryClient()
+  const business = useAppStore((s) => s.context?.business)
+  const meta = {
+    business_name: business?.name,
+    business_address: business?.address,
+    business_phone: business?.phone,
+    business_email: business?.email,
+  }
 
   const [entryPage, setEntryPage] = useState(1)
   const [from, setFrom] = useState('')
@@ -46,6 +70,14 @@ export function JournalPage() {
     { account_id: '', debit: '', credit: '', description: '' },
   ])
   const [ledgerAccount, setLedgerAccount] = useState<Account | null>(null)
+  const [asOf, setAsOf] = useState('')
+  const [plFrom, setPlFrom] = useState('')
+  const [plTo, setPlTo] = useState('')
+  const [glFrom, setGlFrom] = useState('')
+  const [glTo, setGlTo] = useState('')
+  const [selectedPeriod, setSelectedPeriod] = useState<AccountingPeriod | null>(null)
+  const [closeNotes, setCloseNotes] = useState('')
+  const [reopenReason, setReopenReason] = useState('')
 
   const accounts = useQuery({ queryKey: ['accounting', 'accounts'], queryFn: () => accountingCoreApi.accounts() })
   const entries = useQuery({
@@ -61,6 +93,32 @@ export function JournalPage() {
     queryKey: ['accounting', 'account-ledger', ledgerAccount?.id],
     queryFn: () => accountingCoreApi.accountLedger(ledgerAccount!.id),
     enabled: !!ledgerAccount,
+  })
+  const balance = useQuery({
+    queryKey: ['accounting', 'balance-sheet', asOf],
+    queryFn: () => accountingCoreApi.balanceSheet({ as_of: asOf || undefined }),
+  })
+  const periods = useQuery({
+    queryKey: ['accounting', 'periods'],
+    queryFn: () => accountingCoreApi.periods(),
+  })
+  const profit = useQuery({
+    queryKey: ['accounting', 'profit-and-loss', plFrom, plTo],
+    queryFn: () => accountingCoreApi.profitAndLoss({ from: plFrom || undefined, to: plTo || undefined }),
+  })
+  const general = useQuery({
+    queryKey: ['accounting', 'general-ledger', glFrom, glTo],
+    queryFn: () => accountingCoreApi.generalLedger({ from: glFrom || undefined, to: glTo || undefined }),
+  })
+  const checks = useQuery({
+    queryKey: ['accounting', 'period-checks', selectedPeriod?.period],
+    queryFn: () => accountingCoreApi.checklist(selectedPeriod!.period),
+    enabled: !!selectedPeriod,
+  })
+  const events = useQuery({
+    queryKey: ['accounting', 'period-events', selectedPeriod?.period],
+    queryFn: () => accountingCoreApi.events(selectedPeriod!.period),
+    enabled: !!selectedPeriod,
   })
 
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['accounting'] })
@@ -93,6 +151,31 @@ export function JournalPage() {
     onSuccess: () => { toast.success('Journal reversed'); setDetail(null); reload() },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not reverse journal'),
   })
+  const closePeriod = useMutation({
+    mutationFn: ({ period, notes }: { period: string; notes?: string }) => accountingCoreApi.closePeriod(period, notes),
+    onSuccess: () => { toast.success('Period closed'); setSelectedPeriod(null); setCloseNotes(''); reload() },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not close period'),
+  })
+  const reopenPeriod = useMutation({
+    mutationFn: ({ period, reason }: { period: string; reason?: string }) => accountingCoreApi.reopenPeriod(period, reason),
+    onSuccess: () => { toast.success('Period reopened'); setSelectedPeriod(null); setReopenReason(''); reload() },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not reopen period'),
+  })
+  const completeCheck = useMutation({
+    mutationFn: (check: AccountingPeriodCheck) => accountingCoreApi.completeCheck(selectedPeriod!.period, check.code),
+    onSuccess: () => { toast.success('Check completed'); reload() },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not complete check'),
+  })
+  const reopenCheck = useMutation({
+    mutationFn: (check: AccountingPeriodCheck) => accountingCoreApi.reopenCheck(selectedPeriod!.period, check.code),
+    onSuccess: () => { toast.success('Check reopened'); reload() },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not reopen check'),
+  })
+  const completeAll = useMutation({
+    mutationFn: () => accountingCoreApi.completeAllChecks(selectedPeriod!.period),
+    onSuccess: () => { toast.success('All checks completed'); reload() },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not complete checks'),
+  })
 
   const openDetail = async (id: number) => {
     try {
@@ -100,6 +183,31 @@ export function JournalPage() {
       setDetail(res.data)
     } catch {
       toast.error('Could not load journal')
+    }
+  }
+
+  const printReport = () => {
+    const style = document.createElement('style')
+    style.id = 'accounting-print-style'
+    style.innerHTML = `
+      @media print {
+        body * { visibility: hidden !important; }
+        .accounting-print, .accounting-print * { visibility: visible !important; }
+        .accounting-print { position: absolute !important; left: 0; top: 0; width: 100%; }
+        @page { margin: 12mm; }
+      }
+    `
+    window.document.head.appendChild(style)
+    window.print()
+    window.setTimeout(() => window.document.getElementById('accounting-print-style')?.remove(), 1000)
+  }
+
+  const exportImage = async (lines: string[], filename: string) => {
+    try {
+      await downloadAccountingImage(lines, filename)
+      toast.success('Report image downloaded')
+    } catch {
+      toast.error('Could not export image')
     }
   }
 
@@ -126,6 +234,10 @@ export function JournalPage() {
           <TabsTrigger value="accounts">Chart of Accounts</TabsTrigger>
           <TabsTrigger value="journal">Journal</TabsTrigger>
           <TabsTrigger value="trial">Trial Balance</TabsTrigger>
+          <TabsTrigger value="balance">Balance Sheet</TabsTrigger>
+          <TabsTrigger value="profit">Profit &amp; Loss</TabsTrigger>
+          <TabsTrigger value="ledger">General Ledger</TabsTrigger>
+          <TabsTrigger value="periods">Periods</TabsTrigger>
         </TabsList>
 
         <TabsContent value="accounts" className="space-y-4">
@@ -183,20 +295,31 @@ export function JournalPage() {
         </TabsContent>
 
         <TabsContent value="trial" className="space-y-3">
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="grid gap-1.5"><Label className="text-[10px] uppercase text-muted-foreground">From</Label><Input type="date" value={tbFrom} onChange={(e) => setTbFrom(e.target.value)} className="h-9 w-36" /></div>
-            <div className="grid gap-1.5"><Label className="text-[10px] uppercase text-muted-foreground">To</Label><Input type="date" value={tbTo} onChange={(e) => setTbTo(e.target.value)} className="h-9 w-36" /></div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="grid gap-1.5"><Label className="text-[10px] uppercase text-muted-foreground">From</Label><Input type="date" value={tbFrom} onChange={(e) => setTbFrom(e.target.value)} className="h-9 w-36" /></div>
+              <div className="grid gap-1.5"><Label className="text-[10px] uppercase text-muted-foreground">To</Label><Input type="date" value={tbTo} onChange={(e) => setTbTo(e.target.value)} className="h-9 w-36" /></div>
+              {trial.data?.data && (
+                <Badge variant={trial.data.data.balanced ? 'success' : 'destructive'} className="mb-1 gap-1">
+                  {trial.data.data.balanced ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}
+                  {trial.data.data.balanced ? 'Balanced' : 'Out of balance'}
+                </Badge>
+              )}
+            </div>
             {trial.data?.data && (
-              <Badge variant={trial.data.data.balanced ? 'success' : 'destructive'} className="mb-1 gap-1">
-                {trial.data.data.balanced ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}
-                {trial.data.data.balanced ? 'Balanced' : 'Out of balance'}
-              </Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" onClick={printReport}><Printer className="h-4 w-4" /> Print</Button>
+                <Button variant="outline" size="sm" onClick={() => downloadAccountingPdf(trialBalanceLines(trial.data!.data, meta), 'trial-balance')}><FileText className="h-4 w-4" /> PDF</Button>
+                <Button variant="outline" size="sm" onClick={() => void exportImage(trialBalanceLines(trial.data!.data, meta), 'trial-balance')}><ImageIcon className="h-4 w-4" /> Image</Button>
+              </div>
             )}
           </div>
           {trial.isLoading && <LoadingState rows={5} />}
           {trial.isError && <ErrorState error={trial.error} onRetry={() => trial.refetch()} />}
-          <Card>
-            <CardContent className="px-0 pt-4">
+          <div className="accounting-print space-y-3">
+            <h2 className="text-lg font-bold">Trial Balance</h2>
+            <Card>
+              <CardContent className="px-0 pt-4">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -221,7 +344,178 @@ export function JournalPage() {
                 <span>Total Credit: {formatCurrency(trial.data?.data.total_credit ?? 0)}</span>
               </div>
             </CardContent>
-          </Card>
+            </Card>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="balance" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="grid gap-1.5"><Label className="text-[10px] uppercase text-muted-foreground">As of</Label><Input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} className="h-9 w-40" /></div>
+              {balance.data?.data && (
+                <Badge variant={balance.data.data.balanced ? 'success' : 'destructive'} className="mb-1 gap-1">
+                  {balance.data.data.balanced ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}
+                  {balance.data.data.balanced ? 'Balanced' : 'Out of balance'}
+                </Badge>
+              )}
+            </div>
+            {balance.data?.data && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" onClick={printReport}><Printer className="h-4 w-4" /> Print</Button>
+                <Button variant="outline" size="sm" onClick={() => downloadAccountingPdf(balanceSheetLines(balance.data!.data, meta), 'balance-sheet')}><FileText className="h-4 w-4" /> PDF</Button>
+                <Button variant="outline" size="sm" onClick={() => void exportImage(balanceSheetLines(balance.data!.data, meta), 'balance-sheet')}><ImageIcon className="h-4 w-4" /> Image</Button>
+              </div>
+            )}
+          </div>
+          {balance.isLoading && <LoadingState rows={5} />}
+          {balance.isError && <ErrorState error={balance.error} onRetry={() => balance.refetch()} />}
+          {balance.data?.data && (
+            <div className="accounting-print space-y-3">
+              <h2 className="text-lg font-bold">Balance Sheet</h2>
+              <div className="grid gap-3 lg:grid-cols-2">
+                <BalanceLines title="Assets" lines={balance.data.data.assets} total={balance.data.data.total_assets} />
+                <div className="space-y-3">
+                  <BalanceLines title="Liabilities" lines={balance.data.data.liabilities} total={balance.data.data.total_liabilities} />
+                  <BalanceLines title="Equity" lines={balance.data.data.equity} total={balance.data.data.total_equity} />
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <StatCard label="Net income" value={formatCurrency(balance.data.data.net_income)} />
+                <StatCard label="Retained earnings" value={formatCurrency(balance.data.data.retained_earnings)} />
+                <StatCard label="Total assets" value={formatCurrency(balance.data.data.total_assets)} />
+              </div>
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="profit" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="grid gap-1.5"><Label className="text-[10px] uppercase text-muted-foreground">From</Label><Input type="date" value={plFrom} onChange={(e) => setPlFrom(e.target.value)} className="h-9 w-36" /></div>
+              <div className="grid gap-1.5"><Label className="text-[10px] uppercase text-muted-foreground">To</Label><Input type="date" value={plTo} onChange={(e) => setPlTo(e.target.value)} className="h-9 w-36" /></div>
+            </div>
+            {profit.data?.data && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" onClick={printReport}><Printer className="h-4 w-4" /> Print</Button>
+                <Button variant="outline" size="sm" onClick={() => downloadAccountingPdf(profitAndLossLines(profit.data!.data, meta), 'profit-and-loss')}><FileText className="h-4 w-4" /> PDF</Button>
+                <Button variant="outline" size="sm" onClick={() => void exportImage(profitAndLossLines(profit.data!.data, meta), 'profit-and-loss')}><ImageIcon className="h-4 w-4" /> Image</Button>
+              </div>
+            )}
+          </div>
+          {profit.isLoading && <LoadingState rows={5} />}
+          {profit.isError && <ErrorState error={profit.error} onRetry={() => profit.refetch()} />}
+          {profit.data?.data && (
+            <div className="accounting-print space-y-3">
+              <h2 className="text-lg font-bold">Profit &amp; Loss Statement</h2>
+              <div className="grid gap-3 lg:grid-cols-2">
+                <BalanceLines title="Income" lines={profit.data.data.income} total={profit.data.data.total_income} />
+                <BalanceLines title="Expenses" lines={profit.data.data.expenses} total={profit.data.data.total_expenses} />
+              </div>
+              <div className="flex justify-end">
+                <StatCard label="Net income" value={formatCurrency(profit.data.data.net_income)} />
+              </div>
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="ledger" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="grid gap-1.5"><Label className="text-[10px] uppercase text-muted-foreground">From</Label><Input type="date" value={glFrom} onChange={(e) => setGlFrom(e.target.value)} className="h-9 w-36" /></div>
+              <div className="grid gap-1.5"><Label className="text-[10px] uppercase text-muted-foreground">To</Label><Input type="date" value={glTo} onChange={(e) => setGlTo(e.target.value)} className="h-9 w-36" /></div>
+            </div>
+            {general.data?.data && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" onClick={printReport}><Printer className="h-4 w-4" /> Print</Button>
+                <Button variant="outline" size="sm" onClick={() => downloadAccountingPdf(generalLedgerLines(general.data!.data, meta), 'general-ledger')}><FileText className="h-4 w-4" /> PDF</Button>
+                <Button variant="outline" size="sm" onClick={() => void exportImage(generalLedgerLines(general.data!.data, meta), 'general-ledger')}><ImageIcon className="h-4 w-4" /> Image</Button>
+              </div>
+            )}
+          </div>
+          {general.isLoading && <LoadingState rows={5} />}
+          {general.isError && <ErrorState error={general.error} onRetry={() => general.refetch()} />}
+          {general.data?.data && (
+            <div className="accounting-print space-y-3">
+              <h2 className="text-lg font-bold">General Ledger</h2>
+              {general.data.data.accounts.length === 0 && (
+                <p className="text-sm text-muted-foreground">No ledger activity for this period.</p>
+              )}
+              {general.data.data.accounts.map((account) => (
+                <Card key={account.account_id}>
+                  <CardContent className="px-0 pt-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3">
+                      <h3 className="font-semibold">{account.code} · {account.name}</h3>
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                        <span className="font-mono">{formatCurrency(account.total_debit)} Dr</span>
+                        <span className="font-mono">{formatCurrency(account.total_credit)} Cr</span>
+                        <span className="font-mono font-bold text-foreground">{formatCurrency(account.closing_balance)}</span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setLedgerAccount({
+                            id: account.account_id,
+                            code: account.code,
+                            name: account.name,
+                            type: account.type as Account['type'],
+                            parent_id: null,
+                            is_active: true,
+                            is_system: false,
+                          })}
+                        >
+                          Details
+                        </Button>
+                      </div>
+                    </div>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Date</TableHead><TableHead>Reference</TableHead><TableHead>Description</TableHead>
+                          <TableHead className="text-right">Debit</TableHead><TableHead className="text-right">Credit</TableHead><TableHead className="text-right">Balance</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {account.rows.map((row) => (
+                          <TableRow key={row.id}>
+                            <TableCell className="font-mono text-xs">{formatDate(row.date)}</TableCell>
+                            <TableCell className="font-mono text-xs">{row.reference}</TableCell>
+                            <TableCell>{row.description ?? '—'}</TableCell>
+                            <TableCell className="text-right font-mono">{row.debit > 0 ? formatCurrency(row.debit) : '—'}</TableCell>
+                            <TableCell className="text-right font-mono">{row.credit > 0 ? formatCurrency(row.credit) : '—'}</TableCell>
+                            <TableCell className="text-right font-mono font-bold">{formatCurrency(row.balance)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="periods" className="space-y-3">
+          {periods.isLoading && <LoadingState rows={5} />}
+          {periods.isError && <ErrorState error={periods.error} onRetry={() => periods.refetch()} />}
+          <CardList>
+            {(periods.data?.data ?? []).map((period) => (
+              <ListCard
+                key={period.period}
+                title={period.label}
+                subtitle={period.notes ?? (period.status === 'closed' ? `Closed by ${period.closed_by_name ?? 'system'}` : 'Open for posting')}
+                meta={<Badge variant={period.status === 'closed' ? 'destructive' : 'success'}>{period.status}</Badge>}
+                actions={
+                  <div className="flex flex-wrap items-center gap-1">
+                    <Button variant="ghost" size="sm" onClick={() => { setSelectedPeriod(period); setCloseNotes(''); setReopenReason('') }}>Manage</Button>
+                    {can('journal.close') && (
+                      period.status === 'closed'
+                        ? <Button variant="ghost" size="sm" onClick={() => setSelectedPeriod(period)}><Unlock className="h-3.5 w-3.5" /> Reopen</Button>
+                        : <Button variant="ghost" size="sm" onClick={() => setSelectedPeriod(period)}><Lock className="h-3.5 w-3.5" /> Close</Button>
+                    )}
+                  </div>
+                }
+              />
+            ))}
+          </CardList>
         </TabsContent>
       </Tabs>
 
@@ -313,6 +607,126 @@ export function JournalPage() {
           <DialogFooter><Button variant="outline" onClick={() => setLedgerAccount(null)}>Close</Button></DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <Dialog open={selectedPeriod !== null} onOpenChange={(open) => !open && setSelectedPeriod(null)}>
+        <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              {selectedPeriod?.label}
+              {selectedPeriod && <Badge variant={selectedPeriod.status === 'closed' ? 'destructive' : 'success'}>{selectedPeriod.status}</Badge>}
+            </DialogTitle>
+          </DialogHeader>
+
+          {selectedPeriod?.snapshot && (
+            <div className="space-y-2 rounded-2xl border border-border bg-surface-elevated p-3.5">
+              <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Reconciliation snapshot · through {formatDate(selectedPeriod.snapshot.through)}</p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <StatCard label="Debit" value={formatCurrency(selectedPeriod.snapshot.total_debit)} />
+                <StatCard label="Credit" value={formatCurrency(selectedPeriod.snapshot.total_credit)} />
+                <StatCard label="Assets" value={formatCurrency(selectedPeriod.snapshot.total_assets)} />
+                <StatCard label="Entries" value={formatNumber(selectedPeriod.snapshot.journal_entries)} />
+              </div>
+              <p className="font-mono text-[10px] text-muted-foreground">
+                Trial balance {selectedPeriod.snapshot.trial_balance_balanced ? 'balanced' : 'out of balance'} · Balance sheet {selectedPeriod.snapshot.balance_sheet_balanced ? 'balanced' : 'out of balance'}
+              </p>
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Close checklist</h3>
+              {can('journal.close') && selectedPeriod?.status === 'open' && (
+                <Button variant="ghost" size="sm" loading={completeAll.isPending} onClick={() => completeAll.mutate()}>Complete all</Button>
+              )}
+            </div>
+            {checks.isLoading && <LoadingState rows={3} />}
+            <CardList className="gap-2">
+              {(checks.data?.data ?? []).map((check: AccountingPeriodCheck) => (
+                <ListCard
+                  key={check.code}
+                  title={check.title}
+                  subtitle={check.description ?? undefined}
+                  meta={<StatusBadge status={check.status} />}
+                  fields={[{ label: 'Completed by', value: check.completed_by_name ?? '—' }]}
+                  actions={can('journal.close') && selectedPeriod?.status === 'open' && (
+                    check.status === 'completed'
+                      ? <Button variant="ghost" size="sm" loading={reopenCheck.isPending} onClick={() => reopenCheck.mutate(check)}>Undo</Button>
+                      : <Button variant="ghost" size="sm" loading={completeCheck.isPending} onClick={() => completeCheck.mutate(check)}>Complete</Button>
+                  )}
+                />
+              ))}
+            </CardList>
+          </div>
+
+          {can('journal.close') && selectedPeriod && (
+            <div className="space-y-2 rounded-2xl border border-border p-3.5">
+              {selectedPeriod.status === 'open' ? (
+                <>
+                  <Input value={closeNotes} onChange={(e) => setCloseNotes(e.target.value)} placeholder="Close notes (optional)" />
+                  <Button size="sm" loading={closePeriod.isPending} onClick={() => closePeriod.mutate({ period: selectedPeriod.period, notes: closeNotes || undefined })}><Lock className="h-3.5 w-3.5" /> Close period</Button>
+                </>
+              ) : (
+                <>
+                  <Input value={reopenReason} onChange={(e) => setReopenReason(e.target.value)} placeholder="Reason for reopening (optional)" />
+                  <Button variant="outline" size="sm" loading={reopenPeriod.isPending} onClick={() => reopenPeriod.mutate({ period: selectedPeriod.period, reason: reopenReason || undefined })}><Unlock className="h-3.5 w-3.5" /> Reopen period</Button>
+                </>
+              )}
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Audit trail</h3>
+            {events.isLoading && <LoadingState rows={3} />}
+            <CardList className="gap-2">
+              {(events.data?.data ?? []).length === 0 && <p className="text-sm text-muted-foreground">No events recorded yet.</p>}
+              {(events.data?.data ?? []).map((event: AccountingPeriodEvent) => (
+                <ListCard
+                  key={event.id}
+                  title={event.event.replace('.', ' ')}
+                  subtitle={`${event.actor_name ?? 'System'} · ${formatDateTime(event.created_at ?? '')}`}
+                  meta={event.notes ? <span className="text-xs text-muted-foreground">{event.notes}</span> : undefined}
+                />
+              ))}
+            </CardList>
+          </div>
+
+          <DialogFooter><Button variant="outline" onClick={() => setSelectedPeriod(null)}>Close</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
+
+function BalanceLines({ title, lines, total }: { title: string; lines: BalanceSheetLine[]; total: number }) {
+  return (
+    <Card>
+      <CardContent className="px-0 pt-4">
+        <h3 className="px-4 pb-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
+        <Table>
+          <TableHeader>
+            <TableRow><TableHead>Code</TableHead><TableHead>Account</TableHead><TableHead className="text-right">Balance</TableHead></TableRow>
+          </TableHeader>
+          <TableBody>
+            {lines.map((line) => (
+              <TableRow key={line.account_id}>
+                <TableCell className="font-mono text-xs">{line.code}</TableCell>
+                <TableCell className="font-medium">{line.name}</TableCell>
+                <TableCell className="text-right font-mono">{formatCurrency(line.balance)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <div className="flex justify-end border-t border-border px-4 py-3 font-mono text-sm font-bold">Total: {formatCurrency(total)}</div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function StatCard({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-2xl border border-border bg-surface-elevated p-3.5">
+      <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{label}</p>
+      <p className="mt-1 font-mono text-sm font-bold text-foreground">{value}</p>
     </div>
   )
 }

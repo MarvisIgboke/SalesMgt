@@ -17,6 +17,7 @@ class IncomeService
     public function __construct(
         private readonly FinanceApprovalService $finance,
         private readonly AccountingService $accounting,
+        private readonly JournalService $journal,
     ) {
     }
 
@@ -105,6 +106,23 @@ class IncomeService
 
         if ($income->status !== 'posted') {
             $income->forceFill(['status' => 'posted'])->save();
+        }
+
+        $cash = $this->journal->accountByCode('1100');
+        $incomeAccount = $this->journal->incomeAccount($income->category?->name);
+        if ($cash !== null && $incomeAccount !== null) {
+            $date = $income->income_date instanceof Carbon
+                ? $income->income_date
+                : Carbon::parse((string) $income->income_date);
+            $this->journal->postForSource(
+                $this->journal->actor($userId),
+                'income',
+                (int) $income->id,
+                'Income: '.($income->description ?? $income->reference),
+                $date->toDateString(),
+                $this->journal->accountLines($cash, $incomeAccount, (float) $income->amount, $income->description),
+                $income->branch_id === null ? null : (int) $income->branch_id,
+            );
         }
     }
 

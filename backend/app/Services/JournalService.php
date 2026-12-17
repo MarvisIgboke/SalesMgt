@@ -18,6 +18,15 @@ class JournalService
     /** Post a balanced double-entry journal. */
     public function post(User $user, array $data): JournalEntry
     {
+        $date = $data['entry_date'] ?? now()->toDateString();
+        if (app(AccountingPeriodService::class)->isClosed((string) $date)) {
+            throw new ApiException(
+                'PERIOD_CLOSED',
+                'The accounting period for '.$date.' is closed. Reopen it before posting.',
+                422,
+            );
+        }
+
         $lines = $data['lines'] ?? [];
         if (count($lines) < 2) {
             throw new ApiException('INSUFFICIENT_LINES', 'A journal needs at least two lines.', 422);
@@ -55,12 +64,12 @@ class JournalService
             );
         }
 
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($user, $data, $prepared) {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($user, $data, $prepared, $date) {
             $entry = JournalEntry::create([
                 'business_id' => TenantContext::businessId(),
                 'branch_id' => isset($data['branch_id']) ? (int) $data['branch_id'] : TenantContext::branchId(),
                 'reference' => ReferenceGenerator::make('JV'),
-                'entry_date' => $data['entry_date'] ?? now()->toDateString(),
+                'entry_date' => $date,
                 'description' => $data['description'] ?? null,
                 'source_type' => $data['source_type'] ?? null,
                 'source_id' => isset($data['source_id']) ? (int) $data['source_id'] : null,
@@ -81,6 +90,52 @@ class JournalService
 
             return $entry->load('lines');
         });
+    }
+
+    public function actor(?int $userId = null): User
+    {
+        if ($userId !== null) {
+            $user = User::query()->find($userId);
+            if ($user !== null) {
+                return $user;
+            }
+        }
+
+        return auth()->user() ?? User::query()->where('is_active', true)->firstOrFail();
+    }
+
+    public function accountByCode(string $code): ?Account
+    {
+        return Account::query()->where('code', $code)->first();
+    }
+
+    public function incomeAccount(?string $category): ?Account
+    {
+        $code = $category === 'Sales' ? '4100' : '4200';
+
+        return $this->accountByCode($code) ?? Account::query()->where('type', 'income')->where('is_active', true)->first();
+    }
+
+    public function expenseAccount(?string $category): ?Account
+    {
+        $map = [
+            'Salaries' => '5200',
+            'Rent' => '5300',
+            'Utilities' => '5400',
+            'Cost of Goods Sold' => '5100',
+        ];
+        $code = $map[$category] ?? '5500';
+
+        return $this->accountByCode($code) ?? Account::query()->where('type', 'expense')->where('is_active', true)->first();
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    public function accountLines(Account $debit, Account $credit, float $amount, ?string $description = null): array
+    {
+        return [
+            ['account_id' => (int) $debit->id, 'debit' => round($amount, 2), 'credit' => 0, 'description' => $description],
+            ['account_id' => (int) $credit->id, 'debit' => 0, 'credit' => round($amount, 2), 'description' => $description],
+        ];
     }
 
     /** Post once per source event (idempotent). */
@@ -193,6 +248,122 @@ class JournalService
             'total_debit' => $totalDebit,
             'total_credit' => $totalCredit,
             'balanced' => abs($totalDebit - $totalCredit) <= 0.01,
+        ];
+    }
+
+    public function balanceSheet(?string $asOf = null): array
+    {
+        $query = JournalLine::query()->with('account');
+        if ($asOf !== null) {
+            $query->whereHas('entry', fn ($q) => $q->whereDate('entry_date', '<=', $asOf));
+        }
+
+        $balances = $query->get()->groupBy('account_id')->map(function ($lines) {
+            $account = $lines->first()->account;
+            $debit = (float) $lines->sum('debit');
+            $credit = (float) $lines->sum('credit');
+            $natural = in_array($account->type, ['asset', 'expense'], true) ? $debit - $credit : $credit - $debit;
+
+            return [
+                'account_id' => (int) $account->id,
+                'code' => $account->code,
+                'name' => $account->name,
+                'type' => $account->type,
+                'balance' => round($natural, 2),
+            ];
+        })->values();
+
+        $section = fn (string $type) => $balances->where('type', $type)->sortBy('code')->values()->all();
+        $assets = $section('asset');
+        $liabilities = $section('liability');
+        $equity = $section('equity');
+        $income = (float) $balances->where('type', 'income')->sum('balance');
+        $expense = (float) $balances->where('type', 'expense')->sum('balance');
+        $retained = round($income - $expense, 2);
+        $equityTotal = round((float) collect($equity)->sum('balance') + $retained, 2);
+        $assetTotal = round((float) collect($assets)->sum('balance'), 2);
+        $liabilityTotal = round((float) collect($liabilities)->sum('balance'), 2);
+
+        return [
+            'as_of' => $asOf,
+            'assets' => $assets,
+            'liabilities' => $liabilities,
+            'equity' => $equity,
+            'retained_earnings' => $retained,
+            'total_assets' => $assetTotal,
+            'total_liabilities' => $liabilityTotal,
+            'total_equity' => $equityTotal,
+            'net_income' => $retained,
+            'balanced' => abs($assetTotal - ($liabilityTotal + $equityTotal)) <= 0.01,
+        ];
+    }
+
+    public function profitAndLoss(?string $from = null, ?string $to = null): array
+    {
+        $query = JournalLine::query()->with('account');
+        if ($from !== null) {
+            $query->whereHas('entry', fn ($q) => $q->whereDate('entry_date', '>=', $from));
+        }
+        if ($to !== null) {
+            $query->whereHas('entry', fn ($q) => $q->whereDate('entry_date', '<=', $to));
+        }
+
+        $balances = $query->get()->groupBy('account_id')->map(function ($lines) {
+            $account = $lines->first()->account;
+            $debit = (float) $lines->sum('debit');
+            $credit = (float) $lines->sum('credit');
+            $natural = in_array($account->type, ['asset', 'expense'], true) ? $debit - $credit : $credit - $debit;
+
+            return [
+                'account_id' => (int) $account->id,
+                'code' => $account->code,
+                'name' => $account->name,
+                'type' => $account->type,
+                'balance' => round($natural, 2),
+            ];
+        })->values();
+
+        $income = $balances->where('type', 'income')->sortBy('code')->values()->all();
+        $expenses = $balances->where('type', 'expense')->sortBy('code')->values()->all();
+        $totalIncome = round((float) collect($income)->sum('balance'), 2);
+        $totalExpenses = round((float) collect($expenses)->sum('balance'), 2);
+
+        return [
+            'period_from' => $from,
+            'period_to' => $to,
+            'income' => $income,
+            'expenses' => $expenses,
+            'total_income' => $totalIncome,
+            'total_expenses' => $totalExpenses,
+            'net_income' => round($totalIncome - $totalExpenses, 2),
+        ];
+    }
+
+    public function generalLedger(?string $from = null, ?string $to = null): array
+    {
+        $accounts = [];
+        foreach (Account::query()->orderBy('code')->get() as $account) {
+            $ledger = $this->accountLedger($account, $from, $to);
+            if (count($ledger['rows']) === 0) {
+                continue;
+            }
+
+            $accounts[] = [
+                'account_id' => (int) $account->id,
+                'code' => $account->code,
+                'name' => $account->name,
+                'type' => $account->type,
+                'rows' => $ledger['rows'],
+                'total_debit' => $ledger['total_debit'],
+                'total_credit' => $ledger['total_credit'],
+                'closing_balance' => $ledger['closing_balance'],
+            ];
+        }
+
+        return [
+            'period_from' => $from,
+            'period_to' => $to,
+            'accounts' => $accounts,
         ];
     }
 

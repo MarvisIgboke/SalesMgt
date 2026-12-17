@@ -52,6 +52,7 @@ class FinanceApprovalService
     public function __construct(
         private readonly InventoryService $inventory,
         private readonly CustomerLedgerService $ledger,
+        private readonly JournalService $journal,
     ) {
     }
 
@@ -245,6 +246,20 @@ class FinanceApprovalService
         ])->save();
 
         app(IncomeService::class)->postSaleIncome($sale, $approver->id);
+
+        $debit = $this->journal->accountByCode($method === 'credit' ? '1300' : '1100');
+        $sales = $this->journal->accountByCode('4100');
+        if ($debit !== null && $sales !== null) {
+            $this->journal->postForSource(
+                $approver,
+                'sale',
+                (int) $sale->id,
+                'Sale '.$sale->reference,
+                $sale->created_at?->toDateString() ?? now()->toDateString(),
+                $this->journal->accountLines($debit, $sales, (float) $sale->total, 'Sale '.$sale->reference),
+                $sale->branch_id === null ? null : (int) $sale->branch_id,
+            );
+        }
     }
 
     private function finalizeExpense(FinanceApproval $approval, User $approver): void
@@ -263,6 +278,10 @@ class FinanceApprovalService
             'notes' => $approval->notes,
         ]);
 
+        $date = $expense->expense_date instanceof \Illuminate\Support\Carbon
+            ? $expense->expense_date
+            : \Illuminate\Support\Carbon::parse((string) ($expense->expense_date ?? $expense->created_at));
+
         app(AccountingService::class)->postOnce(
             'debit',
             'expense',
@@ -273,10 +292,22 @@ class FinanceApprovalService
             (int) $expense->id,
             (int) $expense->branch_id,
             $approver->id,
-            $expense->expense_date instanceof \Illuminate\Support\Carbon
-                ? $expense->expense_date
-                : \Illuminate\Support\Carbon::parse((string) ($expense->expense_date ?? $expense->created_at)),
+            $date,
         );
+
+        $cash = $this->journal->accountByCode('1100');
+        $expenseAccount = $this->journal->expenseAccount($expense->category?->name);
+        if ($cash !== null && $expenseAccount !== null) {
+            $this->journal->postForSource(
+                $approver,
+                'expense',
+                (int) $expense->id,
+                'Expense: '.($expense->description ?? $expense->reference),
+                $date->toDateString(),
+                $this->journal->accountLines($expenseAccount, $cash, (float) $expense->amount, $expense->description),
+                (int) $expense->branch_id,
+            );
+        }
     }
 
     private function applyPriceChange(FinanceApproval $approval): void

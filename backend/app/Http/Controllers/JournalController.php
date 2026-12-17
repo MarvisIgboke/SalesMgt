@@ -79,6 +79,35 @@ class JournalController extends Controller
         ));
     }
 
+    public function balanceSheet(Request $request)
+    {
+        abort_unless($request->user()->can('journal.view'), 403);
+
+        return ApiResponse::success($this->journal->balanceSheet(
+            $request->filled('as_of') ? $request->query('as_of') : null,
+        ));
+    }
+
+    public function profitAndLoss(Request $request)
+    {
+        abort_unless($request->user()->can('journal.view'), 403);
+
+        return ApiResponse::success($this->journal->profitAndLoss(
+            $request->filled('from') ? $request->query('from') : null,
+            $request->filled('to') ? $request->query('to') : null,
+        ));
+    }
+
+    public function generalLedger(Request $request)
+    {
+        abort_unless($request->user()->can('journal.view'), 403);
+
+        return ApiResponse::success($this->journal->generalLedger(
+            $request->filled('from') ? $request->query('from') : null,
+            $request->filled('to') ? $request->query('to') : null,
+        ));
+    }
+
     public function accountLedger(Request $request, int $account)
     {
         abort_unless($request->user()->can('journal.view'), 403);

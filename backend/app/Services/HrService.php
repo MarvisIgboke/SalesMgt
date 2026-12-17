@@ -24,6 +24,10 @@ use Illuminate\Support\Facades\DB;
 
 class HrService
 {
+    public function __construct(private readonly JournalService $journal)
+    {
+    }
+
     // ------------------------------------------------------------ profiles
 
     public function ensureProfile(User $user): HrProfile
@@ -485,6 +489,25 @@ class HrService
                         'expense_date' => $run->month,
                         'salary_month' => $run->month,
                     ]);
+                }
+            }
+
+            $salaries = $this->journal->accountByCode('5200');
+            $cash = $this->journal->accountByCode('1100');
+            if ($salaries !== null && $cash !== null) {
+                foreach ($run->lines as $line) {
+                    if ((float) $line->net <= 0) {
+                        continue;
+                    }
+                    $this->journal->postForSource(
+                        $user,
+                        'hr_payroll_line',
+                        (int) $line->id,
+                        'Salary '.$run->month->format('M Y').' — '.($line->user?->name ?? 'staff'),
+                        $run->month->toDateString(),
+                        $this->journal->accountLines($salaries, $cash, (float) $line->net, 'Salary '.$run->month->format('M Y')),
+                        null,
+                    );
                 }
             }
 
