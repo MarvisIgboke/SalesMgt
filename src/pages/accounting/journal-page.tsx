@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, FileText, Plus, Scale, X } from 'lucide-react'
+import { Check, FileText, Plus, X } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
@@ -313,15 +313,6 @@ export function JournalPage() {
           <DialogFooter><Button variant="outline" onClick={() => setLedgerAccount(null)}>Close</Button></DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  )
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-2xl border border-border bg-surface-elevated p-3.5">
-      <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{label}</p>
-      <p className="mt-1 font-mono text-sm font-bold text-foreground">{value}</p>
     </div>
   )
 }

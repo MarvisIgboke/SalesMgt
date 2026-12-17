@@ -25,6 +25,8 @@ class PowerTrackerTest extends TestCase
 
     public function test_power_source_lifecycle_and_daily_summary(): void
     {
+        Carbon::setTestNow(today()->copy()->setTime(12, 0));
+
         $branch = Branch::query()->where('code', 'HQ')->firstOrFail();
         $manager = $this->user('power-manager@demo.local', 'Power Manager', 'Store Manager');
         $admin = $this->user('power-admin@demo.local', 'Power Admin', 'Business Admin');
@@ -87,6 +89,8 @@ class PowerTrackerTest extends TestCase
             ->assertOk()->json('data');
 
         $this->assertNotEmpty($daily);
+
+        Carbon::setTestNow();
     }
 
     public function test_corrections_are_same_day_and_owner_only(): void

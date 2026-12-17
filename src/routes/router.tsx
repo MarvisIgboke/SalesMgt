@@ -224,6 +224,9 @@ const HrPage = lazy(() =>
 const EmployeePage = lazy(() =>
   import('@/pages/hr/employee-page').then((m) => ({ default: m.EmployeePage })),
 )
+const JournalPage = lazy(() =>
+  import('@/pages/accounting/journal-page').then((m) => ({ default: m.JournalPage })),
+)
 
 export const router = createBrowserRouter([
   {
@@ -661,6 +664,14 @@ export const router = createBrowserRouter([
                 element: (
                   <Page variant="cards">
                     <AccountingPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/accounting/journal',
+                element: (
+                  <Page variant="cards">
+                    <JournalPage />
                   </Page>
                 ),
               },

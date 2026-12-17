@@ -9,6 +9,7 @@ use App\Models\HrLeaveType;
 use App\Models\HrPayrollRun;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class HrModuleTest extends TestCase
@@ -119,6 +120,8 @@ class HrModuleTest extends TestCase
 
     public function test_leave_request_and_approval_updates_balance(): void
     {
+        Carbon::setTestNow(Carbon::parse('2026-12-14 12:00:00'));
+
         [$hr, $branch, $employee, $headers] = $this->boot();
         $type = HrLeaveType::query()->where('code', 'ANNUAL')->firstOrFail();
         HrLeaveBalance::create([
@@ -140,6 +143,8 @@ class HrModuleTest extends TestCase
 
         $this->assertEquals(1, (float) HrLeaveBalance::query()
             ->where('user_id', $employee->id)->where('hr_leave_type_id', $type->id)->value('used'));
+
+        Carbon::setTestNow();
     }
 
     public function test_payroll_with_overtime_bonus_deductions_and_payslip(): void
