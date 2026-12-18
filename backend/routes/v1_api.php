@@ -20,6 +20,7 @@ use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AccountingController;
 use App\Http\Controllers\AccountingPeriodController;
 use App\Http\Controllers\JournalController;
+use App\Http\Controllers\PettyCashController;
 use App\Http\Controllers\IncomeController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\NotificationController;
@@ -402,6 +403,17 @@ Route::post('/accounting-periods/reopen', [AccountingPeriodController::class, 'r
 Route::get('/journal/accounts/{account}/ledger', [JournalController::class, 'accountLedger'])->whereNumber('account');
 Route::get('/journal/{entry}', [JournalController::class, 'show'])->whereNumber('entry');
 Route::post('/journal/{entry}/reverse', [JournalController::class, 'reverse'])->whereNumber('entry');
+
+// Petty cash floats, movements and reconciliation.
+Route::get('/petty-cash/accounts', [PettyCashController::class, 'index']);
+Route::post('/petty-cash/accounts', [PettyCashController::class, 'storeAccount']);
+Route::put('/petty-cash/accounts/{account}', [PettyCashController::class, 'updateAccount'])->whereNumber('account');
+Route::get('/petty-cash/transactions', [PettyCashController::class, 'transactions']);
+Route::post('/petty-cash/accounts/{account}/topup', [PettyCashController::class, 'topUp'])->whereNumber('account');
+Route::post('/petty-cash/accounts/{account}/disburse', [PettyCashController::class, 'disburse'])->whereNumber('account');
+Route::post('/petty-cash/accounts/{account}/reconcile', [PettyCashController::class, 'reconcile'])->whereNumber('account');
+Route::get('/petty-cash/reconciliations', [PettyCashController::class, 'reconciliations']);
+Route::get('/petty-cash/accounts/{account}/statement', [PettyCashController::class, 'statement'])->whereNumber('account');
 
 Route::get('/accounting/summary', [AccountingController::class, 'summary']);
 Route::get('/accounting/ledger', [AccountingController::class, 'ledger']);

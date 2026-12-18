@@ -102,6 +102,7 @@ final class PermissionCatalog
         'Staff EOD' => ['staff_eod.view', 'staff_eod.view_all'],
         'Store' => ['store.view', 'store.manage', 'store.request', 'store.approve'],
         'Journal' => ['journal.view', 'journal.post', 'journal.reverse', 'journal.close'],
+        'Petty Cash' => ['petty_cash.view', 'petty_cash.manage'],
         'HR' => [
             'hr.view', 'hr.manage', 'hr.attendance', 'hr.attendance.manage',
             'hr.leave.request', 'hr.leave.approve', 'hr.payroll.run', 'hr.payroll.approve',
@@ -177,6 +178,7 @@ final class PermissionCatalog
             'report.view',
             'audit.view', 'audit.record',
             'journal.view',
+            'petty_cash.view',
             'search.view',
             'notifications.view',
         ];
@@ -196,6 +198,7 @@ final class PermissionCatalog
             'expenses.create', 'expenses.approve',
             'income.view', 'income.create', 'accounting.view', 'salary.manage',
             'journal.view', 'journal.post', 'journal.reverse', 'journal.close',
+            'petty_cash.view', 'petty_cash.manage',
             'finance_audit.view', 'finance_audit.finalize',
             'power.view', 'power.manage',
             'purchases.create', 'purchases.approve', 'purchases.receive',
@@ -292,6 +295,7 @@ final class PermissionCatalog
             'expenses.create', 'expenses.approve',
             'income.view', 'income.create', 'income.approve', 'accounting.view', 'salary.manage',
             'journal.view', 'journal.post', 'journal.reverse', 'journal.close',
+            'petty_cash.view', 'petty_cash.manage',
             'finance_audit.view', 'finance_audit.finalize',
             'power.view',
             'purchases.approve',
@@ -381,6 +385,7 @@ final class PermissionCatalog
             'audit.view', 'audit.record',
             'power.view',
             'journal.view',
+            'petty_cash.view',
             'search.view',
             'notifications.view',
         ];

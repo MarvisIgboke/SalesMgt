@@ -95,6 +95,20 @@ export default defineConfig(({ mode }) => {
         },
       },
     },
+    preview: {
+      port: 4173,
+      host: true,
+      proxy: {
+        '/api': {
+          target: apiProxyTarget,
+          changeOrigin: true,
+        },
+        '/storage': {
+          target: apiProxyTarget,
+          changeOrigin: true,
+        },
+      },
+    },
     build: {
       target: 'es2022',
       sourcemap: false,

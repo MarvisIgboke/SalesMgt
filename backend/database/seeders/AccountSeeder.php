@@ -11,6 +11,7 @@ class AccountSeeder extends Seeder
     private const ACCOUNTS = [
         ['code' => '1000', 'name' => 'Assets', 'type' => 'asset', 'parent' => null],
         ['code' => '1100', 'name' => 'Cash', 'type' => 'asset', 'parent' => '1000'],
+        ['code' => '1150', 'name' => 'Petty Cash', 'type' => 'asset', 'parent' => '1000'],
         ['code' => '1200', 'name' => 'Bank', 'type' => 'asset', 'parent' => '1000'],
         ['code' => '1300', 'name' => 'Accounts Receivable', 'type' => 'asset', 'parent' => '1000'],
         ['code' => '1400', 'name' => 'Inventory', 'type' => 'asset', 'parent' => '1000'],

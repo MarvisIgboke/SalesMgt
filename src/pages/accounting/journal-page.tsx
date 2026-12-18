@@ -32,6 +32,7 @@ import {
 import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
+import { PettyCashPanel } from '@/pages/petty-cash/petty-cash-page'
 import {
   balanceSheetLines,
   downloadAccountingImage,
@@ -223,22 +224,25 @@ export function JournalPage() {
 
   return (
     <div className="animate-fade-in space-y-4">
-      <PageHeader title="Accounting Core" description="Chart of accounts, double-entry journal and trial balance.">
+      <PageHeader title="Accounting Core" description="Chart of accounts, double-entry journal, financial statements, period close and petty cash.">
         {can('journal.post') && (
           <Button size="sm" onClick={() => setJournalOpen(true)}><Plus className="h-4 w-4" /> New journal</Button>
         )}
       </PageHeader>
 
       <Tabs defaultValue="accounts">
-        <TabsList>
-          <TabsTrigger value="accounts">Chart of Accounts</TabsTrigger>
-          <TabsTrigger value="journal">Journal</TabsTrigger>
-          <TabsTrigger value="trial">Trial Balance</TabsTrigger>
-          <TabsTrigger value="balance">Balance Sheet</TabsTrigger>
-          <TabsTrigger value="profit">Profit &amp; Loss</TabsTrigger>
-          <TabsTrigger value="ledger">General Ledger</TabsTrigger>
-          <TabsTrigger value="periods">Periods</TabsTrigger>
-        </TabsList>
+        <div className="visible-x-scrollbar overflow-x-auto">
+          <TabsList className="w-max min-w-full justify-start">
+            <TabsTrigger value="accounts">Chart of Accounts</TabsTrigger>
+            <TabsTrigger value="journal">Journal</TabsTrigger>
+            <TabsTrigger value="trial">Trial Balance</TabsTrigger>
+            <TabsTrigger value="balance">Balance Sheet</TabsTrigger>
+            <TabsTrigger value="profit">Profit &amp; Loss</TabsTrigger>
+            <TabsTrigger value="ledger">General Ledger</TabsTrigger>
+            <TabsTrigger value="periods">Periods</TabsTrigger>
+            {can('petty_cash.view') && <TabsTrigger value="petty">Petty Cash</TabsTrigger>}
+          </TabsList>
+        </div>
 
         <TabsContent value="accounts" className="space-y-4">
           {accounts.isLoading && <LoadingState rows={4} />}
@@ -517,6 +521,12 @@ export function JournalPage() {
             ))}
           </CardList>
         </TabsContent>
+
+        {can('petty_cash.view') && (
+          <TabsContent value="petty">
+            <PettyCashPanel />
+          </TabsContent>
+        )}
       </Tabs>
 
       <Dialog open={journalOpen} onOpenChange={setJournalOpen}>

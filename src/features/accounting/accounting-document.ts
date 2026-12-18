@@ -5,6 +5,7 @@ import type {
   ProfitAndLoss,
   TrialBalance,
 } from '@/lib/api/endpoints/accounting-core'
+import type { PettyCashStatement } from '@/lib/api/endpoints/petty-cash'
 import { downloadTextImage } from '@/lib/image-export'
 import { downloadPdf } from '@/lib/pdf'
 import { formatCurrency, formatDate, formatNumber } from '@/lib/utils'
@@ -158,6 +159,37 @@ export function generalLedgerLines(gl: GeneralLedger, meta: AccountingDocumentMe
   })
 
   if (gl.accounts.length === 0) lines.push('No ledger activity')
+  return footer(lines)
+}
+
+export function pettyCashStatementLines(stmt: PettyCashStatement, meta: AccountingDocumentMeta = {}): string[] {
+  const lines = header(
+    `Petty Cash Statement - ${stmt.account.code} ${stmt.account.name}`,
+    periodLabel(stmt.from, stmt.to),
+    meta,
+  )
+  lines.push(row('Custodian', stmt.account.custodian_name ?? '—'))
+  lines.push(row('Opening balance', formatCurrency(stmt.opening_balance)))
+  lines.push('-'.repeat(WIDTH))
+  lines.push(`${'DATE'.padEnd(12)}${'REF'.padEnd(16)}${'TYPE'.padEnd(13)}${'DETAILS'.padEnd(20)}${'AMOUNT'.padStart(12)}${'BALANCE'.padStart(12)}`)
+  lines.push('-'.repeat(WIDTH))
+
+  stmt.rows.forEach((r) => {
+    const detail = r.payee ?? r.description ?? r.category ?? '—'
+    lines.push(
+      r.date.padEnd(12) +
+      r.reference.slice(0, 16).padEnd(16) +
+      r.type.padEnd(13) +
+      detail.slice(0, 20).padEnd(20) +
+      (r.type === 'topup' ? formatNumber(r.amount) : `-${formatNumber(r.amount)}`).padStart(12) +
+      formatNumber(r.balance ?? 0).padStart(12),
+    )
+  })
+
+  lines.push('-'.repeat(WIDTH))
+  lines.push(row('Total top-ups', formatCurrency(stmt.total_topups)))
+  lines.push(row('Total spend', formatCurrency(stmt.total_spend)))
+  lines.push(row('Closing balance', formatCurrency(stmt.closing_balance)))
   return footer(lines)
 }
 
