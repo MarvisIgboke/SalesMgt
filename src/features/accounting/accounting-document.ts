@@ -6,6 +6,8 @@ import type {
   TrialBalance,
 } from '@/lib/api/endpoints/accounting-core'
 import type { PettyCashStatement } from '@/lib/api/endpoints/petty-cash'
+import type { BankSummary } from '@/lib/api/endpoints/bank-reconciliation'
+import type { BudgetReport } from '@/lib/api/endpoints/budgets'
 import { downloadTextImage } from '@/lib/image-export'
 import { downloadPdf } from '@/lib/pdf'
 import { formatCurrency, formatDate, formatNumber } from '@/lib/utils'
@@ -190,6 +192,55 @@ export function pettyCashStatementLines(stmt: PettyCashStatement, meta: Accounti
   lines.push(row('Total top-ups', formatCurrency(stmt.total_topups)))
   lines.push(row('Total spend', formatCurrency(stmt.total_spend)))
   lines.push(row('Closing balance', formatCurrency(stmt.closing_balance)))
+  return footer(lines)
+}
+
+export function bankSummaryLines(summary: BankSummary, meta: AccountingDocumentMeta = {}): string[] {
+  const lines = header(
+    `Bank Reconciliation - ${summary.account.code} ${summary.account.name}`,
+    `As of ${formatDate(summary.as_of)}`,
+    meta,
+  )
+  lines.push(row('System balance', formatCurrency(summary.system_balance)))
+  lines.push(row('Statement balance', formatCurrency(summary.statement_balance)))
+  lines.push(row('Variance', formatCurrency(summary.variance)))
+  lines.push(row('Matched items', formatNumber(summary.matched_count)))
+  lines.push(row('Outstanding items', formatNumber(summary.unmatched_count)))
+  lines.push('')
+  lines.push('OUTSTANDING ITEMS')
+  lines.push('-'.repeat(WIDTH))
+  if (summary.unmatched_lines.length === 0) {
+    lines.push('None')
+  }
+  summary.unmatched_lines.forEach((line) => {
+    lines.push(row(`${line.date} ${line.description}`, `${line.amount > 0 ? '+' : '-'}${formatCurrency(Math.abs(line.amount))}`))
+  })
+  return footer(lines)
+}
+
+export function budgetReportLines(report: BudgetReport, meta: AccountingDocumentMeta = {}): string[] {
+  const lines = header('Budget vs Actual', `Period ${formatDate(report.period)} to ${formatDate(report.period_end)}`, meta)
+  lines.push(row('Accounts', formatNumber(report.rows.length)))
+  lines.push(row('Favourable / Unfavourable', `${report.favourable_count} / ${report.unfavourable_count}`))
+  lines.push('-'.repeat(WIDTH))
+  lines.push(`${'CODE'.padEnd(9)}${'ACCOUNT'.padEnd(22)}${'BUDGET'.padStart(12)}${'ACTUAL'.padStart(12)}${'VARIANCE'.padStart(12)}${'STATUS'.padStart(12)}`)
+  lines.push('-'.repeat(WIDTH))
+
+  report.rows.forEach((r) => {
+    lines.push(
+      r.code.padEnd(9) +
+      r.account.slice(0, 22).padEnd(22) +
+      formatNumber(r.budget).padStart(12) +
+      formatNumber(r.actual).padStart(12) +
+      formatNumber(r.variance).padStart(12) +
+      (r.favourable === null ? '—' : r.favourable ? 'Favourable' : 'Unfavourable').padStart(12),
+    )
+  })
+
+  lines.push('-'.repeat(WIDTH))
+  lines.push(row('TOTAL BUDGET', formatCurrency(report.total_budget)))
+  lines.push(row('TOTAL ACTUAL', formatCurrency(report.total_actual)))
+  lines.push(row('TOTAL VARIANCE', formatCurrency(report.total_variance)))
   return footer(lines)
 }
 

@@ -16,6 +16,7 @@ class AccountSeeder extends Seeder
         ['code' => '1300', 'name' => 'Accounts Receivable', 'type' => 'asset', 'parent' => '1000'],
         ['code' => '1400', 'name' => 'Inventory', 'type' => 'asset', 'parent' => '1000'],
         ['code' => '1500', 'name' => 'Fixed Assets', 'type' => 'asset', 'parent' => '1000'],
+        ['code' => '1510', 'name' => 'Accumulated Depreciation', 'type' => 'asset', 'parent' => '1500'],
         ['code' => '2000', 'name' => 'Liabilities', 'type' => 'liability', 'parent' => null],
         ['code' => '2100', 'name' => 'Accounts Payable', 'type' => 'liability', 'parent' => '2000'],
         ['code' => '2200', 'name' => 'Accrued Expenses', 'type' => 'liability', 'parent' => '2000'],
@@ -30,6 +31,7 @@ class AccountSeeder extends Seeder
         ['code' => '5200', 'name' => 'Salaries', 'type' => 'expense', 'parent' => '5000'],
         ['code' => '5300', 'name' => 'Rent', 'type' => 'expense', 'parent' => '5000'],
         ['code' => '5400', 'name' => 'Utilities', 'type' => 'expense', 'parent' => '5000'],
+        ['code' => '5600', 'name' => 'Depreciation Expense', 'type' => 'expense', 'parent' => '5000'],
         ['code' => '5500', 'name' => 'Other Expenses', 'type' => 'expense', 'parent' => '5000'],
     ];
 

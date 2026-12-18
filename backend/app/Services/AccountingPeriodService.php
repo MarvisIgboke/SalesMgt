@@ -7,6 +7,8 @@ use App\Models\AccountingPeriod;
 use App\Models\AccountingPeriodCheck;
 use App\Models\AccountingPeriodEvent;
 use App\Models\AuditLog;
+use App\Models\BankAccount;
+use App\Models\BankReconciliation;
 use App\Models\JournalEntry;
 use App\Models\User;
 use App\Support\TenantContext;
@@ -68,9 +70,19 @@ class AccountingPeriodService
 
     public function checklist(string $period): array
     {
-        $checks = $this->seedChecks($this->normalize($period));
+        $date = $this->normalize($period);
+        $checks = $this->seedChecks($date);
+        $bankSatisfied = $this->bankReconciliationSatisfied($date);
 
-        return $checks->load('completer')->map(fn (AccountingPeriodCheck $check) => $check->present())->all();
+        return $checks->load('completer')->map(function (AccountingPeriodCheck $check) use ($bankSatisfied) {
+            $data = $check->present();
+            if ($check->code === 'cash_reconciliation') {
+                $data['requires_bank_reconciliation'] = true;
+                $data['bank_reconciliation_satisfied'] = $bankSatisfied;
+            }
+
+            return $data;
+        })->all();
     }
 
     public function completeCheck(User $user, string $period, string $code, ?string $notes = null): array
@@ -163,6 +175,14 @@ class AccountingPeriodService
             throw new ApiException(
                 'CHECKLIST_INCOMPLETE',
                 sprintf('Complete %d mandatory close check(s) before closing this period.', $pending->count()),
+                422,
+            );
+        }
+
+        if (! $this->bankReconciliationSatisfied($date)) {
+            throw new ApiException(
+                'BANK_RECONCILIATION_REQUIRED',
+                'Reconcile every active bank account for this period before closing.',
                 422,
             );
         }
@@ -279,6 +299,28 @@ class AccountingPeriodService
             'period' => $period,
             'notes' => $notes,
         ]);
+    }
+
+    private function bankReconciliationSatisfied(string $date): bool
+    {
+        $start = Carbon::parse($date)->startOfMonth()->toDateString();
+        $end = Carbon::parse($date)->endOfMonth()->toDateString();
+        $accountIds = BankAccount::query()
+            ->where('business_id', TenantContext::businessId())
+            ->where('status', 'active')
+            ->pluck('id');
+
+        if ($accountIds->isEmpty()) {
+            return true;
+        }
+
+        return BankReconciliation::query()
+            ->where('business_id', TenantContext::businessId())
+            ->whereIn('bank_account_id', $accountIds)
+            ->whereDate('reconciliation_date', '>=', $start)
+            ->whereDate('reconciliation_date', '<=', $end)
+            ->distinct('bank_account_id')
+            ->count('bank_account_id') >= $accountIds->count();
     }
 
     private function normalize(string $period): string

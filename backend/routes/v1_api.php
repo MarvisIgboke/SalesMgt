@@ -19,6 +19,8 @@ use App\Http\Controllers\StockAuditController;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AccountingController;
 use App\Http\Controllers\AccountingPeriodController;
+use App\Http\Controllers\BankReconciliationController;
+use App\Http\Controllers\BudgetController;
 use App\Http\Controllers\JournalController;
 use App\Http\Controllers\PettyCashController;
 use App\Http\Controllers\IncomeController;
@@ -403,6 +405,25 @@ Route::post('/accounting-periods/reopen', [AccountingPeriodController::class, 'r
 Route::get('/journal/accounts/{account}/ledger', [JournalController::class, 'accountLedger'])->whereNumber('account');
 Route::get('/journal/{entry}', [JournalController::class, 'show'])->whereNumber('entry');
 Route::post('/journal/{entry}/reverse', [JournalController::class, 'reverse'])->whereNumber('entry');
+
+// Budget vs actual reporting.
+Route::get('/budgets', [BudgetController::class, 'index']);
+Route::get('/budgets/periods', [BudgetController::class, 'periods']);
+Route::post('/budgets', [BudgetController::class, 'store']);
+Route::delete('/budgets/{budget}', [BudgetController::class, 'destroy'])->whereNumber('budget');
+
+// Bank reconciliation: accounts, statement lines and matching.
+Route::get('/bank-reconciliation/accounts', [BankReconciliationController::class, 'index']);
+Route::post('/bank-reconciliation/accounts', [BankReconciliationController::class, 'storeAccount']);
+Route::put('/bank-reconciliation/accounts/{account}', [BankReconciliationController::class, 'updateAccount'])->whereNumber('account');
+Route::get('/bank-reconciliation/statement-lines', [BankReconciliationController::class, 'statementLines']);
+Route::post('/bank-reconciliation/accounts/{account}/lines', [BankReconciliationController::class, 'addLine'])->whereNumber('account');
+Route::post('/bank-reconciliation/accounts/{account}/import', [BankReconciliationController::class, 'import'])->whereNumber('account');
+Route::post('/bank-reconciliation/lines/{line}/match', [BankReconciliationController::class, 'match'])->whereNumber('line');
+Route::post('/bank-reconciliation/lines/{line}/unmatch', [BankReconciliationController::class, 'unmatch'])->whereNumber('line');
+Route::get('/bank-reconciliation/accounts/{account}/summary', [BankReconciliationController::class, 'summary'])->whereNumber('account');
+Route::post('/bank-reconciliation/accounts/{account}/reconcile', [BankReconciliationController::class, 'reconcile'])->whereNumber('account');
+Route::get('/bank-reconciliation/reconciliations', [BankReconciliationController::class, 'reconciliations']);
 
 // Petty cash floats, movements and reconciliation.
 Route::get('/petty-cash/accounts', [PettyCashController::class, 'index']);

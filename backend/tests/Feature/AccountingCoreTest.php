@@ -210,6 +210,48 @@ class AccountingCoreTest extends TestCase
         $this->assertContains('period.reopened', array_column($events, 'event'));
     }
 
+    public function test_period_close_requires_bank_reconciliation(): void
+    {
+        [$admin, $headers] = $this->boot();
+        $period = now()->startOfMonth()->toDateString();
+
+        $bankAccount = \App\Models\BankAccount::query()->create([
+            'business_id' => (int) $admin->business_id,
+            'code' => 'BANK-CLOSE',
+            'name' => 'Close Bank',
+            'chart_account_id' => Account::query()->where('code', '1200')->firstOrFail()->id,
+        ]);
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/accounting-periods/checks/complete-all', ['period' => $period])
+            ->assertOk();
+
+        $checklist = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/accounting-periods/checklist?period='.$period)
+            ->assertOk()->json('data');
+        $cashCheck = collect($checklist)->firstWhere('code', 'cash_reconciliation');
+        $this->assertTrue($cashCheck['requires_bank_reconciliation']);
+        $this->assertFalse($cashCheck['bank_reconciliation_satisfied']);
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/accounting-periods/close', ['period' => $period])
+            ->assertStatus(422)->assertJsonPath('code', 'BANK_RECONCILIATION_REQUIRED');
+
+        \App\Models\BankReconciliation::query()->create([
+            'business_id' => (int) $admin->business_id,
+            'bank_account_id' => (int) $bankAccount->id,
+            'reconciliation_date' => $period,
+            'statement_balance' => 0,
+            'system_balance' => 0,
+            'variance' => 0,
+            'reconciled_by' => $admin->id,
+        ]);
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/accounting-periods/close', ['period' => $period])
+            ->assertOk()->assertJsonPath('data.status', 'closed');
+    }
+
     public function test_profit_and_loss_reports_net_income(): void
     {
         [$admin, $headers, $cash, $sales] = $this->boot();

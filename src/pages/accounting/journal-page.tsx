@@ -33,6 +33,8 @@ import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
 import { PettyCashPanel } from '@/pages/petty-cash/petty-cash-page'
+import { BankReconciliationPanel } from '@/pages/accounting/bank-reconciliation-panel'
+import { BudgetPanel } from '@/pages/accounting/budget-panel'
 import {
   balanceSheetLines,
   downloadAccountingImage,
@@ -241,6 +243,8 @@ export function JournalPage() {
             <TabsTrigger value="ledger">General Ledger</TabsTrigger>
             <TabsTrigger value="periods">Periods</TabsTrigger>
             {can('petty_cash.view') && <TabsTrigger value="petty">Petty Cash</TabsTrigger>}
+            {can('bank_reconciliation.view') && <TabsTrigger value="bank">Bank Reconciliation</TabsTrigger>}
+            {can('budget.view') && <TabsTrigger value="budget">Budget vs Actual</TabsTrigger>}
           </TabsList>
         </div>
 
@@ -527,6 +531,16 @@ export function JournalPage() {
             <PettyCashPanel />
           </TabsContent>
         )}
+        {can('bank_reconciliation.view') && (
+          <TabsContent value="bank">
+            <BankReconciliationPanel />
+          </TabsContent>
+        )}
+        {can('budget.view') && (
+          <TabsContent value="budget">
+            <BudgetPanel />
+          </TabsContent>
+        )}
       </Tabs>
 
       <Dialog open={journalOpen} onOpenChange={setJournalOpen}>
@@ -657,7 +671,15 @@ export function JournalPage() {
                   title={check.title}
                   subtitle={check.description ?? undefined}
                   meta={<StatusBadge status={check.status} />}
-                  fields={[{ label: 'Completed by', value: check.completed_by_name ?? '—' }]}
+                  fields={[
+                    { label: 'Completed by', value: check.completed_by_name ?? '—' },
+                    ...(check.requires_bank_reconciliation
+                      ? [{
+                          label: 'Bank reconciliation',
+                          value: check.bank_reconciliation_satisfied ? 'Reconciled' : 'Required before close',
+                        }]
+                      : []),
+                  ]}
                   actions={can('journal.close') && selectedPeriod?.status === 'open' && (
                     check.status === 'completed'
                       ? <Button variant="ghost" size="sm" loading={reopenCheck.isPending} onClick={() => reopenCheck.mutate(check)}>Undo</Button>

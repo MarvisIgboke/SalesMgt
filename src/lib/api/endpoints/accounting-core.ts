@@ -130,6 +130,8 @@ export interface AccountingPeriodCheck {
   completed_by_name?: string | null
   completed_at?: string | null
   notes?: string | null
+  requires_bank_reconciliation?: boolean
+  bank_reconciliation_satisfied?: boolean
 }
 
 export interface AccountingPeriodEvent {
