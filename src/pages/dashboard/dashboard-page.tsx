@@ -405,7 +405,7 @@ export function DashboardPage() {
               title={`${k.pending_payments} payment${k.pending_payments === 1 ? '' : 's'} awaiting confirmation`}
               value="Finance"
               description="Sales payments pending finance approval or reconciliation."
-              to="/finance"
+              to="/accounting/finance"
               cta="Review payments"
             />
           )}
@@ -417,7 +417,7 @@ export function DashboardPage() {
               title={`${k.pending_inventory_approvals} inventory adjustment${k.pending_inventory_approvals === 1 ? '' : 's'} pending`}
               value="Inventory"
               description="Stock adjustments awaiting approval before they post to inventory."
-              to="/inventory/adjustments"
+              to="/stock/adjustments"
               cta="Approve adjustments"
             />
           )}
@@ -429,7 +429,7 @@ export function DashboardPage() {
               title={`${k.expired_stock_count} expired stock batch${k.expired_stock_count === 1 ? '' : 'es'}`}
               value="Expired"
               description="Expired batches are available in stock and should be written off."
-              to="/inventory/expiry"
+              to="/stock/expiry"
               cta="Write off stock"
             />
           )}
@@ -441,7 +441,7 @@ export function DashboardPage() {
               title={`${k.expiring_stock_count} SKU${k.expiring_stock_count === 1 ? '' : 's'} expiring within 30 days`}
               value="Expiring"
               description="Consider clearance promotions before these batches expire."
-              to="/inventory/expiry"
+              to="/stock/expiry"
               cta="Apply clearance discount"
             />
           )}
@@ -453,7 +453,7 @@ export function DashboardPage() {
               title={`${k.low_stock_count} item${k.low_stock_count === 1 ? '' : 's'} low on stock`}
               value="Restock"
               description="These products are at or below their reorder threshold."
-              to="/inventory"
+              to="/stock/inventory"
               cta="Review stock levels"
             />
           )}
@@ -591,13 +591,13 @@ export function DashboardPage() {
                 ? `${k.pending_payments} payment${k.pending_payments === 1 ? '' : 's'} awaiting finance`
                 : 'No payments awaiting approval'
             }
-            to="/finance"
+            to="/accounting/finance"
           />
           <QuickAction
             icon={<ArrowLeftRight className="h-5 w-5 text-primary" />}
             title="Initiate Stock Transfer"
             description="Rebalance inventory between branches"
-            to="/inventory"
+            to="/stock/inventory"
           />
           <QuickAction
             icon={<Lock className="h-5 w-5 text-warning" />}
@@ -607,7 +607,7 @@ export function DashboardPage() {
                 ? `${openShifts.length} open shift${openShifts.length === 1 ? '' : 's'} to reconcile`
                 : 'Open a shift to start selling'
             }
-            to="/shifts"
+            to="/staff/shifts"
           />
         </div>
       </section>
@@ -669,7 +669,7 @@ function LatestSalesCard({ sales, currency }: { sales: LatestSale[]; currency: s
       icon={<ReceiptText className="h-4 w-4" />}
       action={
         <Link
-          to="/sales"
+          to="/sales/history"
           className="inline-flex items-center gap-1 font-mono text-[10px] text-primary hover:underline"
         >
           View all

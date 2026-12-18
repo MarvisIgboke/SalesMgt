@@ -19,9 +19,9 @@ interface MobileTab {
 }
 
 const tabs: MobileTab[] = [
-  { label: 'Sales', path: '/sales', icon: ReceiptText, permissions: ['sales.view'] },
-  { label: 'Shifts', path: '/shifts', icon: Clock, permissions: ['shifts.view', 'shifts.operate'] },
-  { label: 'Inventory', path: '/inventory', icon: Package, permissions: ['inventory.view'] },
+  { label: 'Sales', path: '/sales/history', icon: ReceiptText, permissions: ['sales.view'] },
+  { label: 'Shifts', path: '/staff/shifts', icon: Clock, permissions: ['shifts.view', 'shifts.operate'] },
+  { label: 'Inventory', path: '/stock/inventory', icon: Package, permissions: ['inventory.view'] },
 ]
 
 export function MobileNav() {
@@ -34,7 +34,7 @@ export function MobileNav() {
     <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 flex h-16 items-stretch border-t border-border/70 bg-surface/95 backdrop-blur-xl lg:hidden">
       {canSell && (
         <NavLink
-          to="/pos"
+          to="/sales/pos"
           className={({ isActive }) =>
             cn(
               'flex basis-20 flex-col items-center justify-center gap-1 bg-primary/10 text-primary transition-colors',

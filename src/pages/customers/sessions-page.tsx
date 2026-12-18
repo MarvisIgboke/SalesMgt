@@ -65,7 +65,7 @@ export function CustomerSessionsPage() {
       setNewTitle('')
       setNewNotes('')
       void queryClient.invalidateQueries({ queryKey: ['customer-sessions'] })
-      navigate(`/customer-sessions/${res.data.id}`)
+      navigate(`/customers/sessions/${res.data.id}`)
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not open session'),
   })
@@ -137,7 +137,7 @@ export function CustomerSessionsPage() {
               <button
                 type="button"
                 className="text-left hover:text-primary hover:underline"
-                onClick={() => navigate(`/customer-sessions/${session.id}`)}
+                onClick={() => navigate(`/customers/sessions/${session.id}`)}
               >
                 {session.title || session.reference}
               </button>
@@ -151,7 +151,7 @@ export function CustomerSessionsPage() {
               { label: 'Net', value: formatCurrency(session.net_position), mono: true },
             ]}
             actions={
-              <Button variant="ghost" size="sm" onClick={() => navigate(`/customer-sessions/${session.id}`)}>
+              <Button variant="ghost" size="sm" onClick={() => navigate(`/customers/sessions/${session.id}`)}>
                 Open <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             }

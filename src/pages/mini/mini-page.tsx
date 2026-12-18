@@ -33,11 +33,11 @@ export function MiniPage() {
     .reduce((sum, entry) => sum + entry.amount, 0)
 
   const actions = [
-    { label: 'Sell / Scan', to: '/pos', icon: ShoppingCart, tone: 'text-primary', allowed: can('sales.create') },
-    { label: 'Products', to: '/products', icon: Package, tone: 'text-info', allowed: can('products.view') },
-    { label: 'Inventory', to: '/inventory', icon: ClipboardList, tone: 'text-warning', allowed: can('inventory.view') },
+    { label: 'Sell / Scan', to: '/sales/pos', icon: ShoppingCart, tone: 'text-primary', allowed: can('sales.create') },
+    { label: 'Products', to: '/stock/products', icon: Package, tone: 'text-info', allowed: can('products.view') },
+    { label: 'Inventory', to: '/stock/inventory', icon: ClipboardList, tone: 'text-warning', allowed: can('inventory.view') },
     { label: 'Customers', to: '/customers', icon: Users, tone: 'text-success', allowed: can('customers.view') },
-    { label: 'Expenses', to: '/expenses', icon: Wallet, tone: 'text-destructive', allowed: can('expenses.create') },
+    { label: 'Expenses', to: '/accounting/expenses', icon: Wallet, tone: 'text-destructive', allowed: can('expenses.create') },
     { label: 'End of Day', to: '/reports/end-of-day', icon: ReceiptText, tone: 'text-primary', allowed: can('reports.view') },
   ].filter((item) => item.allowed)
 

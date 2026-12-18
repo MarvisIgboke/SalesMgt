@@ -119,7 +119,7 @@ export function SupplierPayablesPage() {
       setInvoiceOpen(false)
       setInvNumber(''); setLines([{ description: '', quantity: '1', unit_price: '', tax_rate: '0' }])
       reload()
-      navigate(`/supplier-invoices/${res.data.id}`)
+      navigate(`/suppliers/invoices/${res.data.id}`)
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not create invoice'),
   })
@@ -134,7 +134,7 @@ export function SupplierPayablesPage() {
       toast.success('Payment recorded')
       setPaymentOpen(false); setPayAmount('')
       reload()
-      navigate(`/supplier-payments/${res.data.id}`)
+      navigate(`/suppliers/payments/${res.data.id}`)
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not record payment'),
   })
@@ -180,7 +180,7 @@ export function SupplierPayablesPage() {
             {(invoices.data?.data ?? []).map((invoice) => (
               <ListCard
                 key={invoice.id}
-                title={<button type="button" className="text-left hover:text-primary hover:underline" onClick={() => navigate(`/supplier-invoices/${invoice.id}`)}>{invoice.reference}</button>}
+                title={<button type="button" className="text-left hover:text-primary hover:underline" onClick={() => navigate(`/suppliers/invoices/${invoice.id}`)}>{invoice.reference}</button>}
                 subtitle={`${invoice.supplier_name ?? 'Supplier'} · ${invoice.invoice_number}`}
                 meta={<StatusBadge status={invoice.status} />}
                 fields={[
@@ -189,7 +189,7 @@ export function SupplierPayablesPage() {
                   { label: 'Total', value: formatCurrency(invoice.total), mono: true },
                   { label: 'Balance', value: formatCurrency(invoice.balance_due), mono: true, tone: 'text-warning' },
                 ]}
-                actions={<Button variant="ghost" size="sm" onClick={() => navigate(`/supplier-invoices/${invoice.id}`)}>Open</Button>}
+                actions={<Button variant="ghost" size="sm" onClick={() => navigate(`/suppliers/invoices/${invoice.id}`)}>Open</Button>}
               />
             ))}
           </CardList>
@@ -203,7 +203,7 @@ export function SupplierPayablesPage() {
             {(payments.data?.data ?? []).map((payment) => (
               <ListCard
                 key={payment.id}
-                title={<button type="button" className="text-left hover:text-primary hover:underline" onClick={() => navigate(`/supplier-payments/${payment.id}`)}>{payment.reference}</button>}
+                title={<button type="button" className="text-left hover:text-primary hover:underline" onClick={() => navigate(`/suppliers/payments/${payment.id}`)}>{payment.reference}</button>}
                 subtitle={`${payment.supplier_name ?? 'Supplier'} · ${payment.payment_date ? formatDate(payment.payment_date) : ''}`}
                 meta={<StatusBadge status={payment.status} />}
                 fields={[
@@ -212,7 +212,7 @@ export function SupplierPayablesPage() {
                   { label: 'Unapplied', value: formatCurrency(payment.unapplied_amount), mono: true },
                   { label: 'Allocations', value: String(payment.allocations?.length ?? 0), mono: true },
                 ]}
-                actions={<Button variant="ghost" size="sm" onClick={() => navigate(`/supplier-payments/${payment.id}`)}>Open</Button>}
+                actions={<Button variant="ghost" size="sm" onClick={() => navigate(`/suppliers/payments/${payment.id}`)}>Open</Button>}
               />
             ))}
           </CardList>

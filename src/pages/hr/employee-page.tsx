@@ -103,7 +103,7 @@ export function EmployeePage() {
     <div className="animate-fade-in space-y-4">
       <PageHeader title={data.name ?? 'Employee'} description={`${data.employee_code ?? '—'} · ${data.job_title ?? data.position ?? 'Staff'}`}>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={() => navigate('/hr')}><ArrowLeft className="h-4 w-4" /> HR</Button>
+          <Button variant="outline" size="sm" onClick={() => navigate('/staff/hr')}><ArrowLeft className="h-4 w-4" /> HR</Button>
           {canManage && <Button size="sm" onClick={openEdit}>Edit profile</Button>}
           <Button variant="outline" size="sm" onClick={() => void openPayslip()}>Payslip</Button>
         </div>

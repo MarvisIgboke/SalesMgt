@@ -211,7 +211,7 @@ export function SaleSessionPage() {
                   <button
                     key={sale.id}
                     type="button"
-                    onClick={() => navigate(`/sales/${sale.id}`)}
+                    onClick={() => navigate(`/sales/history/${sale.id}`)}
                     className="flex items-center justify-between gap-3 py-2.5 text-left"
                   >
                     <div className="min-w-0">

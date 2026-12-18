@@ -390,7 +390,7 @@ export function ShiftHistoryPage() {
               <ShiftAuditCard
                 key={shift.id}
                 shift={shift}
-                onOpen={() => navigate(`/shifts/${shift.id}`)}
+                onOpen={() => navigate(`/staff/shifts/${shift.id}`)}
                 onPrint={() => printReport(shift)}
               />
             ))}

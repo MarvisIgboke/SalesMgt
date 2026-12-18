@@ -26,7 +26,7 @@ export function PosSection() {
       lead="The POS is built for busy counters: a barcode-first scan field, keyboard shortcuts, a live cart and multi-method payment. Reps can hold a sale, resume it, apply a discount or split payment across methods."
     >
       <Snapshot
-        path="/pos"
+        path="/sales/pos"
         active="POS"
         legend={[
           'The warning banner blocks selling until a manager has opened the store shift.',
@@ -101,7 +101,7 @@ export function ShiftsSection() {
       />
 
       <Snapshot
-        path="/shifts"
+        path="/staff/shifts"
         active="Settings"
         legend={[
           'The open shift shows opening float, expected cash, sales and assigned reps at a glance.',
@@ -158,7 +158,7 @@ export function InventorySection() {
       lead="Inventory shows real-time levels for every product across branches, with adjustments, transfers and a full movement history so a count always has a paper trail."
     >
       <Snapshot
-        path="/inventory"
+        path="/stock/inventory"
         active="Inventory"
         legend={[
           'Headline tiles summarise stock value, health, recent movement and shrinkage risk.',
@@ -209,7 +209,7 @@ export function ExpirySection() {
       lead="For pharmacies, food and any perishable stock, the expiry manager groups batches into risk buckets so you can rotate stock and cut write-offs."
     >
       <Snapshot
-        path="/inventory/expiry"
+        path="/stock/expiry"
         active="Inventory"
         legend={[
           'Batches are grouped by risk: critical, near, at-risk and expired.',
@@ -248,7 +248,7 @@ export function ProductsSection() {
       lead="Products hold everything the register and reporting need: pricing, cost, barcodes, units, and optional expiry. Categories and brands keep even a large catalogue tidy."
     >
       <Snapshot
-        path="/products"
+        path="/stock/products"
         active="Inventory"
         legend={[
           'The catalogue lists every product with a per-branch or all-branch view.',
@@ -309,7 +309,7 @@ export function PurchasingSection() {
       />
 
       <Snapshot
-        path="/purchasing"
+        path="/suppliers/purchasing"
         active="Inventory"
         legend={[
           'Tiles summarise open POs, inbound logistics, the goods-received dock and payables.',

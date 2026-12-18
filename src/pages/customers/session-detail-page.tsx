@@ -80,7 +80,7 @@ export function CustomerSessionDetailPage() {
       customer_session_id: sessionId,
       items: selected.map((saleId) => ({ source_type: 'sale', source_id: saleId })),
     }),
-    onSuccess: (res) => { toast.success('Credit invoice issued'); setInvoiceOpen(false); setSelected([]); navigate(`/customer-invoices/${res.data.id}`) },
+    onSuccess: (res) => { toast.success('Credit invoice issued'); setInvoiceOpen(false); setSelected([]); navigate(`/customers/invoices/${res.data.id}`) },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not issue invoice'),
   })
 
@@ -123,7 +123,7 @@ export function CustomerSessionDetailPage() {
       >
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={data.session.status} />
-          <Button variant="outline" size="sm" onClick={() => navigate('/customer-sessions')}>
+          <Button variant="outline" size="sm" onClick={() => navigate('/customers/sessions')}>
             <ArrowLeft className="h-4 w-4" /> Back
           </Button>
           {isOpen && canOperate && <Button size="sm" onClick={() => setAttachOpen(true)}><Plus className="h-4 w-4" /> Attach</Button>}
@@ -153,7 +153,7 @@ export function CustomerSessionDetailPage() {
             </div>
             <div className="flex gap-2">
               <Button variant="outline" size="sm" onClick={exportReport}>Export CSV</Button>
-              <Button variant="outline" size="sm" onClick={() => navigate(`/customer-invoices?customer_id=${data.session.customer_id}`)}>
+              <Button variant="outline" size="sm" onClick={() => navigate(`/customers/invoices?customer_id=${data.session.customer_id}`)}>
                 Invoices
               </Button>
             </div>

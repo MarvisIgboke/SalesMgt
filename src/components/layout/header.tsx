@@ -48,7 +48,7 @@ export function Header() {
 
         <button
           type="button"
-          onClick={() => navigate('/pos')}
+          onClick={() => navigate('/sales/pos')}
           className="grid h-9 w-9 place-items-center rounded-lg border border-border/70 bg-surface text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary md:hidden"
           aria-label="Scan / Sell"
         >

@@ -285,7 +285,7 @@ export function CatalogPage() {
                     })
                   }
                   onDelete={() => setRemoving({ id: item.id, kind: 'categories', name: item.name })}
-                  onProducts={() => navigate('/products')}
+                  onProducts={() => navigate('/stock/products')}
                 />
               ))
             : filtered.map((item) => (

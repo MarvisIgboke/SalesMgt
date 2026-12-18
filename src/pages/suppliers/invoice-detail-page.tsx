@@ -90,7 +90,7 @@ export function SupplierInvoiceDetailPage() {
       <PageHeader title={inv.reference} description={`${inv.supplier_name ?? 'Supplier'} · invoice ${inv.invoice_number}`}>
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={inv.status} />
-          <Button variant="outline" size="sm" onClick={() => navigate('/supplier-payables')}><ArrowLeft className="h-4 w-4" /> Payables</Button>
+          <Button variant="outline" size="sm" onClick={() => navigate('/suppliers/payables')}><ArrowLeft className="h-4 w-4" /> Payables</Button>
           <Button variant="outline" size="sm" onClick={() => setPrintPreview(true)}><FileText className="h-4 w-4" /> View document</Button>
           <Button variant="outline" size="sm" onClick={() => void print()}><Printer className="h-4 w-4" /> Print</Button>
           <Button variant="outline" size="sm" onClick={exportPdf} disabled={!doc.data}><Download className="h-4 w-4" /> PDF</Button>
@@ -133,7 +133,7 @@ export function SupplierInvoiceDetailPage() {
                 meta={<StatusBadge status={row.status ?? 'confirmed'} />}
                 fields={[{ label: 'Applied', value: formatCurrency(row.amount), mono: true }]}
                 actions={
-                  <Button variant="ghost" size="sm" onClick={() => navigate(`/supplier-payments/${row.payment_id}`)}>View receipt</Button>
+                  <Button variant="ghost" size="sm" onClick={() => navigate(`/suppliers/payments/${row.payment_id}`)}>View receipt</Button>
                 }
               />
             ))}
@@ -152,7 +152,7 @@ export function SupplierInvoiceDetailPage() {
           <Button variant="outline" size="sm" onClick={() => setRejectOpen(true)}>Return to draft</Button>
         )}
         {['approved', 'partially_paid', 'overdue'].includes(inv.status) && can('purchases.create') && (
-          <Button size="sm" onClick={() => navigate(`/supplier-payables?supplier_id=${inv.supplier_id}`)}>Record payment</Button>
+          <Button size="sm" onClick={() => navigate(`/suppliers/payables?supplier_id=${inv.supplier_id}`)}>Record payment</Button>
         )}
       </div>
 

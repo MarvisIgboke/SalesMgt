@@ -196,13 +196,13 @@ export function ExpiryPage() {
       <PolicyBanner />
 
       <ActionStrip
-        onIntake={() => navigate('/purchasing')}
+        onIntake={() => navigate('/suppliers/purchasing')}
         onSweep={() => batches.refetch()}
         onQuarantine={() => {
           setPage(1)
           setBucket('expired')
         }}
-        onInventory={() => navigate('/inventory')}
+        onInventory={() => navigate('/stock/inventory')}
       />
 
       <div className="flex items-center gap-2">
@@ -261,7 +261,7 @@ export function ExpiryPage() {
                 row={row}
                 selected={selected.has(row.id)}
                 onToggle={() => toggle(row.id)}
-                onTrace={() => navigate(`/inventory/trace?product=${row.product_id}`)}
+                onTrace={() => navigate(`/stock/trace?product=${row.product_id}`)}
               />
             ))}
           </div>

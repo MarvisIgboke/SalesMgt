@@ -68,7 +68,7 @@ export function CustomerInvoicesPage() {
       setSelected([])
       setDueDate('')
       void queryClient.invalidateQueries({ queryKey: ['customer-invoices'] })
-      navigate(`/customer-invoices/${res.data.id}`)
+      navigate(`/customers/invoices/${res.data.id}`)
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not issue invoice'),
   })
@@ -129,7 +129,7 @@ export function CustomerInvoicesPage() {
           <ListCard
             key={invoice.id}
             title={
-              <button type="button" className="text-left hover:text-primary hover:underline" onClick={() => navigate(`/customer-invoices/${invoice.id}`)}>
+              <button type="button" className="text-left hover:text-primary hover:underline" onClick={() => navigate(`/customers/invoices/${invoice.id}`)}>
                 {invoice.reference}
               </button>
             }
@@ -141,7 +141,7 @@ export function CustomerInvoicesPage() {
               { label: 'Balance', value: formatCurrency(invoice.balance_due), mono: true },
               { label: 'Due', value: invoice.due_date ? formatDate(invoice.due_date) : '—' },
             ]}
-            actions={<Button variant="ghost" size="sm" onClick={() => navigate(`/customer-invoices/${invoice.id}`)}>View invoice</Button>}
+            actions={<Button variant="ghost" size="sm" onClick={() => navigate(`/customers/invoices/${invoice.id}`)}>View invoice</Button>}
           />
         ))}
       </CardList>

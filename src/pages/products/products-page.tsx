@@ -491,7 +491,7 @@ export function ProductsPage() {
                     canDelete={canDelete}
                     onToggle={() => toggle(product.id)}
                     onEdit={() => openEdit(product)}
-                    onStock={() => navigate('/inventory')}
+                    onStock={() => navigate('/stock/inventory')}
                     onBarcodes={() => setBarcoding(product)}
                     onDelete={() => setDeleting(product)}
                   />

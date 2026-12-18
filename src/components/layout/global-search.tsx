@@ -15,9 +15,9 @@ import { cn } from '@/lib/utils'
 import { useAppStore } from '@/stores/app'
 
 const typeMeta: Record<SearchResult['type'], { icon: typeof Store; route: string }> = {
-  product: { icon: Package, route: '/products' },
+  product: { icon: Package, route: '/stock/products' },
   customer: { icon: User, route: '/customers' },
-  sale: { icon: Store, route: '/finance' },
+  sale: { icon: Store, route: '/accounting/finance' },
   supplier: { icon: Store, route: '/suppliers' },
   staff: { icon: User, route: '/staff' },
   branch: { icon: Store, route: '/settings' },

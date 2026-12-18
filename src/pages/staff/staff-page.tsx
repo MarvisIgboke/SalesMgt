@@ -253,7 +253,7 @@ export function StaffPage() {
   }
 
   const lockInactiveTills = () => {
-    navigate('/shifts')
+    navigate('/staff/shifts')
     toast.info('Opening the shift ledger to reconcile and lock tills.')
   }
 
@@ -278,7 +278,7 @@ export function StaffPage() {
       <ActionBar
         canManage={canEdit || canManage}
         onAddStaff={openCreate}
-        onRoster={() => navigate('/shifts')}
+        onRoster={() => navigate('/staff/shifts')}
         onSecurity={() => setSecurityOpen(true)}
       />
 

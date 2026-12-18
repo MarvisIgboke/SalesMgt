@@ -129,7 +129,7 @@ export function CustomerInvoiceDetailPage() {
       <PageHeader title={invoice.reference} description={`Credit invoice for ${invoice.customer_name ?? 'customer'}`}>
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={invoice.status} />
-          <Button variant="outline" size="sm" onClick={() => navigate('/customer-invoices')}><ArrowLeft className="h-4 w-4" /> Back</Button>
+          <Button variant="outline" size="sm" onClick={() => navigate('/customers/invoices')}><ArrowLeft className="h-4 w-4" /> Back</Button>
           <Button variant="outline" size="sm" onClick={showDocument}><FileText className="h-4 w-4" /> View document</Button>
           <Button variant="outline" size="sm" onClick={() => void exportPdf()}><FileText className="h-4 w-4" /> PDF</Button>
           <Button variant="outline" size="sm" onClick={() => void exportImage()}><ImageIcon className="h-4 w-4" /> Image</Button>
@@ -181,7 +181,7 @@ export function CustomerInvoiceDetailPage() {
                 meta={<Badge variant="success">{formatCurrency(receipt.amount)}</Badge>}
                 fields={[{ label: 'Customer', value: receipt.customer_name ?? '—' }]}
                 actions={
-                  <Button variant="ghost" size="sm" onClick={() => navigate(`/customer-receipts/${receipt.id}`)}>
+                  <Button variant="ghost" size="sm" onClick={() => navigate(`/customers/receipts/${receipt.id}`)}>
                     <Printer className="h-3.5 w-3.5" /> View receipt
                   </Button>
                 }

@@ -1,5 +1,8 @@
+import { useEffect, useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import {
+  ChevronDown,
+  ChevronRight,
   ChevronsLeft,
   ScanLine,
 } from 'lucide-react'
@@ -12,6 +15,17 @@ import { Badge } from '@/components/ui/badge'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Brand } from './brand'
 import { useNavBadges } from './use-nav-badges'
+
+const CLOSED_SECTIONS_KEY = 'salesmgt.nav.closedSections'
+
+function loadClosedSections(): Set<string> {
+  try {
+    const raw = localStorage.getItem(CLOSED_SECTIONS_KEY)
+    return new Set<string>(raw ? (JSON.parse(raw) as string[]) : [])
+  } catch {
+    return new Set<string>()
+  }
+}
 
 function NavItemLink({
   item,
@@ -77,8 +91,26 @@ export function Sidebar() {
   const badges = useNavBadges()
   const isSuperAdmin = useAuthStore((s) => s.session?.user.roles.includes('Super Admin') ?? false)
   const { canAny } = usePermissions()
+  const [closedSections, setClosedSections] = useState<Set<string>>(loadClosedSections)
 
   const collapsed = !sidebarOpen
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CLOSED_SECTIONS_KEY, JSON.stringify([...closedSections]))
+    } catch {
+      /* storage unavailable */
+    }
+  }, [closedSections])
+
+  const toggleSection = (id: string) => {
+    setClosedSections((previous) => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
 
   const miniMode = useAppStore((s) => s.context?.mini_mode ?? false)
   const sections = visibleNavSections(miniMode)
@@ -123,33 +155,47 @@ export function Sidebar() {
         </div>
 
         <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-5 max-h-[calc(100vh-4rem)]">
-          {sections.map((section) => (
-            <div key={section.id}>
-              {!collapsed && (
-                <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70">
-                  {section.title}
-                </p>
-              )}
-              <div className="space-y-0.5">
-                {section.items.map((item) => {
-                  const badge = item.badge ? badges[item.badge.key] : undefined
-                  return (
-                    <NavItemLink
-                      key={item.path}
-                      item={item}
-                      collapsed={collapsed}
-                      badgeValue={badge}
-                    />
-                  )
-                })}
+          {sections.map((section) => {
+            const isClosed = !collapsed && closedSections.has(section.id)
+            return (
+              <div key={section.id}>
+                {!collapsed && (
+                  <button
+                    type="button"
+                    onClick={() => toggleSection(section.id)}
+                    aria-expanded={!isClosed}
+                    aria-controls={`nav-section-${section.id}`}
+                    className="mb-1 flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-left text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
+                  >
+                    {isClosed
+                      ? <ChevronRight className="h-3 w-3 shrink-0" />
+                      : <ChevronDown className="h-3 w-3 shrink-0" />}
+                    <span className="truncate">{section.title}</span>
+                  </button>
+                )}
+                {(collapsed || !isClosed) && (
+                  <div id={`nav-section-${section.id}`} className="space-y-0.5">
+                    {section.items.map((item) => {
+                      const badge = item.badge ? badges[item.badge.key] : undefined
+                      return (
+                        <NavItemLink
+                          key={item.path}
+                          item={item}
+                          collapsed={collapsed}
+                          badgeValue={badge}
+                        />
+                      )
+                    })}
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            )
+          })}
         </nav>
 
         <div className="border-t border-border/60 p-3">
           <NavLink
-            to="/pos"
+            to="/sales/pos"
             onClick={() => {
               setMobileNavOpen(false)
               if (window.innerWidth >= 1024) setSidebarOpen(false)

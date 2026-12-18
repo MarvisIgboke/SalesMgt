@@ -280,7 +280,7 @@ export function SuppliersPage() {
         onOnboard={openCreate}
         onCreatePo={() => {
           toast.info('Draft a purchase order on the Procurement Engine.')
-          navigate('/purchasing')
+          navigate('/suppliers/purchasing')
         }}
         onAudit={() => setAuditOpen(true)}
       />
@@ -355,7 +355,7 @@ export function SuppliersPage() {
               onEdit={() => openEdit(supplier)}
               onLedger={() => setLedgerSupplier(supplier)}
               onContact={() => setContactSupplier(supplier)}
-              onCreatePo={() => navigate(`/purchasing?supplier=${supplier.id}`)}
+              onCreatePo={() => navigate(`/suppliers/purchasing?supplier=${supplier.id}`)}
             />
           ))}
         </div>

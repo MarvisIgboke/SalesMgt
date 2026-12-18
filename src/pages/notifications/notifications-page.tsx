@@ -52,9 +52,9 @@ interface CategoryMeta {
 }
 
 const CATEGORY_META: Record<NotificationCategory, CategoryMeta> = {
-  sales: { label: 'Sales & Till', icon: ReceiptText, tone: 'text-success bg-success/10', route: '/sales' },
-  inventory: { label: 'Inventory', icon: Package, tone: 'text-info bg-info/10', route: '/inventory' },
-  finance: { label: 'Finance', icon: Wallet, tone: 'text-primary bg-primary/10', route: '/finance' },
+  sales: { label: 'Sales & Till', icon: ReceiptText, tone: 'text-success bg-success/10', route: '/sales/history' },
+  inventory: { label: 'Inventory', icon: Package, tone: 'text-info bg-info/10', route: '/stock/inventory' },
+  finance: { label: 'Finance', icon: Wallet, tone: 'text-primary bg-primary/10', route: '/accounting/finance' },
   system: { label: 'System', icon: Cpu, tone: 'text-muted-foreground bg-muted', route: '/settings' },
 }
 

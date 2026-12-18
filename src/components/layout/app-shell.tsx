@@ -15,7 +15,7 @@ export function AppShell() {
     window.scrollTo({ top: 0 })
   }, [location.pathname])
 
-  const isPos = location.pathname.startsWith('/pos')
+  const isPos = location.pathname.startsWith('/sales/pos')
 
   return (
     <div className="min-h-dvh bg-background bg-grid-fade">

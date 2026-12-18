@@ -73,7 +73,7 @@ export function UserMenu() {
           <BookOpen />
           Documentation
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => navigate('/kpi-appendix')}>
+        <DropdownMenuItem onClick={() => navigate('/reports/kpi')}>
           <BookOpen />
           Statistics appendix
         </DropdownMenuItem>

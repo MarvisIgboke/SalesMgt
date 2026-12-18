@@ -238,7 +238,7 @@ export function StockTracePage() {
 
           <KpiGrid data={data} />
 
-          <ZoneMatrix data={data} onExpiry={() => navigate('/inventory/expiry')} onExport={exportProof} />
+          <ZoneMatrix data={data} onExpiry={() => navigate('/stock/expiry')} onExport={exportProof} />
 
           <LedgerStream
             group={group}
@@ -258,7 +258,7 @@ export function StockTracePage() {
             onPageChange={setPage}
           />
 
-          <ComplianceCard data={data} onExport={exportProof} onExpiry={() => navigate('/inventory/expiry')} />
+          <ComplianceCard data={data} onExport={exportProof} onExpiry={() => navigate('/stock/expiry')} />
         </>
       )}
 

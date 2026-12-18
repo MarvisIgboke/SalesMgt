@@ -178,7 +178,7 @@ export function BranchesSection() {
       lead="A business can run many branches under a single roof. Each branch has its own staff, stock and shifts, while the plan and wallet stay shared at the business level."
     >
       <Snapshot
-        path="/branches"
+        path="/staff/branches"
         active="Settings"
         legend={[
           'Each branch has a name, a short code and its assigned staff.',

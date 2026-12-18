@@ -246,7 +246,7 @@ export function ShiftDetailPage() {
     <div className="animate-fade-in space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-2.5">
-          <Button variant="ghost" size="icon" aria-label="Back to shifts" onClick={() => navigate('/shifts')}>
+          <Button variant="ghost" size="icon" aria-label="Back to shifts" onClick={() => navigate('/staff/shifts')}>
             <ChevronLeft className="h-5 w-5" />
           </Button>
           <div className="min-w-0">
@@ -315,7 +315,7 @@ export function ShiftDetailPage() {
 
           <SaleSessionsList
             sessions={detail.sale_sessions}
-            onOpen={(sessionId) => navigate(`/sale-sessions/${sessionId}`)}
+            onOpen={(sessionId) => navigate(`/sales/sessions/${sessionId}`)}
           />
 
           <DrawerJournal events={detail.journal} />
@@ -376,7 +376,7 @@ export function ShiftDetailPage() {
         onOpenChange={setZOpen}
         counted={counted}
         onPrint={printZ}
-        onBack={() => navigate('/shifts')}
+        onBack={() => navigate('/staff/shifts')}
       />
     </div>
   )

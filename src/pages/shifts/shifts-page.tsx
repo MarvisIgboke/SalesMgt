@@ -307,7 +307,7 @@ function ManagerView() {
                 />
               </div>
               <div className="flex flex-wrap items-center justify-end gap-2">
-                <Button variant="outline" onClick={() => navigate(`/shifts/${currentShift.id}`)}>
+                <Button variant="outline" onClick={() => navigate(`/staff/shifts/${currentShift.id}`)}>
                   <ArrowUpRight className="h-4 w-4" />
                   View details
                 </Button>
@@ -340,7 +340,7 @@ function ManagerView() {
               variant="outline"
               size="sm"
               className="h-9 text-primary"
-              onClick={() => navigate('/shifts/history')}
+              onClick={() => navigate('/staff/shifts/history')}
             >
               <ArrowUpRight className="h-3.5 w-3.5" />
               Shift History &amp; Audits
@@ -380,7 +380,7 @@ function ManagerView() {
                 <ShiftHistoryCard
                   key={shift.id}
                   shift={shift}
-                  onOpen={() => navigate(`/shifts/${shift.id}`)}
+                  onOpen={() => navigate(`/staff/shifts/${shift.id}`)}
                 />
               ))}
             </div>
@@ -844,7 +844,7 @@ function MySalePanel({ shift }: { shift: Shift }) {
                   Closing stock report
                 </Button>
               )}
-              <Button variant="outline" onClick={() => navigate(`/sale-sessions/${session.id}`)}>
+              <Button variant="outline" onClick={() => navigate(`/sales/sessions/${session.id}`)}>
                 <ArrowUpRight className="h-4 w-4" />
                 View my sale
               </Button>

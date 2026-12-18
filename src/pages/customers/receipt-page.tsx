@@ -51,7 +51,7 @@ export function CustomerReceiptPage() {
           {doc.invoice_reference && (
             <Button variant="outline" size="sm" onClick={() => {
               const match = doc.invoice_reference?.match(/\d+$/)
-              navigate(match ? `/customer-invoices/${match[0]}` : '/customer-invoices')
+              navigate(match ? `/customers/invoices/${match[0]}` : '/customers/invoices')
             }}>
               <ArrowLeft className="h-4 w-4" /> Invoice
             </Button>

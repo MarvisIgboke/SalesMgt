@@ -87,7 +87,7 @@ export function SupplierPaymentDetailPage() {
       <PageHeader title={pay.reference} description={`Payment to ${pay.supplier_name ?? 'supplier'}`}>
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={pay.status} />
-          <Button variant="outline" size="sm" onClick={() => navigate('/supplier-payables')}><ArrowLeft className="h-4 w-4" /> Payables</Button>
+          <Button variant="outline" size="sm" onClick={() => navigate('/suppliers/payables')}><ArrowLeft className="h-4 w-4" /> Payables</Button>
           {pay.receipt_id && (
             <>
               <Button variant="outline" size="sm" onClick={() => setReceiptOpen(true)}><FileText className="h-4 w-4" /> View receipt</Button>

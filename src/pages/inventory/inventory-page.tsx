@@ -222,8 +222,8 @@ export function InventoryPage() {
       <QuickActions
         canAdjust={canAdjust}
         onAdjust={() => openAdjust()}
-        onTransfer={() => navigate('/inventory/trace')}
-        onExpiry={() => navigate('/inventory/expiry')}
+        onTransfer={() => navigate('/stock/trace')}
+        onExpiry={() => navigate('/stock/expiry')}
         onMovements={() => setSegment('movements')}
       />
 

@@ -311,7 +311,7 @@ export function PosPage() {
             <ShieldAlert className="h-4 w-4" />
             No shift is open. A manager must open a shift before sales can be taken.
           </span>
-          <Link to="/shifts" className="text-xs font-semibold text-destructive underline-offset-2 hover:underline">
+          <Link to="/staff/shifts" className="text-xs font-semibold text-destructive underline-offset-2 hover:underline">
             Go to shifts
           </Link>
         </div>
@@ -323,7 +323,7 @@ export function PosPage() {
             <ShieldAlert className="h-4 w-4" />
             Open your sale before taking payments.
           </span>
-          <Link to="/shifts" className="text-xs font-semibold text-destructive underline-offset-2 hover:underline">
+          <Link to="/staff/shifts" className="text-xs font-semibold text-destructive underline-offset-2 hover:underline">
             Open sale
           </Link>
         </div>

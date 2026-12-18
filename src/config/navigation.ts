@@ -37,7 +37,7 @@ export interface NavItem {
   label: string
   path: string
   icon: LucideIcon
-  section: 'management' | 'operations' | 'finance' | 'people' | 'system' | 'platform'
+  section: 'sales' | 'stock' | 'customers' | 'staff' | 'suppliers' | 'accounting' | 'power' | 'reports' | 'system'
   description?: string
   badge?: NavBadge
   superAdminOnly?: boolean
@@ -60,88 +60,113 @@ export interface NavSection {
 
 export const navSections: NavSection[] = [
   {
-    id: 'management',
-    title: 'Management',
+    id: 'sales',
+    title: 'Sales Mgt',
     items: [
-      { label: 'Store Home', path: '/mini', icon: Store, section: 'management', permissions: ['dashboard.view'], miniOnly: true },
-      { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, section: 'management', permissions: ['dashboard.view'] },
-      { label: 'POS / Sales', path: '/pos', icon: ShoppingCart, section: 'management', permissions: ['sales.create'] },
-      { label: 'Sales History', path: '/sales', icon: ReceiptText, section: 'management', permissions: ['sales.view'] },
-      { label: 'Finance', path: '/finance', icon: Wallet, section: 'management', permissions: ['finance.view', 'finance.payment_approve', 'finance.payment_reject', 'finance.reconcile'], badge: { key: 'pendingFinance', variant: 'primary' } },
-      { label: 'Financial Audits', path: '/financial-audits', icon: ClipboardCheck, section: 'management', permissions: ['finance_audit.view'] },
+      { label: 'POS / Sales', path: '/sales/pos', icon: ShoppingCart, section: 'sales', permissions: ['sales.create'] },
+      { label: 'Sales History', path: '/sales/history', icon: ReceiptText, section: 'sales', permissions: ['sales.view'] },
     ],
   },
   {
-    id: 'operations',
-    title: 'Operations',
+    id: 'stock',
+    title: 'Stock / Store Mgt',
     items: [
-      { label: 'Products', path: '/products', icon: Package, section: 'operations', permissions: ['products.view', 'sales.create'] },
-      { label: 'Catalog', path: '/catalog', icon: Tags, section: 'operations', permissions: ['products.view', 'products.create', 'products.edit'] },
-      { label: 'Departments', path: '/departments', icon: Layers, section: 'operations', permissions: ['departments.view'] },
-      { label: 'Central Store', path: '/store', icon: Store, section: 'operations', permissions: ['store.view'] },
-      { label: 'Inventory', path: '/inventory', icon: Boxes, section: 'operations', permissions: ['inventory.view'], badge: { key: 'lowStock', variant: 'warning' } },
-      { label: 'Adjust Audit Trail', path: '/inventory/adjustments', icon: ClipboardList, section: 'operations', permissions: ['inventory.view'], badge: { key: 'pendingInventory', variant: 'primary' } },
-      { label: 'Auditor Reports', path: '/audits', icon: ClipboardCheck, section: 'operations', permissions: ['audit.view'] },
-      { label: 'Stock Trace', path: '/inventory/trace', icon: History, section: 'operations', permissions: ['inventory.view'] },
-      { label: 'Expiry Manager', path: '/inventory/expiry', icon: CalendarClock, section: 'operations', permissions: ['inventory.view'], badge: { key: 'expiring', variant: 'destructive' } },
-      { label: 'Purchasing', path: '/purchasing', icon: ShoppingBag, section: 'operations', permissions: ['purchases.create', 'purchases.approve', 'purchases.receive'] },
-      { label: 'Suppliers', path: '/suppliers', icon: Truck, section: 'operations', permissions: ['purchases.create', 'purchases.approve', 'purchases.receive'] },
-      { label: 'Supplier Payables', path: '/supplier-payables', icon: ReceiptText, section: 'operations', permissions: ['purchases.create', 'purchases.approve'] },
-      { label: 'Supplier Ledger', path: '/supplier-ledger', icon: BookOpen, section: 'operations', permissions: ['purchases.create', 'purchases.approve', 'audit.view'] },
-      { label: 'Printers', path: '/printers', icon: Printer, section: 'operations', permissions: ['printers.view'] },
-      { label: 'Power Tracker', path: '/power', icon: Zap, section: 'operations', permissions: ['power.view'] },
+      { label: 'Store Home', path: '/mini', icon: Store, section: 'stock', permissions: ['dashboard.view'], miniOnly: true },
+      { label: 'Central Store', path: '/stock/store', icon: Store, section: 'stock', permissions: ['store.view'] },
+      { label: 'Products', path: '/stock/products', icon: Package, section: 'stock', permissions: ['products.view', 'sales.create'] },
+      { label: 'Catalog', path: '/stock/catalog', icon: Tags, section: 'stock', permissions: ['products.view', 'products.create', 'products.edit'] },
+      { label: 'Inventory', path: '/stock/inventory', icon: Boxes, section: 'stock', permissions: ['inventory.view'], badge: { key: 'lowStock', variant: 'warning' } },
+      { label: 'Adjust Audit Trail', path: '/stock/adjustments', icon: ClipboardList, section: 'stock', permissions: ['inventory.view'], badge: { key: 'pendingInventory', variant: 'primary' } },
+      { label: 'Auditor Reports', path: '/stock/audits', icon: ClipboardCheck, section: 'stock', permissions: ['audit.view'] },
+      { label: 'Stock Trace', path: '/stock/trace', icon: History, section: 'stock', permissions: ['inventory.view'] },
+      { label: 'Expiry Manager', path: '/stock/expiry', icon: CalendarClock, section: 'stock', permissions: ['inventory.view'], badge: { key: 'expiring', variant: 'destructive' } },
+      { label: 'Printers', path: '/stock/printers', icon: Printer, section: 'stock', permissions: ['printers.view'] },
     ],
   },
   {
-    id: 'finance',
-    title: 'Finance & People',
+    id: 'customers',
+    title: 'Customer Mgt',
     items: [
-      { label: 'Expenses', path: '/expenses', icon: ReceiptText, section: 'finance', permissions: ['expenses.create', 'expenses.approve', 'finance.view'] },
-      { label: 'Branches', path: '/branches', icon: Building2, section: 'people', permissions: ['staff.edit'] },
-      { label: 'Staff', path: '/staff', icon: UserCog, section: 'people', permissions: ['staff.view'] },
-      { label: 'HR', path: '/hr', icon: UserCog, section: 'people', permissions: ['hr.view'] },
-      { label: 'My EOD', path: '/staff-eod', icon: ClipboardCheck, section: 'people', permissions: ['staff_eod.view'] },
-      { label: 'Shifts', path: '/shifts', icon: Clock4, section: 'people', permissions: ['shifts.view', 'shifts.operate'] },
-      { label: 'Customers', path: '/customers', icon: Users, section: 'people', permissions: ['customers.view', 'sales.create'] },
-      { label: 'Customer Sessions', path: '/customer-sessions', icon: Layers, section: 'people', permissions: ['customer_session.view'] },
-      { label: 'Customer Invoices', path: '/customer-invoices', icon: FileText, section: 'people', permissions: ['customer_invoice.view'] },
-      { label: 'Customer Ledger', path: '/customer-ledger', icon: BookOpen, section: 'people', permissions: ['customer_ledger.view'] },
+      { label: 'Customers', path: '/customers', icon: Users, section: 'customers', permissions: ['customers.view', 'sales.create'] },
+      { label: 'Customer Sessions', path: '/customers/sessions', icon: Layers, section: 'customers', permissions: ['customer_session.view'] },
+      { label: 'Customer Invoices', path: '/customers/invoices', icon: FileText, section: 'customers', permissions: ['customer_invoice.view'] },
+      { label: 'Customer Ledger', path: '/customers/ledger', icon: BookOpen, section: 'customers', permissions: ['customer_ledger.view'] },
+    ],
+  },
+  {
+    id: 'staff',
+    title: 'Staffs Mgt',
+    items: [
+      { label: 'Staff', path: '/staff', icon: UserCog, section: 'staff', permissions: ['staff.view'] },
+      { label: 'HR', path: '/staff/hr', icon: UserCog, section: 'staff', permissions: ['hr.view'] },
+      { label: 'My EOD', path: '/staff/eod', icon: ClipboardCheck, section: 'staff', permissions: ['staff_eod.view'] },
+      { label: 'Shifts', path: '/staff/shifts', icon: Clock4, section: 'staff', permissions: ['shifts.view', 'shifts.operate'] },
+      { label: 'Branches', path: '/staff/branches', icon: Building2, section: 'staff', permissions: ['staff.edit'] },
+      { label: 'Departments', path: '/staff/departments', icon: Layers, section: 'staff', permissions: ['departments.view'] },
+    ],
+  },
+  {
+    id: 'suppliers',
+    title: 'Suppliers / PO Mgt',
+    items: [
+      { label: 'Purchasing', path: '/suppliers/purchasing', icon: ShoppingBag, section: 'suppliers', permissions: ['purchases.create', 'purchases.approve', 'purchases.receive'] },
+      { label: 'Suppliers', path: '/suppliers', icon: Truck, section: 'suppliers', permissions: ['purchases.create', 'purchases.approve', 'purchases.receive'] },
+      { label: 'Supplier Payables', path: '/suppliers/payables', icon: ReceiptText, section: 'suppliers', permissions: ['purchases.create', 'purchases.approve'] },
+      { label: 'Supplier Ledger', path: '/suppliers/ledger', icon: BookOpen, section: 'suppliers', permissions: ['purchases.create', 'purchases.approve', 'audit.view'] },
+    ],
+  },
+  {
+    id: 'accounting',
+    title: 'Accounting Module',
+    items: [
+      { label: 'Accounting', path: '/accounting', icon: Landmark, section: 'accounting', permissions: ['accounting.view', 'income.view'] },
+      { label: 'Accounting Core', path: '/accounting/journal', icon: Scale, section: 'accounting', permissions: ['journal.view'] },
+      { label: 'Finance', path: '/accounting/finance', icon: Wallet, section: 'accounting', permissions: ['finance.view', 'finance.payment_approve', 'finance.payment_reject', 'finance.reconcile'], badge: { key: 'pendingFinance', variant: 'primary' } },
+      { label: 'Financial Audits', path: '/accounting/audits', icon: ClipboardCheck, section: 'accounting', permissions: ['finance_audit.view'] },
+      { label: 'Expenses', path: '/accounting/expenses', icon: ReceiptText, section: 'accounting', permissions: ['expenses.create', 'expenses.approve', 'finance.view'] },
+    ],
+  },
+  {
+    id: 'power',
+    title: 'Power Source Time Tracker',
+    items: [
+      { label: 'Power Tracker', path: '/power', icon: Zap, section: 'power', permissions: ['power.view'] },
+    ],
+  },
+  {
+    id: 'reports',
+    title: 'Reports',
+    items: [
+      { label: 'Report Centre', path: '/reports/hub', icon: FileBarChart, section: 'reports', permissions: ['report.view'] },
+      { label: 'Performance Analysis', path: '/reports/performance', icon: BarChart3, section: 'reports', permissions: ['reports.view', 'dashboard.view'] },
+      { label: 'Financial Report', path: '/reports/financial', icon: Landmark, section: 'reports', permissions: ['reports.view'] },
+      { label: 'End of Day Report', path: '/reports/end-of-day', icon: FileText, section: 'reports', permissions: ['reports.view'] },
+      { label: 'KPI Appendix', path: '/reports/kpi', icon: BookOpen, section: 'reports' },
     ],
   },
   {
     id: 'system',
     title: 'System',
     items: [
-      { label: 'Report Centre', path: '/reports/hub', icon: FileBarChart, section: 'system', permissions: ['report.view'] },
-      { label: 'Performance Analysis', path: '/performance', icon: BarChart3, section: 'system', permissions: ['reports.view', 'dashboard.view'] },
-      { label: 'Accounting', path: '/accounting', icon: Landmark, section: 'system', permissions: ['accounting.view', 'income.view'] },
-      { label: 'Accounting Core', path: '/accounting/journal', icon: Scale, section: 'system', permissions: ['journal.view'] },
-      { label: 'KPI Appendix', path: '/kpi-appendix', icon: BookOpen, section: 'system' },
-      { label: 'Financial Report', path: '/reports/financial', icon: Landmark, section: 'system', permissions: ['reports.view'] },
-      { label: 'End of Day Report', path: '/reports/end-of-day', icon: FileText, section: 'system', permissions: ['reports.view'] },
-      { label: 'Receipt Settings', path: '/settings/receipt', icon: ReceiptText, section: 'system', permissions: ['settings.receipt'] },
+      { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, section: 'system', permissions: ['dashboard.view'] },
       { label: 'Notifications', path: '/notifications', icon: Bell, section: 'system', permissions: ['notifications.view'] },
       { label: 'Subscription', path: '/subscription', icon: CreditCard, section: 'system', permissions: ['subscription.view'] },
       { label: 'Resource Allocation', path: '/subscription/allocation', icon: Layers, section: 'system', permissions: ['subscription.manage'] },
+      { label: 'Receipt Settings', path: '/settings/receipt', icon: ReceiptText, section: 'system', permissions: ['settings.receipt'] },
       { label: 'Settings', path: '/settings', icon: Settings, section: 'system', permissions: ['wallet.manage', 'staff.permissions'] },
-    ],
-  },
-  {
-    id: 'platform',
-    title: 'Platform',
-    items: [
-      { label: 'Businesses', path: '/businesses', icon: Building2, section: 'platform', superAdminOnly: true },
-      { label: 'Plans', path: '/subscription/plans', icon: Gem, section: 'platform', superAdminOnly: true },
-      { label: 'Invoices', path: '/invoices', icon: ReceiptText, section: 'platform', superAdminOnly: true },
-      { label: 'Users', path: '/users', icon: Users, section: 'platform', superAdminOnly: true },
+      { label: 'Businesses', path: '/businesses', icon: Building2, section: 'system', superAdminOnly: true },
+      { label: 'Plans', path: '/subscription/plans', icon: Gem, section: 'system', superAdminOnly: true },
+      { label: 'Invoices', path: '/invoices', icon: ReceiptText, section: 'system', superAdminOnly: true },
+      { label: 'Users', path: '/users', icon: Users, section: 'system', superAdminOnly: true },
     ],
   },
 ]
 
 /** Paths kept when the business switches to mini store mode. */
 export const MINI_PATHS = [
-  '/mini', '/pos', '/sales', '/products', '/store', '/inventory', '/customers',
-  '/expenses', '/staff-eod', '/reports/end-of-day', '/settings',
+  '/mini', '/sales/pos', '/sales/history', '/stock/products', '/stock/store',
+  '/stock/inventory', '/customers', '/accounting/expenses', '/staff/eod',
+  '/reports/end-of-day', '/settings',
 ]
 
 /** Filter the navigation down to the essential store workflows. */
@@ -188,8 +213,8 @@ export function navSectionTitleForPath(path: string): string | null {
 
 export const primaryActions = [
   { label: 'Dashboard', path: '/dashboard' },
-  { label: 'POS', path: '/pos' },
-  { label: 'Products', path: '/products' },
+  { label: 'POS', path: '/sales/pos' },
+  { label: 'Products', path: '/stock/products' },
   { label: 'Customers', path: '/customers' },
   { label: 'Reports', path: '/reports' },
 ]

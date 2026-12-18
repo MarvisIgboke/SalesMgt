@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from 'react'
-import { createBrowserRouter } from 'react-router-dom'
+import { createBrowserRouter, Navigate, useParams } from 'react-router-dom'
 import { AppShell } from '@/components/layout/app-shell'
 import { AuthBootstrap } from './auth-bootstrap'
 import { RequireAuth, RedirectIfAuthed } from './guards'
@@ -228,6 +228,14 @@ const JournalPage = lazy(() =>
   import('@/pages/accounting/journal-page').then((m) => ({ default: m.JournalPage })),
 )
 
+/** Redirects a legacy detail URL to the new module-prefixed list/detail path. */
+function LegacyRedirect({ to }: { to: string }) {
+  const params = useParams()
+  const suffix = Object.values(params).filter(Boolean).join('/')
+
+  return <Navigate to={suffix ? `${to}/${suffix}` : to} replace />
+}
+
 export const router = createBrowserRouter([
   {
     element: <AuthBootstrap />,
@@ -316,7 +324,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/store',
+                path: '/stock/store',
                 element: (
                   <Page variant="cards">
                     <StorePage />
@@ -324,7 +332,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/hr',
+                path: '/staff/hr',
                 element: (
                   <Page variant="cards">
                     <HrPage />
@@ -332,7 +340,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/hr/employees/:id',
+                path: '/staff/hr/employees/:id',
                 element: (
                   <Page variant="cards">
                     <EmployeePage />
@@ -348,7 +356,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/pos',
+                path: '/sales/pos',
                 element: (
                   <Page variant="cards">
                     <PosPage />
@@ -356,7 +364,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/sales',
+                path: '/sales/history',
                 element: (
                   <Page variant="cards">
                     <SalesHistoryPage />
@@ -364,7 +372,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/sales/:id',
+                path: '/sales/history/:id',
                 element: (
                   <Page variant="cards">
                     <SaleDetailPage />
@@ -372,7 +380,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/products',
+                path: '/stock/products',
                 element: (
                   <Page variant="cards">
                     <ProductsPage />
@@ -380,7 +388,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/catalog',
+                path: '/stock/catalog',
                 element: (
                   <Page variant="cards">
                     <CatalogPage />
@@ -388,7 +396,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/departments',
+                path: '/staff/departments',
                 element: (
                   <Page variant="cards">
                     <DepartmentsPage />
@@ -396,7 +404,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/inventory',
+                path: '/stock/inventory',
                 element: (
                   <Page variant="cards">
                     <InventoryPage />
@@ -404,7 +412,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/inventory/trace',
+                path: '/stock/trace',
                 element: (
                   <Page variant="cards">
                     <StockTracePage />
@@ -412,7 +420,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/inventory/adjustments',
+                path: '/stock/adjustments',
                 element: (
                   <Page variant="cards">
                     <AdjustmentTrailPage />
@@ -420,7 +428,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/inventory/expiry',
+                path: '/stock/expiry',
                 element: (
                   <Page variant="cards">
                     <ExpiryPage />
@@ -436,7 +444,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/purchasing',
+                path: '/suppliers/purchasing',
                 element: (
                   <Page variant="cards">
                     <PurchasingPage />
@@ -452,7 +460,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/printers',
+                path: '/stock/printers',
                 element: (
                   <Page variant="cards">
                     <PrintersPage />
@@ -460,7 +468,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/finance',
+                path: '/accounting/finance',
                 element: (
                   <Page variant="cards">
                     <FinancePage />
@@ -468,7 +476,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/expenses',
+                path: '/accounting/expenses',
                 element: (
                   <Page variant="cards">
                     <ExpensesPage />
@@ -484,7 +492,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/branches',
+                path: '/staff/branches',
                 element: (
                   <Page variant="cards">
                     <BranchesPage />
@@ -492,7 +500,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/shifts',
+                path: '/staff/shifts',
                 element: (
                   <Page variant="cards">
                     <ShiftsPage />
@@ -500,7 +508,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/shifts/history',
+                path: '/staff/shifts/history',
                 element: (
                   <Page variant="cards">
                     <ShiftHistoryPage />
@@ -508,7 +516,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/shifts/:id',
+                path: '/staff/shifts/:id',
                 element: (
                   <Page variant="cards">
                     <ShiftDetailPage />
@@ -516,7 +524,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/sale-sessions/:id',
+                path: '/sales/sessions/:id',
                 element: (
                   <Page variant="cards">
                     <SaleSessionPage />
@@ -644,7 +652,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/kpi-appendix',
+                path: '/reports/kpi',
                 element: (
                   <Page variant="cards">
                     <KpiAppendixPage />
@@ -676,7 +684,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/performance',
+                path: '/reports/performance',
                 element: (
                   <Page variant="cards">
                     <PerformancePage />
@@ -684,7 +692,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/audits',
+                path: '/stock/audits',
                 element: (
                   <Page variant="cards">
                     <AuditsPage />
@@ -692,7 +700,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/financial-audits',
+                path: '/accounting/audits',
                 element: (
                   <Page variant="cards">
                     <FinancialAuditsPage />
@@ -708,7 +716,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/customer-sessions',
+                path: '/customers/sessions',
                 element: (
                   <Page variant="cards">
                     <CustomerSessionsPage />
@@ -716,7 +724,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/customer-sessions/:id',
+                path: '/customers/sessions/:id',
                 element: (
                   <Page variant="cards">
                     <CustomerSessionDetailPage />
@@ -724,7 +732,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/customer-invoices',
+                path: '/customers/invoices',
                 element: (
                   <Page variant="cards">
                     <CustomerInvoicesPage />
@@ -732,7 +740,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/customer-invoices/:id',
+                path: '/customers/invoices/:id',
                 element: (
                   <Page variant="cards">
                     <CustomerInvoiceDetailPage />
@@ -740,7 +748,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/customer-ledger',
+                path: '/customers/ledger',
                 element: (
                   <Page variant="cards">
                     <CustomerLedgerPage />
@@ -748,7 +756,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/supplier-payables',
+                path: '/suppliers/payables',
                 element: (
                   <Page variant="cards">
                     <SupplierPayablesPage />
@@ -756,7 +764,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/supplier-invoices/:id',
+                path: '/suppliers/invoices/:id',
                 element: (
                   <Page variant="cards">
                     <SupplierInvoiceDetailPage />
@@ -764,7 +772,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/supplier-payments/:id',
+                path: '/suppliers/payments/:id',
                 element: (
                   <Page variant="cards">
                     <SupplierPaymentDetailPage />
@@ -772,7 +780,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/supplier-ledger',
+                path: '/suppliers/ledger',
                 element: (
                   <Page variant="cards">
                     <SupplierLedgerPage />
@@ -780,7 +788,7 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/staff-eod',
+                path: '/staff/eod',
                 element: (
                   <Page variant="cards">
                     <StaffEodPage />
@@ -788,13 +796,51 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/customer-receipts/:id',
+                path: '/customers/receipts/:id',
                 element: (
                   <Page variant="cards">
                     <CustomerReceiptPage />
                   </Page>
                 ),
               },
+              // Legacy URLs redirected to the new module-prefixed paths.
+              { path: '/pos', element: <Navigate to="/sales/pos" replace /> },
+              { path: '/sales', element: <Navigate to="/sales/history" replace /> },
+              { path: '/sales/:id', element: <LegacyRedirect to="/sales/history" /> },
+              { path: '/sale-sessions/:id', element: <LegacyRedirect to="/sales/sessions" /> },
+              { path: '/customer-receipts/:id', element: <LegacyRedirect to="/customers/receipts" /> },
+              { path: '/store', element: <Navigate to="/stock/store" replace /> },
+              { path: '/products', element: <Navigate to="/stock/products" replace /> },
+              { path: '/catalog', element: <Navigate to="/stock/catalog" replace /> },
+              { path: '/inventory', element: <Navigate to="/stock/inventory" replace /> },
+              { path: '/inventory/trace', element: <Navigate to="/stock/trace" replace /> },
+              { path: '/inventory/adjustments', element: <Navigate to="/stock/adjustments" replace /> },
+              { path: '/inventory/expiry', element: <Navigate to="/stock/expiry" replace /> },
+              { path: '/printers', element: <Navigate to="/stock/printers" replace /> },
+              { path: '/customer-sessions', element: <Navigate to="/customers/sessions" replace /> },
+              { path: '/customer-sessions/:id', element: <LegacyRedirect to="/customers/sessions" /> },
+              { path: '/customer-invoices', element: <Navigate to="/customers/invoices" replace /> },
+              { path: '/customer-invoices/:id', element: <LegacyRedirect to="/customers/invoices" /> },
+              { path: '/customer-ledger', element: <Navigate to="/customers/ledger" replace /> },
+              { path: '/purchasing', element: <Navigate to="/suppliers/purchasing" replace /> },
+              { path: '/supplier-payables', element: <Navigate to="/suppliers/payables" replace /> },
+              { path: '/supplier-invoices/:id', element: <LegacyRedirect to="/suppliers/invoices" /> },
+              { path: '/supplier-payments/:id', element: <LegacyRedirect to="/suppliers/payments" /> },
+              { path: '/supplier-ledger', element: <Navigate to="/suppliers/ledger" replace /> },
+              { path: '/hr', element: <Navigate to="/staff/hr" replace /> },
+              { path: '/hr/employees/:id', element: <LegacyRedirect to="/staff/hr/employees" /> },
+              { path: '/staff-eod', element: <Navigate to="/staff/eod" replace /> },
+              { path: '/shifts', element: <Navigate to="/staff/shifts" replace /> },
+              { path: '/shifts/history', element: <Navigate to="/staff/shifts/history" replace /> },
+              { path: '/shifts/:id', element: <LegacyRedirect to="/staff/shifts" /> },
+              { path: '/branches', element: <Navigate to="/staff/branches" replace /> },
+              { path: '/departments', element: <Navigate to="/staff/departments" replace /> },
+              { path: '/finance', element: <Navigate to="/accounting/finance" replace /> },
+              { path: '/expenses', element: <Navigate to="/accounting/expenses" replace /> },
+              { path: '/financial-audits', element: <Navigate to="/accounting/audits" replace /> },
+              { path: '/audits', element: <Navigate to="/stock/audits" replace /> },
+              { path: '/performance', element: <Navigate to="/reports/performance" replace /> },
+              { path: '/kpi-appendix', element: <Navigate to="/reports/kpi" replace /> },
               {
                 path: '*',
                 element: (

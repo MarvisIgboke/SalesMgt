@@ -128,12 +128,12 @@ export function CustomerLedgerPage() {
                 actions={
                   <div className="flex gap-2">
                     {row.customer_session_id && (
-                      <Button variant="ghost" size="sm" onClick={() => navigate(`/customer-sessions/${row.customer_session_id}`)}>
+                      <Button variant="ghost" size="sm" onClick={() => navigate(`/customers/sessions/${row.customer_session_id}`)}>
                         Session
                       </Button>
                     )}
                     {row.invoice_id && (
-                      <Button variant="ghost" size="sm" onClick={() => navigate(`/customer-invoices/${row.invoice_id}`)}>
+                      <Button variant="ghost" size="sm" onClick={() => navigate(`/customers/invoices/${row.invoice_id}`)}>
                         Invoice
                       </Button>
                     )}

@@ -78,7 +78,7 @@ export function FinanceSection() {
       lead="Finance brings approvals, cash reconciliation, receivables and payables into one audited workspace, so money moving through the business is always accounted for."
     >
       <Snapshot
-        path="/finance"
+        path="/accounting/finance"
         active="Finance"
         legend={[
           'Approvals queue lists requests that need authorising, such as credit limits or voids.',
@@ -139,7 +139,7 @@ export function ExpensesSection() {
       lead="Record operating expenses with categories and receipts, route the larger ones for approval, and see how much of the month's spend is cleared versus pending."
     >
       <Snapshot
-        path="/expenses"
+        path="/accounting/expenses"
         active="Finance"
         legend={[
           'Tiles summarise month-to-date spend, what is awaiting sign-off and what has cleared.',

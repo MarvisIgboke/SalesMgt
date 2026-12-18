@@ -224,7 +224,7 @@ export function HrPage() {
                   { label: 'Salary', value: formatCurrency(employee.salary), mono: true },
                 ]}
                 actions={
-                  <Button variant="ghost" size="sm" onClick={() => navigate(`/hr/employees/${employee.user_id}`)}>
+                  <Button variant="ghost" size="sm" onClick={() => navigate(`/staff/hr/employees/${employee.user_id}`)}>
                     Open profile
                   </Button>
                 }

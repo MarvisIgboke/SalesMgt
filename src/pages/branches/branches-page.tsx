@@ -280,9 +280,9 @@ export function BranchesPage() {
         onProvision={openCreate}
         onPriceSync={() => {
           toast.info('Opening the catalog for a global price sync.')
-          navigate('/catalog')
+          navigate('/stock/catalog')
         }}
-        onTransfer={() => navigate('/inventory')}
+        onTransfer={() => navigate('/stock/inventory')}
       />
 
       <div className="flex items-center gap-2">
@@ -349,8 +349,8 @@ export function BranchesPage() {
               branch={branch}
               canManage={canManage}
               onDashboard={() => navigate('/dashboard')}
-              onRoster={() => navigate('/shifts')}
-              onStock={() => navigate('/inventory')}
+              onRoster={() => navigate('/staff/shifts')}
+              onStock={() => navigate('/stock/inventory')}
               onEdit={() => openEdit(branch)}
               onDelete={() => setDeleting(branch)}
             />
