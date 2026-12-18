@@ -1,13 +1,17 @@
 import type {
   BalanceSheet,
   BalanceSheetLine,
+  AccountLedger,
   GeneralLedger,
+  JournalEntry,
   ProfitAndLoss,
   TrialBalance,
 } from '@/lib/api/endpoints/accounting-core'
 import type { PettyCashStatement } from '@/lib/api/endpoints/petty-cash'
 import type { BankSummary } from '@/lib/api/endpoints/bank-reconciliation'
 import type { BudgetReport } from '@/lib/api/endpoints/budgets'
+import type { DepreciationRow } from '@/lib/api/endpoints/fixed-assets'
+import type { ReportPack } from '@/lib/api/endpoints/report-pack'
 import { downloadTextImage } from '@/lib/image-export'
 import { downloadPdf } from '@/lib/pdf'
 import { formatCurrency, formatDate, formatNumber } from '@/lib/utils'
@@ -241,6 +245,109 @@ export function budgetReportLines(report: BudgetReport, meta: AccountingDocument
   lines.push(row('TOTAL BUDGET', formatCurrency(report.total_budget)))
   lines.push(row('TOTAL ACTUAL', formatCurrency(report.total_actual)))
   lines.push(row('TOTAL VARIANCE', formatCurrency(report.total_variance)))
+  return footer(lines)
+}
+
+export function depreciationScheduleLines(rows: DepreciationRow[], period: string, meta: AccountingDocumentMeta = {}): string[] {
+  const lines = header('Depreciation Schedule', `Period ${formatDate(period)}`, meta)
+  lines.push(`${'CODE'.padEnd(11)}${'ASSET'.padEnd(22)}${'COST'.padStart(12)}${'ACC DEP'.padStart(12)}${'NBV'.padStart(12)}${'CHARGE'.padStart(12)}`)
+  lines.push('-'.repeat(WIDTH))
+
+  rows.forEach((row) => {
+    lines.push(
+      row.code.padEnd(11) +
+      row.name.slice(0, 22).padEnd(22) +
+      formatNumber(row.cost).padStart(12) +
+      formatNumber(row.accumulated_depreciation).padStart(12) +
+      formatNumber(row.net_book_value).padStart(12) +
+      formatNumber(row.amount).padStart(12),
+    )
+  })
+
+  lines.push('-'.repeat(WIDTH))
+  lines.push(row('TOTAL CHARGE', formatCurrency(rows.reduce((sum, row) => sum + row.amount, 0))))
+  return footer(lines)
+}
+
+export function reportPackLines(pack: ReportPack, meta: AccountingDocumentMeta = {}): string[] {
+  const lines: string[] = [
+    center('SalesMgt Period-End Report Pack'),
+    center(`${formatDate(pack.period)} to ${formatDate(pack.period_end)}`),
+    center(`Generated ${formatDate(pack.generated_at.slice(0, 10))}`),
+    center(`Period status: ${pack.close?.status ?? 'open'}`),
+    row('Close checks', `${pack.checklist.filter((item) => item.status === 'completed').length} / ${pack.checklist.length} completed`),
+  ]
+
+  const separator = () => {
+    lines.push('')
+    lines.push('='.repeat(WIDTH))
+    lines.push('')
+  }
+
+  separator()
+  lines.push(...trialBalanceLines(pack.trial_balance, meta))
+  separator()
+  lines.push(...balanceSheetLines(pack.balance_sheet, meta))
+  separator()
+  lines.push(...profitAndLossLines(pack.profit_and_loss, meta))
+  separator()
+  lines.push(...budgetReportLines(pack.budget, meta))
+  pack.bank_reconciliations.forEach((summary) => {
+    separator()
+    lines.push(...bankSummaryLines(summary, meta))
+  })
+  if (pack.depreciation.length > 0) {
+    separator()
+    lines.push(...depreciationScheduleLines(pack.depreciation, pack.period, meta))
+  }
+
+  return lines
+}
+
+export function journalEntryLines(entry: JournalEntry, meta: AccountingDocumentMeta = {}): string[] {
+  const lines = header(`Journal ${entry.reference}`, formatDate(entry.entry_date), meta)
+  lines.push(row('Description', entry.description ?? '—'))
+  lines.push(row('Status', entry.status))
+  lines.push('-'.repeat(WIDTH))
+  lines.push(`${'CODE'.padEnd(9)}${'ACCOUNT'.padEnd(24)}${'DEBIT'.padStart(12)}${'CREDIT'.padStart(12)}`)
+  lines.push('-'.repeat(WIDTH))
+
+  const entryLines = entry.lines ?? []
+  entryLines.forEach((line) => {
+    lines.push(
+      (line.account_code ?? '').padEnd(9) +
+      (line.account_name ?? '').slice(0, 24).padEnd(24) +
+      (line.debit > 0 ? formatNumber(line.debit) : '—').padStart(12) +
+      (line.credit > 0 ? formatNumber(line.credit) : '—').padStart(12),
+    )
+  })
+
+  lines.push('-'.repeat(WIDTH))
+  lines.push(row('TOTAL DEBIT', formatCurrency(entry.total_debit)))
+  lines.push(row('TOTAL CREDIT', formatCurrency(entry.total_credit)))
+  return footer(lines)
+}
+
+export function accountLedgerLines(ledger: AccountLedger, meta: AccountingDocumentMeta = {}): string[] {
+  const lines = header(`Account Ledger - ${ledger.account.code} ${ledger.account.name}`, `As of ${formatDate(new Date().toISOString())}`, meta)
+  lines.push(`${'DATE'.padEnd(12)}${'REFERENCE'.padEnd(16)}${'DETAILS'.padEnd(20)}${'DEBIT'.padStart(12)}${'CREDIT'.padStart(12)}${'BALANCE'.padStart(12)}`)
+  lines.push('-'.repeat(WIDTH))
+
+  ledger.rows.forEach((row) => {
+    lines.push(
+      row.date.padEnd(12) +
+      row.reference.slice(0, 16).padEnd(16) +
+      (row.description ?? '').slice(0, 20).padEnd(20) +
+      (row.debit > 0 ? formatNumber(row.debit) : '—').padStart(12) +
+      (row.credit > 0 ? formatNumber(row.credit) : '—').padStart(12) +
+      formatNumber(row.balance).padStart(12),
+    )
+  })
+
+  lines.push('-'.repeat(WIDTH))
+  lines.push(row('TOTAL DEBIT', formatCurrency(ledger.total_debit)))
+  lines.push(row('TOTAL CREDIT', formatCurrency(ledger.total_credit)))
+  lines.push(row('CLOSING BALANCE', formatCurrency(ledger.closing_balance)))
   return footer(lines)
 }
 

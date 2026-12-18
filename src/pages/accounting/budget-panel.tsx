@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, FileText, ImageIcon, Plus, Printer, X } from 'lucide-react'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
+import { BarChart, ChartCard, type ChartDatum } from '@/components/charts/charts'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -108,6 +109,12 @@ export function BudgetPanel() {
 
   const data = report.data?.data
   const plAccounts = (accounts.data?.data ?? []).filter((account: Account) => ['income', 'expense'].includes(account.type))
+  const budgetBars: ChartDatum[] = (data?.rows ?? []).map((row) => ({
+    label: row.code, value: row.budget, color: 'hsl(var(--primary))',
+  }))
+  const actualBars: ChartDatum[] = (data?.rows ?? []).map((row) => ({
+    label: row.code, value: row.actual, color: 'hsl(var(--success))',
+  }))
 
   return (
     <div className="space-y-4">
@@ -209,6 +216,16 @@ export function BudgetPanel() {
               </div>
             </CardContent>
           </Card>
+          {budgetBars.length > 0 && (
+            <div className="grid gap-3 lg:grid-cols-2">
+              <ChartCard title="Budget by account" action={<Badge variant="outline">Budget</Badge>}>
+                <BarChart data={budgetBars} formatValue={formatCurrency} />
+              </ChartCard>
+              <ChartCard title="Actual by account" action={<Badge variant="success">Actual</Badge>}>
+                <BarChart data={actualBars} formatValue={formatCurrency} />
+              </ChartCard>
+            </div>
+          )}
         </div>
       )}
 

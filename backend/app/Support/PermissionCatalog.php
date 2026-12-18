@@ -105,6 +105,7 @@ final class PermissionCatalog
         'Petty Cash' => ['petty_cash.view', 'petty_cash.manage'],
         'Bank Reconciliation' => ['bank_reconciliation.view', 'bank_reconciliation.manage'],
         'Budget' => ['budget.view', 'budget.manage'],
+        'Fixed Assets' => ['fixed_assets.view', 'fixed_assets.manage'],
         'HR' => [
             'hr.view', 'hr.manage', 'hr.attendance', 'hr.attendance.manage',
             'hr.leave.request', 'hr.leave.approve', 'hr.payroll.run', 'hr.payroll.approve',
@@ -183,6 +184,7 @@ final class PermissionCatalog
             'petty_cash.view',
             'bank_reconciliation.view',
             'budget.view',
+            'fixed_assets.view',
             'search.view',
             'notifications.view',
         ];
@@ -205,6 +207,7 @@ final class PermissionCatalog
             'petty_cash.view', 'petty_cash.manage',
             'bank_reconciliation.view', 'bank_reconciliation.manage',
             'budget.view', 'budget.manage',
+            'fixed_assets.view', 'fixed_assets.manage',
             'finance_audit.view', 'finance_audit.finalize',
             'power.view', 'power.manage',
             'purchases.create', 'purchases.approve', 'purchases.receive',
@@ -304,6 +307,7 @@ final class PermissionCatalog
             'petty_cash.view', 'petty_cash.manage',
             'bank_reconciliation.view', 'bank_reconciliation.manage',
             'budget.view', 'budget.manage',
+            'fixed_assets.view', 'fixed_assets.manage',
             'finance_audit.view', 'finance_audit.finalize',
             'power.view',
             'purchases.approve',
@@ -396,6 +400,7 @@ final class PermissionCatalog
             'petty_cash.view',
             'bank_reconciliation.view',
             'budget.view',
+            'fixed_assets.view',
             'search.view',
             'notifications.view',
         ];

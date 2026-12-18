@@ -21,8 +21,11 @@ use App\Http\Controllers\AccountingController;
 use App\Http\Controllers\AccountingPeriodController;
 use App\Http\Controllers\BankReconciliationController;
 use App\Http\Controllers\BudgetController;
+use App\Http\Controllers\AccountingDashboardController;
+use App\Http\Controllers\FixedAssetController;
 use App\Http\Controllers\JournalController;
 use App\Http\Controllers\PettyCashController;
+use App\Http\Controllers\ReportPackController;
 use App\Http\Controllers\IncomeController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\NotificationController;
@@ -405,6 +408,18 @@ Route::post('/accounting-periods/reopen', [AccountingPeriodController::class, 'r
 Route::get('/journal/accounts/{account}/ledger', [JournalController::class, 'accountLedger'])->whereNumber('account');
 Route::get('/journal/{entry}', [JournalController::class, 'show'])->whereNumber('entry');
 Route::post('/journal/{entry}/reverse', [JournalController::class, 'reverse'])->whereNumber('entry');
+
+Route::get('/accounting/report-pack', [ReportPackController::class, 'show']);
+Route::get('/accounting/dashboard', [AccountingDashboardController::class, 'index']);
+
+// Fixed assets and depreciation.
+Route::get('/fixed-assets', [FixedAssetController::class, 'index']);
+Route::post('/fixed-assets', [FixedAssetController::class, 'store']);
+Route::put('/fixed-assets/{asset}', [FixedAssetController::class, 'update'])->whereNumber('asset');
+Route::post('/fixed-assets/{asset}/dispose', [FixedAssetController::class, 'dispose'])->whereNumber('asset');
+Route::get('/fixed-assets/depreciation/preview', [FixedAssetController::class, 'preview']);
+Route::get('/fixed-assets/depreciation/runs', [FixedAssetController::class, 'runs']);
+Route::post('/fixed-assets/depreciation/run', [FixedAssetController::class, 'run']);
 
 // Budget vs actual reporting.
 Route::get('/budgets', [BudgetController::class, 'index']);

@@ -128,14 +128,14 @@ export function BarChart({
   }
 
   return (
-    <div className="flex items-end gap-2 overflow-x-auto" style={{ height }}>
+    <div className="flex items-end gap-2 overflow-x-auto pt-4" style={{ height }}>
       {data.map((item, index) => (
         <div key={`${item.label}-${index}`} className="flex min-w-12 flex-1 flex-col items-center justify-end gap-1.5">
           <span className="font-mono text-[9px] text-muted-foreground">{formatValue(item.value)}</span>
           <div
             className="w-full rounded-t-md transition-all hover:opacity-80"
             style={{
-              height: `${Math.max(3, (item.value / max) * (height - 48))}px`,
+              height: `${Math.max(3, (item.value / max) * (height - 64))}px`,
               background: colorAt(index, item),
             }}
             title={`${item.label}: ${formatValue(item.value)}`}
@@ -153,10 +153,12 @@ export function LineChart({
   points,
   height = 180,
   formatValue = (value: number) => String(value),
+  labelFormatter = (label: string) => label.slice(5),
 }: {
   points: ChartDatum[]
   height?: number
   formatValue?: (value: number) => string
+  labelFormatter?: (label: string) => string
 }) {
   if (points.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground">No trend data.</p>
@@ -203,7 +205,7 @@ export function LineChart({
             <title>{`${coord.point.label}: ${formatValue(coord.point.value)}`}</title>
             {index % Math.ceil(points.length / 8) === 0 && (
               <text x={coord.x} y={height - 10} textAnchor="middle" fontSize={9} fill="hsl(var(--muted-foreground))">
-                {coord.point.label.slice(5)}
+                {labelFormatter(coord.point.label)}
               </text>
             )}
           </g>

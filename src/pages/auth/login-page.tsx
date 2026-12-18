@@ -259,7 +259,7 @@ export function LoginPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="Email Address or Username"
-                  className="h-[68px] w-full rounded-2xl border-2 border-[#dedaf1] bg-[#faf9ff] pl-14 pr-5 text-sm text-slate-900 outline-none transition-all placeholder:text-slate-500 focus:border-purple-600 focus:ring-4 focus:ring-purple-100"
+                  className="h-[68px] w-full rounded-2xl border-2 border-[#dedaf1] bg-[#faf9ff] pl-14 pr-5 text-sm text-black outline-none transition-all placeholder:text-slate-500 focus:border-purple-600 focus:ring-4 focus:ring-purple-100"
                 />
               </div>
 
@@ -276,7 +276,7 @@ export function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Password"
-                  className="h-[68px] w-full rounded-2xl border-2 border-[#dedaf1] bg-[#faf9ff] pl-14 pr-14 text-sm text-slate-900 outline-none transition-all placeholder:text-slate-500 focus:border-purple-600 focus:ring-4 focus:ring-purple-100"
+                  className="h-[68px] w-full rounded-2xl border-2 border-[#dedaf1] bg-[#faf9ff] pl-14 pr-14 text-sm text-black outline-none transition-all placeholder:text-slate-500 focus:border-purple-600 focus:ring-4 focus:ring-purple-100"
                 />
                 <button
                   type="button"

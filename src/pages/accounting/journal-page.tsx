@@ -32,14 +32,20 @@ import {
 import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
+import { BarChart, ChartCard, PieChart, type ChartDatum } from '@/components/charts/charts'
 import { PettyCashPanel } from '@/pages/petty-cash/petty-cash-page'
 import { BankReconciliationPanel } from '@/pages/accounting/bank-reconciliation-panel'
 import { BudgetPanel } from '@/pages/accounting/budget-panel'
+import { FixedAssetsPanel } from '@/pages/accounting/fixed-assets-panel'
+import { ReportPackPanel } from '@/pages/accounting/report-pack-panel'
+import { AccountingDashboardPanel } from '@/pages/accounting/dashboard-panel'
 import {
+  accountLedgerLines,
   balanceSheetLines,
   downloadAccountingImage,
   downloadAccountingPdf,
   generalLedgerLines,
+  journalEntryLines,
   profitAndLossLines,
   trialBalanceLines,
 } from '@/features/accounting/accounting-document'
@@ -224,6 +230,21 @@ export function JournalPage() {
     items: accountList.filter((account) => account.type === type),
   }))
 
+  const assetMix: ChartDatum[] = (balance.data?.data.assets ?? []).map((row) => ({
+    label: `${row.code} ${row.name}`,
+    value: Math.max(0, row.balance),
+  }))
+  const incomeBars: ChartDatum[] = (profit.data?.data.income ?? []).map((row) => ({
+    label: row.code,
+    value: row.balance,
+    color: 'hsl(var(--primary))',
+  }))
+  const expenseBars: ChartDatum[] = (profit.data?.data.expenses ?? []).map((row) => ({
+    label: row.code,
+    value: row.balance,
+    color: 'hsl(var(--destructive))',
+  }))
+
   return (
     <div className="animate-fade-in space-y-4">
       <PageHeader title="Accounting Core" description="Chart of accounts, double-entry journal, financial statements, period close and petty cash.">
@@ -235,6 +256,7 @@ export function JournalPage() {
       <Tabs defaultValue="accounts">
         <div className="visible-x-scrollbar overflow-x-auto">
           <TabsList className="w-max min-w-full justify-start">
+            {can('journal.view') && <TabsTrigger value="dashboard">Dashboard</TabsTrigger>}
             <TabsTrigger value="accounts">Chart of Accounts</TabsTrigger>
             <TabsTrigger value="journal">Journal</TabsTrigger>
             <TabsTrigger value="trial">Trial Balance</TabsTrigger>
@@ -245,8 +267,16 @@ export function JournalPage() {
             {can('petty_cash.view') && <TabsTrigger value="petty">Petty Cash</TabsTrigger>}
             {can('bank_reconciliation.view') && <TabsTrigger value="bank">Bank Reconciliation</TabsTrigger>}
             {can('budget.view') && <TabsTrigger value="budget">Budget vs Actual</TabsTrigger>}
+            {can('fixed_assets.view') && <TabsTrigger value="assets">Fixed Assets</TabsTrigger>}
+            <TabsTrigger value="pack">Report Pack</TabsTrigger>
           </TabsList>
         </div>
+
+        {can('journal.view') && (
+          <TabsContent value="dashboard">
+            <AccountingDashboardPanel />
+          </TabsContent>
+        )}
 
         <TabsContent value="accounts" className="space-y-4">
           {accounts.isLoading && <LoadingState rows={4} />}
@@ -394,6 +424,11 @@ export function JournalPage() {
               </div>
             </div>
           )}
+          {assetMix.length > 0 && (
+            <ChartCard title="Asset composition" subtitle="Balance by account">
+              <PieChart data={assetMix} />
+            </ChartCard>
+          )}
         </TabsContent>
 
         <TabsContent value="profit" className="space-y-3">
@@ -422,6 +457,16 @@ export function JournalPage() {
               <div className="flex justify-end">
                 <StatCard label="Net income" value={formatCurrency(profit.data.data.net_income)} />
               </div>
+            </div>
+          )}
+          {(incomeBars.length > 0 || expenseBars.length > 0) && (
+            <div className="grid gap-3 lg:grid-cols-2">
+              <ChartCard title="Income by account" action={<Badge variant="success">Income</Badge>}>
+                <BarChart data={incomeBars} formatValue={formatCurrency} />
+              </ChartCard>
+              <ChartCard title="Expenses by account" action={<Badge variant="destructive">Expenses</Badge>}>
+                <BarChart data={expenseBars} formatValue={formatCurrency} />
+              </ChartCard>
             </div>
           )}
         </TabsContent>
@@ -541,6 +586,14 @@ export function JournalPage() {
             <BudgetPanel />
           </TabsContent>
         )}
+        {can('fixed_assets.view') && (
+          <TabsContent value="assets">
+            <FixedAssetsPanel />
+          </TabsContent>
+        )}
+        <TabsContent value="pack">
+          <ReportPackPanel />
+        </TabsContent>
       </Tabs>
 
       <Dialog open={journalOpen} onOpenChange={setJournalOpen}>
@@ -584,18 +637,27 @@ export function JournalPage() {
           <DialogHeader><DialogTitle>{detail?.reference ?? 'Journal'}</DialogTitle></DialogHeader>
           {detail && (
             <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-mono text-xs text-muted-foreground">{formatDateTime(detail.created_at ?? '')} · {formatNumber(detail.total_debit)} debit / {formatNumber(detail.total_credit)} credit</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" size="sm" onClick={printReport}><Printer className="h-4 w-4" /> Print</Button>
+                  <Button variant="outline" size="sm" onClick={() => downloadAccountingPdf(journalEntryLines(detail, meta), detail.reference)}><FileText className="h-4 w-4" /> PDF</Button>
+                  <Button variant="outline" size="sm" onClick={() => void exportImage(journalEntryLines(detail, meta), detail.reference)}><ImageIcon className="h-4 w-4" /> Image</Button>
+                </div>
+              </div>
               <p className="text-sm text-muted-foreground">{detail.description ?? 'No description'}</p>
-              <p className="font-mono text-xs text-muted-foreground">{formatDateTime(detail.created_at ?? '')} · {formatNumber(detail.total_debit)} debit / {formatNumber(detail.total_credit)} credit</p>
-              <CardList className="gap-2">
-                {(detail.lines ?? []).map((line) => (
-                  <ListCard
-                    key={line.id}
-                    title={`${line.account_code} · ${line.account_name}`}
-                    subtitle={line.account_type ?? 'Account'}
-                    meta={<span className="font-mono text-sm font-bold">{line.debit > 0 ? `Dr ${formatCurrency(line.debit)}` : `Cr ${formatCurrency(line.credit)}`}</span>}
-                  />
-                ))}
-              </CardList>
+              <div className="accounting-print">
+                <CardList className="gap-2">
+                  {(detail.lines ?? []).map((line) => (
+                    <ListCard
+                      key={line.id}
+                      title={`${line.account_code} · ${line.account_name}`}
+                      subtitle={line.account_type ?? 'Account'}
+                      meta={<span className="font-mono text-sm font-bold">{line.debit > 0 ? `Dr ${formatCurrency(line.debit)}` : `Cr ${formatCurrency(line.credit)}`}</span>}
+                    />
+                  ))}
+                </CardList>
+              </div>
               {detail.status === 'posted' && can('journal.reverse') && (
                 <Button variant="destructive" size="sm" loading={reverse.isPending} onClick={() => reverse.mutate(detail.id)}>Reverse journal</Button>
               )}
@@ -611,21 +673,28 @@ export function JournalPage() {
           {ledger.isLoading && <LoadingState rows={3} />}
           {ledger.data?.data && (
             <>
-              <CardList className="gap-2">
-                {ledger.data.data.rows.length === 0 ? <p className="text-sm text-muted-foreground">No postings yet.</p> : ledger.data.data.rows.map((row) => (
-                  <ListCard
-                    key={row.id}
-                    title={row.reference}
-                    subtitle={`${formatDate(row.date)} · ${row.description ?? ''}`}
-                    meta={<span className="font-mono text-sm font-bold">{formatCurrency(row.balance)}</span>}
-                    fields={[
-                      { label: 'Debit', value: row.debit > 0 ? formatCurrency(row.debit) : '—', mono: true },
-                      { label: 'Credit', value: row.credit > 0 ? formatCurrency(row.credit) : '—', mono: true },
-                    ]}
-                  />
-                ))}
-              </CardList>
-              <p className="text-right font-mono text-sm font-bold">Closing: {formatCurrency(ledger.data.data.closing_balance)}</p>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Button variant="outline" size="sm" onClick={printReport}><Printer className="h-4 w-4" /> Print</Button>
+                <Button variant="outline" size="sm" onClick={() => downloadAccountingPdf(accountLedgerLines(ledger.data!.data, meta), `account-ledger-${ledgerAccount?.code}`)}><FileText className="h-4 w-4" /> PDF</Button>
+                <Button variant="outline" size="sm" onClick={() => void exportImage(accountLedgerLines(ledger.data!.data, meta), `account-ledger-${ledgerAccount?.code}`)}><ImageIcon className="h-4 w-4" /> Image</Button>
+              </div>
+              <div className="accounting-print">
+                <CardList className="gap-2">
+                  {ledger.data.data.rows.length === 0 ? <p className="text-sm text-muted-foreground">No postings yet.</p> : ledger.data.data.rows.map((row) => (
+                    <ListCard
+                      key={row.id}
+                      title={row.reference}
+                      subtitle={`${formatDate(row.date)} · ${row.description ?? ''}`}
+                      meta={<span className="font-mono text-sm font-bold">{formatCurrency(row.balance)}</span>}
+                      fields={[
+                        { label: 'Debit', value: row.debit > 0 ? formatCurrency(row.debit) : '—', mono: true },
+                        { label: 'Credit', value: row.credit > 0 ? formatCurrency(row.credit) : '—', mono: true },
+                      ]}
+                    />
+                  ))}
+                </CardList>
+                <p className="text-right font-mono text-sm font-bold">Closing: {formatCurrency(ledger.data.data.closing_balance)}</p>
+              </div>
             </>
           )}
           <DialogFooter><Button variant="outline" onClick={() => setLedgerAccount(null)}>Close</Button></DialogFooter>
