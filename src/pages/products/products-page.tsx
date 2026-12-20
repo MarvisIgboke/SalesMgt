@@ -22,6 +22,7 @@ import {
   Square,
   Trash2,
   TrendingDown,
+  Upload,
   Warehouse,
   X,
 } from 'lucide-react'
@@ -235,6 +236,10 @@ export function ProductsPage() {
   const [form, setForm] = useState<ProductFormState>(EMPTY_FORM)
   const [deleting, setDeleting] = useState<Product | null>(null)
   const [barcoding, setBarcoding] = useState<Product | null>(null)
+  const [importOpen, setImportOpen] = useState(false)
+  const [importFile, setImportFile] = useState<File | null>(null)
+  const [importDepartment, setImportDepartment] = useState('')
+  const [importResult, setImportResult] = useState<{ imported: number; failed: number; errors: string[] } | null>(null)
 
   const dashboard = useQuery({
     queryKey: ['inventory', 'dashboard', { branchId }],
@@ -290,6 +295,23 @@ export function ProductsPage() {
     },
     onError: (err) => {
       toast.error('Could not delete product', {
+        description: err instanceof ApiError ? err.message : undefined,
+      })
+    },
+  })
+
+  const importProducts = useMutation({
+    mutationFn: () => productsApi.import(
+      importFile!,
+      importDepartment && importDepartment !== 'none' ? Number(importDepartment) : undefined,
+    ),
+    onSuccess: (response) => {
+      setImportResult(response.data)
+      toast.success(`Imported ${response.data.imported} product(s)`)
+      void queryClient.invalidateQueries({ queryKey: ['products'] })
+    },
+    onError: (err) => {
+      toast.error('Could not import products', {
         description: err instanceof ApiError ? err.message : undefined,
       })
     },
@@ -356,6 +378,7 @@ export function ProductsPage() {
         branchName={branchName}
         canAdd={canCreate}
         onAdd={openCreate}
+        onImport={() => { setImportResult(null); setImportOpen(true) }}
         onExport={() => {
           if (rows.length === 0) {
             toast.error('Nothing to export')
@@ -630,6 +653,89 @@ export function ProductsPage() {
           </DialogContent>
         </Dialog>
       )}
+
+      <Dialog open={importOpen} onOpenChange={setImportOpen}>
+        <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Import products</DialogTitle>
+            <DialogDescription>Upload a CSV or Excel (.xlsx) file to add multiple products at once.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4">
+            <div className="grid gap-1.5">
+              <Label>File</Label>
+              <Input
+                type="file"
+                accept=".csv,.txt,.xlsx,.xlsm"
+                onChange={(event) => setImportFile(event.target.files?.[0] ?? null)}
+              />
+              {importFile && <p className="font-mono text-[10px] text-muted-foreground">{importFile.name}</p>}
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Default department (optional)</Label>
+              <Select
+                value={importDepartment || 'none'}
+                onValueChange={(value) => setImportDepartment(value === 'none' ? '' : value)}
+              >
+                <SelectTrigger><SelectValue placeholder="Use department column from file" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Use department column from file</SelectItem>
+                  {(departmentsList.data?.data ?? []).map((department) => (
+                    <SelectItem key={department.id} value={String(department.id)}>{department.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="rounded-xl border border-border bg-muted/30 p-3">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold">Required file format</p>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    const csv = 'name,sku,barcode,category,brand,unit,department,cost_price,selling_price,tax_rate,low_stock_threshold,requires_expiry,expiry_date,freshness_days,is_active\n'
+                      + 'Example Notebook,NB-100,1234567890123,Stationery,Acme,pcs,Main Store,150,300,0,5,no,,0,yes\n'
+                    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+                    const url = URL.createObjectURL(blob)
+                    const link = document.createElement('a')
+                    link.href = url
+                    link.download = 'product-import-template.csv'
+                    document.body.appendChild(link)
+                    link.click()
+                    link.remove()
+                    URL.revokeObjectURL(url)
+                  }}
+                >
+                  <FileDown className="h-3.5 w-3.5" /> Template
+                </Button>
+              </div>
+              <p className="font-mono text-[10px] leading-5 text-muted-foreground">
+                name, sku, barcode, category, brand, unit, department, cost_price, selling_price,
+                tax_rate, low_stock_threshold, requires_expiry, expiry_date, freshness_days, is_active
+              </p>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Only <strong>name</strong> and <strong>department</strong> are required (or choose a default above).
+                Categories, brands and units are created automatically. Money-in fields accept numbers only.
+              </p>
+            </div>
+            {importResult && (
+              <div className="rounded-xl border border-border p-3 text-sm">
+                <p>Imported: <strong>{importResult.imported}</strong> · Failed: <strong>{importResult.failed}</strong></p>
+                {importResult.errors.length > 0 && (
+                  <ul className="mt-2 max-h-32 space-y-1 overflow-y-auto font-mono text-[10px] text-destructive">
+                    {importResult.errors.map((error, index) => <li key={index}>{error}</li>)}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setImportOpen(false)}>Cancel</Button>
+            <Button loading={importProducts.isPending} disabled={!importFile} onClick={() => importProducts.mutate()}>
+              Import products
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
@@ -638,11 +744,13 @@ function CatalogHeader({
   branchName,
   canAdd,
   onAdd,
+  onImport,
   onExport,
 }: {
   branchName?: string | null
   canAdd: boolean
   onAdd: () => void
+  onImport: () => void
   onExport: () => void
 }) {
   return (
@@ -667,6 +775,11 @@ function CatalogHeader({
           <Button variant="outline" size="sm" onClick={onExport}>
             <FileDown /> CSV
           </Button>
+          {canAdd && (
+            <Button variant="outline" size="sm" onClick={onImport}>
+              <Upload /> Import
+            </Button>
+          )}
           {canAdd && (
             <Button size="sm" onClick={onAdd}>
               <Plus /> Add Product

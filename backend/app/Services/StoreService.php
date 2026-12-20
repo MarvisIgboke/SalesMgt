@@ -92,8 +92,10 @@ class StoreService
 
         if ($orderId !== null) {
             $order = PurchaseOrder::query()->findOrFail($orderId);
-            abort_unless(in_array($order->status, ['approved', 'completed', 'received'], true), 422, 'Only an approved purchase order can be received.');
-            $supplierId = (int) $order->supplier_id;
+            abort_unless(in_array($order->status, ['approved', 'completed', 'received', 'awaiting_store'], true), 422, 'Only an approved purchase order can be received.');
+            if ($order->supplier_id !== null) {
+                $supplierId = (int) $order->supplier_id;
+            }
             if ($items === []) {
                 $items = $order->items->map(fn ($item) => [
                     'product_id' => $item->product_id,

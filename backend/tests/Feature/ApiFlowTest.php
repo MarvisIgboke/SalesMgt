@@ -278,11 +278,11 @@ class ApiFlowTest extends TestCase
         ])->assertOk();
 
         $orderId = $order->json('data.id');
-        $this->assertSame('draft', $order->json('data.status'));
+        $this->assertSame('pending_approval', $order->json('data.status'));
 
-        $this->postJson("/api/v1/purchasing/orders/{$orderId}/status", [
-            'status' => 'received',
-        ])->assertOk()->assertJsonPath('data.status', 'received');
+        $this->postJson("/api/v1/purchasing/orders/{$orderId}/approve", [
+            'destination' => 'direct',
+        ])->assertOk()->assertJsonPath('data.status', 'completed');
 
         $this->assertSame(10.0, $this->balanceFor($product, $branch));
         $this->assertSame(1, GoodsReceipt::query()->count());

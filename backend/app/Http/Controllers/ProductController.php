@@ -17,12 +17,15 @@ use App\Support\TenantContext;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use App\Services\FinanceApprovalService;
+use App\Services\ProductImportService;
 use Illuminate\Support\Str;
 
 class ProductController extends Controller
 {
-    public function __construct(private readonly FinanceApprovalService $finance)
-    {
+    public function __construct(
+        private readonly FinanceApprovalService $finance,
+        private readonly ProductImportService $imports,
+    ) {
     }
 
     public function index(Request $request)
@@ -102,6 +105,27 @@ class ProductController extends Controller
         AuditLog::record('product.created', 'product', $product->id, $product->only(['name', 'sku']));
 
         return ApiResponse::success($product->load(['category', 'brand', 'department', 'unit', 'barcodes', 'variants'])->toApi(true), 'Product created.');
+    }
+
+    public function import(Request $request)
+    {
+        abort_unless($request->user()->can('products.create'), 403);
+
+        $data = $request->validate([
+            'file' => ['required', 'file', 'max:5120', 'mimes:csv,txt,xlsx,xlsm'],
+            'default_department_id' => ['nullable', 'integer', 'exists:departments,id'],
+        ]);
+
+        $records = $this->imports->parse($request->file('file'));
+
+        return ApiResponse::success(
+            $this->imports->import(
+                $request->user(),
+                $records,
+                isset($data['default_department_id']) ? (int) $data['default_department_id'] : null,
+            ),
+            'Product import processed.',
+        );
     }
 
     public function update(Request $request, int $product)

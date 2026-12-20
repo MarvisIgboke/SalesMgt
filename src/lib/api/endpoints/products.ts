@@ -154,6 +154,16 @@ export const productsApi = {
 
   create: (input: ProductInput | FormData) => http.post<ApiEnvelope<Product>>('/products', input),
 
+  import: (file: File, defaultDepartmentId?: number) => {
+    const form = new FormData()
+    form.append('file', file)
+    if (defaultDepartmentId) form.append('default_department_id', String(defaultDepartmentId))
+    return http.post<ApiEnvelope<{ imported: number; failed: number; errors: string[] }>>(
+      '/products/import',
+      form,
+    )
+  },
+
   update: (id: number, input: Partial<ProductInput> | FormData) => {
     // PHP only parses multipart bodies for POST, so spoof PUT for uploads.
     if (input instanceof FormData) {

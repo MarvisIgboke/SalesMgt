@@ -54,9 +54,14 @@ final class PermissionCatalog
             'accounting.view',
             'salary.manage',
         ],
+        'Suppliers' => [
+            'suppliers.create', 'suppliers.toggle', 'suppliers.payment',
+        ],
         'Purchasing' => [
             'purchases.create',
+            'purchases.initiate',
             'purchases.approve',
+            'purchases.store_approve',
             'purchases.receive',
         ],
         'Staff' => [
@@ -210,7 +215,8 @@ final class PermissionCatalog
             'fixed_assets.view', 'fixed_assets.manage',
             'finance_audit.view', 'finance_audit.finalize',
             'power.view', 'power.manage',
-            'purchases.create', 'purchases.approve', 'purchases.receive',
+            'suppliers.create', 'suppliers.toggle', 'suppliers.payment',
+            'purchases.create', 'purchases.initiate', 'purchases.approve', 'purchases.store_approve', 'purchases.receive',
             'staff.view', 'staff.create', 'staff.edit', 'staff.permissions',
             'shifts.view', 'shifts.operate', 'shifts.reconcile',
             'departments.view', 'departments.manage',
@@ -230,6 +236,21 @@ final class PermissionCatalog
         ];
     }
 
+    /** Raises and approves purchase orders without needing full store administration. */
+    public static function purchaseOfficer(): array
+    {
+        return [
+            'dashboard.view',
+            'suppliers.create', 'suppliers.toggle', 'suppliers.payment',
+            'purchases.create', 'purchases.initiate', 'purchases.approve', 'purchases.receive',
+            'products.view', 'inventory.view', 'inventory.receive',
+            'store.view',
+            'reports.view',
+            'search.view',
+            'notifications.view',
+        ];
+    }
+
     public static function storeManager(): array
     {
         return [
@@ -244,7 +265,8 @@ final class PermissionCatalog
             'expenses.create',
             'income.view', 'income.create',
             'power.view', 'power.record',
-            'purchases.create', 'purchases.receive',
+            'suppliers.create', 'suppliers.toggle', 'suppliers.payment',
+            'purchases.create', 'purchases.initiate', 'purchases.receive', 'purchases.store_approve',
             'staff.view',
             'hr.view', 'hr.leave.request', 'hr.attendance', 'hr.attendance.manage',
             'shifts.view', 'shifts.operate', 'shifts.reconcile',
@@ -330,7 +352,7 @@ final class PermissionCatalog
             'dashboard.view',
             'products.view', 'products.edit',
             'inventory.view', 'inventory.adjust', 'inventory.receive', 'inventory.transfer', 'inventory.approve',
-            'purchases.create', 'purchases.receive',
+            'purchases.create', 'purchases.initiate', 'purchases.receive',
             'expenses.create',
             'departments.view',
             'reports.view',

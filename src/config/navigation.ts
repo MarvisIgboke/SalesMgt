@@ -6,7 +6,6 @@ import {
   CalendarClock,
   History,
   Users,
-  ShoppingBag,
   Truck,
   Printer,
   Wallet,
@@ -109,10 +108,10 @@ export const navSections: NavSection[] = [
     id: 'suppliers',
     title: 'Suppliers / PO Mgt',
     items: [
-      { label: 'Purchasing', path: '/suppliers/purchasing', icon: ShoppingBag, section: 'suppliers', permissions: ['purchases.create', 'purchases.approve', 'purchases.receive'] },
       { label: 'Suppliers', path: '/suppliers', icon: Truck, section: 'suppliers', permissions: ['purchases.create', 'purchases.approve', 'purchases.receive'] },
       { label: 'Supplier Payables', path: '/suppliers/payables', icon: ReceiptText, section: 'suppliers', permissions: ['purchases.create', 'purchases.approve'] },
       { label: 'Supplier Ledger', path: '/suppliers/ledger', icon: BookOpen, section: 'suppliers', permissions: ['purchases.create', 'purchases.approve', 'audit.view'] },
+      { label: 'Supplier Report', path: '/suppliers/report', icon: FileBarChart, section: 'suppliers', permissions: ['purchases.create', 'purchases.approve', 'audit.view'] },
     ],
   },
   {

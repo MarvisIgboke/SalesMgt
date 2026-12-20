@@ -24,6 +24,7 @@ class RoleAndPermissionSeeder extends Seeder
         $roles = [
             'Super Admin' => PermissionCatalog::superAdmin(),
             'Business Admin' => PermissionCatalog::businessAdmin(),
+            'Purchase Officer' => PermissionCatalog::purchaseOfficer(),
             'Store Manager' => PermissionCatalog::storeManager(),
             'Branch Manager' => PermissionCatalog::branchManager(),
             'HR Officer' => PermissionCatalog::hrOfficer(),

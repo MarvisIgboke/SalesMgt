@@ -14,10 +14,24 @@ export interface PurchaseOrder {
   created_by: string
   created_at: string
   notes?: string | null
+  destination?: 'direct' | 'store' | null
+  decision_notes?: string | null
+  approved_by_name?: string | null
+  approved_at?: string | null
+  store_approved_by_name?: string | null
+  store_approved_at?: string | null
+  evidences?: PurchaseOrderEvidence[]
   items_count?: number
   units?: number
   item_preview?: string[]
   items?: PurchaseOrderLine[]
+}
+
+export interface PurchaseOrderEvidence {
+  id: number
+  path: string
+  original_name?: string | null
+  created_at?: string | null
 }
 
 export interface PurchaseOrderLine {
@@ -34,8 +48,10 @@ export interface PurchaseOrderInput {
   supplier_id?: number
   branch_id: number
   expected_at?: string
-  items: Array<{ product_id: number; quantity: number; unit_cost?: number }>
+  items: Array<{ product_id: number; quantity: number; unit_cost?: number; variant_id?: number }>
   notes?: string
+  destination?: 'direct' | 'store'
+  evidences?: File[]
 }
 
 export interface PurchaseRequisition {
@@ -96,15 +112,67 @@ export const purchasingApi = {
     status?: string
     supplier_id?: number
     search?: string
+    from?: string
+    to?: string
+    payment_status?: 'paid' | 'unpaid'
   }) => http.get<Paginated<PurchaseOrder>>('/purchasing/orders', { params }),
 
-  createOrder: (input: PurchaseOrderInput) =>
-    http.post<ApiEnvelope<PurchaseOrder>>('/purchasing/orders', input),
+  createOrder: (input: PurchaseOrderInput) => {
+    if (input.evidences?.length) {
+      const form = new FormData()
+      form.append('branch_id', String(input.branch_id))
+      if (input.supplier_id) form.append('supplier_id', String(input.supplier_id))
+      if (input.expected_at) form.append('expected_at', input.expected_at)
+      if (input.notes) form.append('notes', input.notes)
+      if (input.destination) form.append('destination', input.destination)
+      input.items.forEach((item, index) => {
+        form.append(`items[${index}][product_id]`, String(item.product_id))
+        form.append(`items[${index}][quantity]`, String(item.quantity))
+        if (item.unit_cost !== undefined) form.append(`items[${index}][unit_cost]`, String(item.unit_cost))
+        if (item.variant_id) form.append(`items[${index}][variant_id]`, String(item.variant_id))
+      })
+      input.evidences.forEach((file) => form.append('evidences[]', file))
+      return http.post<ApiEnvelope<PurchaseOrder>>('/purchasing/orders', form)
+    }
+    return http.post<ApiEnvelope<PurchaseOrder>>('/purchasing/orders', input)
+  },
 
   order: (id: number) => http.get<ApiEnvelope<PurchaseOrder>>(`/purchasing/orders/${id}`),
 
   updateOrderStatus: (id: number, status: string) =>
     http.post<ApiEnvelope<PurchaseOrder>>(`/purchasing/orders/${id}/status`, { status }),
+
+  approve: (id: number, destination: 'direct' | 'store', notes?: string) =>
+    http.post<ApiEnvelope<PurchaseOrder>>(`/purchasing/orders/${id}/approve`, { destination, notes }),
+
+  approveStore: (id: number, notes?: string) =>
+    http.post<ApiEnvelope<PurchaseOrder>>(`/purchasing/orders/${id}/store-approve`, { notes }),
+
+  uploadEvidences: (id: number, files: File[]) => {
+    const form = new FormData()
+    files.forEach((file) => form.append('evidences[]', file))
+    return http.post<ApiEnvelope<PurchaseOrder>>(`/purchasing/orders/${id}/evidences`, form)
+  },
+
+  importOrders: (file: File, defaultBranchId?: number) => {
+    const form = new FormData()
+    form.append('file', file)
+    if (defaultBranchId) form.append('default_branch_id', String(defaultBranchId))
+    return http.post<ApiEnvelope<{ imported: number; failed: number; errors: string[] }>>(
+      '/purchasing/orders/import',
+      form,
+    )
+  },
+
+  poPayments: (id: number) => http.get<Paginated<unknown>>(`/purchasing/orders/${id}/payments`),
+
+  poLedger: (id: number) => http.get<ApiEnvelope<Array<{
+    id: string
+    type: string
+    reference?: string | null
+    amount: number
+    date?: string | null
+  }>>>(`/purchasing/orders/${id}/ledger`),
 
   summary: () => http.get<ApiEnvelope<PurchasingSummary>>('/purchasing/summary'),
 

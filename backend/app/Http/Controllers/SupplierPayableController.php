@@ -161,7 +161,7 @@ class SupplierPayableController extends Controller
 
     public function recordPayment(Request $request)
     {
-        abort_unless($request->user()->can('purchases.create'), 403);
+        abort_unless($request->user()->canAny(['suppliers.payment', 'purchases.create']), 403);
 
         $data = $request->validate([
             'supplier_id' => ['required', 'integer', 'exists:suppliers,id'],
@@ -282,6 +282,55 @@ class SupplierPayableController extends Controller
             $this->payables->approveCreditNote($request->user(), SupplierCreditNote::query()->findOrFail($note))->present(),
             'Credit note approved.',
         );
+    }
+
+    public function poPayments(Request $request, int $order)
+    {
+        abort_unless($request->user()->canAny(['purchases.create', 'purchases.approve', 'suppliers.payment', 'audit.view']), 403);
+
+        return ApiResponse::paginator(
+            SupplierPayment::query()
+                ->with('supplier')
+                ->where('purchase_order_id', $order)
+                ->orderByDesc('id')
+                ->paginate((int) $request->query('per_page', 15)),
+            map: fn (SupplierPayment $payment) => [
+                'id' => (int) $payment->id,
+                'reference' => $payment->reference,
+                'supplier_name' => $payment->supplier?->name,
+                'amount' => (float) $payment->amount,
+                'method' => $payment->method,
+                'paid_at' => $payment->created_at?->toIso8601String(),
+            ],
+        );
+    }
+
+    public function poLedger(Request $request, int $order)
+    {
+        abort_unless($request->user()->canAny(['purchases.create', 'purchases.approve', 'audit.view']), 403);
+
+        $entries = collect();
+
+        foreach (SupplierInvoice::query()->where('purchase_order_id', $order)->get() as $invoice) {
+            $entries->push([
+                'id' => 'invoice-'.$invoice->id,
+                'type' => 'invoice',
+                'reference' => $invoice->invoice_number,
+                'amount' => (float) $invoice->amount,
+                'date' => $invoice->created_at?->toIso8601String(),
+            ]);
+        }
+        foreach (SupplierPayment::query()->where('purchase_order_id', $order)->get() as $payment) {
+            $entries->push([
+                'id' => 'payment-'.$payment->id,
+                'type' => 'payment',
+                'reference' => $payment->reference,
+                'amount' => -(float) $payment->amount,
+                'date' => $payment->created_at?->toIso8601String(),
+            ]);
+        }
+
+        return ApiResponse::success($entries->sortByDesc('date')->values()->all());
     }
 
     // -------------------------------------------------------------- ledger

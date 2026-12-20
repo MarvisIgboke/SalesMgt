@@ -8,6 +8,8 @@ export interface Supplier {
   email?: string | null
   phone?: string | null
   address?: string | null
+  description?: string | null
+  is_active?: boolean
   outstanding_balance: number
   total_purchases: number
   orders_count?: number
@@ -23,6 +25,7 @@ export interface SupplierInput {
   email?: string
   phone?: string
   address?: string
+  description?: string
 }
 
 export interface SupplierPurchase {
@@ -52,10 +55,72 @@ export interface SupplierSummary {
   filters: { all: number; active: number; new: number; balance: number; clear: number }
 }
 
+export interface SupplierDashboard {
+  from: string
+  to: string
+  stats: {
+    total_suppliers: number
+    active_suppliers: number
+    total_po: number
+    pending_po: number
+    total_payable: number
+    total_spend: number
+  }
+  spend_share: Array<{ label: string; value: number }>
+  monthly_spend: Array<{ month: string; spend: number; orders: number }>
+  payables_trend: Array<{ month: string; amount: number }>
+  performance: Array<{
+    id: number
+    name: string
+    is_active: boolean
+    po_count: number
+    spend: number
+    outstanding: number
+  }>
+}
+
+export interface SupplierReport {
+  title: string
+  business_name: string
+  branch_name: string
+  generated_at: string
+  from: string
+  to: string
+  stats: {
+    total_suppliers: number
+    total_po: number
+    total_spend: number
+    payments_count: number
+    payments_value: number
+    payable: number
+    unpaid_invoices: number
+    unpaid_invoice_value: number
+  }
+  suppliers: Array<{
+    id: number
+    name: string
+    description?: string | null
+    po_count: number
+    spend: number
+    payments_count: number
+    paid: number
+    outstanding: number
+  }>
+  items: Array<{ product: string; sku?: string | null; quantity: number; value: number }>
+  payment_methods: Array<{ method: string; count: number; value: number }>
+  orders: Array<{
+    reference: string
+    supplier?: string | null
+    date?: string | null
+    status: string
+    total: number
+  }>
+}
+
 export type SupplierFilter = 'all' | 'active' | 'new' | 'balance' | 'clear'
 
 export const suppliersApi = {
-  list: (params?: { page?: number; per_page?: number; search?: string; filter?: SupplierFilter }) =>
+  list: (params?: { page?: number; per_page?: number; search?: string; filter?: SupplierFilter; from?: string; to?: string }) =>
     http.get<Paginated<Supplier>>('/suppliers', { params }),
 
   get: (id: number) => http.get<ApiEnvelope<Supplier>>(`/suppliers/${id}`),
@@ -67,9 +132,20 @@ export const suppliersApi = {
 
   summary: () => http.get<ApiEnvelope<SupplierSummary>>('/suppliers/summary'),
 
+  dashboard: (params?: { from?: string; to?: string }) =>
+    http.get<ApiEnvelope<SupplierDashboard>>('/suppliers/dashboard', { params }),
+
+  toggle: (id: number) => http.post<ApiEnvelope<Supplier>>(`/suppliers/${id}/toggle`),
+
+  report: (params?: { from?: string; to?: string; branch_id?: number }) =>
+    http.get<ApiEnvelope<SupplierReport>>('/suppliers/report', { params }),
+
   purchases: (id: number, params?: { page?: number; per_page?: number }) =>
     http.get<Paginated<SupplierPurchase>>(`/suppliers/${id}/purchases`, { params }),
 
   payments: (id: number, params?: { page?: number; per_page?: number }) =>
     http.get<Paginated<SupplierPaymentRecord>>(`/suppliers/${id}/payments`, { params }),
+
+  ledger: (id: number, params?: { from?: string; to?: string; type?: string }) =>
+    http.get<Paginated<unknown>>(`/suppliers/${id}/ledger`, { params }),
 }

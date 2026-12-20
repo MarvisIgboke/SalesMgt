@@ -13,8 +13,14 @@ class Supplier extends Model
     use BelongsToBusiness;
 
     protected $fillable = [
-        'business_id', 'name', 'contact_name', 'email', 'phone', 'address', 'created_by',
+        'business_id', 'name', 'contact_name', 'email', 'phone', 'address', 'description',
+        'is_active', 'created_by',
     ];
+
+    protected function casts(): array
+    {
+        return ['is_active' => 'boolean'];
+    }
 
     public function account(): HasOne
     {

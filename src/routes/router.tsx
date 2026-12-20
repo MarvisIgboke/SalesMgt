@@ -57,6 +57,15 @@ const PurchasingPage = lazy(() =>
 const SuppliersPage = lazy(() =>
   import('@/pages/suppliers/suppliers-page').then((m) => ({ default: m.SuppliersPage })),
 )
+const SupplierHubPage = lazy(() =>
+  import('@/pages/suppliers/supplier-hub-page').then((m) => ({ default: m.SupplierHubPage })),
+)
+const SupplierProfilePage = lazy(() =>
+  import('@/pages/suppliers/supplier-profile-page').then((m) => ({ default: m.SupplierProfilePage })),
+)
+const SupplierReportPage = lazy(() =>
+  import('@/pages/suppliers/supplier-report-page').then((m) => ({ default: m.SupplierReportPage })),
+)
 const FinancePage = lazy(() =>
   import('@/pages/finance/finance-page').then((m) => ({ default: m.FinancePage })),
 )
@@ -455,7 +464,31 @@ export const router = createBrowserRouter([
                 path: '/suppliers',
                 element: (
                   <Page variant="cards">
+                    <SupplierHubPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/suppliers/report',
+                element: (
+                  <Page variant="cards">
+                    <SupplierReportPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/suppliers/classic',
+                element: (
+                  <Page variant="cards">
                     <SuppliersPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/suppliers/:id',
+                element: (
+                  <Page variant="cards">
+                    <SupplierProfilePage />
                   </Page>
                 ),
               },

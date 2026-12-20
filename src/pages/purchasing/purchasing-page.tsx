@@ -9,7 +9,11 @@ import {
   ClipboardPlus,
   Cpu,
   Eye,
+  FileText,
+  ImageIcon,
   PackageCheck,
+  Paperclip,
+  Printer,
   Plus,
   RefreshCw,
   ScanLine,
@@ -33,13 +37,15 @@ import { productsApi } from '@/lib/api/endpoints/products'
 import type { Branch } from '@/lib/api/endpoints/business'
 import { useAppStore } from '@/stores/app'
 import { Pagination } from '@/components/common/pagination'
-import { CardList, ListCard, LIST_PAGE_SIZE } from '@/components/common/card-list'
+import { LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { StatusBadge } from '@/components/common/status-badge'
 import { Input } from '@/components/ui/input'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
@@ -51,12 +57,20 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { ScannerDialog } from '@/features/pos/scanner-dialog'
+import {
+  downloadAccountingImage,
+  downloadAccountingPdf,
+  purchaseOrderLines,
+} from '@/features/accounting/accounting-document'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
 import { usePermissions } from '@/lib/use-permissions'
 import { cn, debounce, formatCurrency, formatDate, formatDateTime, formatNumber } from '@/lib/utils'
 
-const STATUS_OPTIONS = ['all', 'draft', 'pending', 'approved', 'received', 'cancelled'] as const
+const STATUS_OPTIONS = [
+  'all', 'draft', 'pending', 'pending_approval', 'approved',
+  'completed', 'awaiting_store', 'store_received', 'received', 'cancelled',
+] as const
 
 type Option = { id: number; name: string }
 type ProductOption = { id: number; name: string; sku: string }
@@ -81,6 +95,42 @@ interface StatusMeta {
 
 function orderStatusMeta(status: string): StatusMeta {
   switch (status) {
+    case 'pending_approval':
+      return {
+        label: 'Pending Approval',
+        chip: 'bg-warning/15 text-warning',
+        dot: 'bg-warning animate-pulse',
+        referenceTone: 'text-warning',
+        steps: 1,
+        current: 'Awaiting PO approver',
+      }
+    case 'completed':
+      return {
+        label: 'Completed',
+        chip: 'bg-success/10 text-success',
+        dot: 'bg-success',
+        referenceTone: 'text-success',
+        steps: 4,
+        current: 'Stock updated immediately',
+      }
+    case 'awaiting_store':
+      return {
+        label: 'Awaiting Store',
+        chip: 'bg-info/15 text-info',
+        dot: 'bg-info animate-pulse',
+        referenceTone: 'text-info',
+        steps: 2,
+        current: 'Central store approval',
+      }
+    case 'store_received':
+      return {
+        label: 'Store Received',
+        chip: 'bg-success/10 text-success',
+        dot: 'bg-success',
+        referenceTone: 'text-success',
+        steps: 4,
+        current: 'Central store stock updated',
+      }
     case 'approved':
       return {
         label: 'In-Transit',
@@ -145,7 +195,10 @@ export function PurchasingPage() {
   const { canAny } = usePermissions()
   const [searchParams, setSearchParams] = useSearchParams()
 
-  const canCreate = canAny('purchases.create', 'purchases.approve', 'purchases.receive')
+  const canCreate = canAny('purchases.initiate', 'purchases.create', 'purchases.approve', 'purchases.receive')
+  const canInitiate = canAny('purchases.initiate', 'purchases.create')
+  const canApprove = canAny('purchases.approve')
+  const canStoreApprove = canAny('purchases.store_approve', 'store.approve')
 
   const presetSupplierId = (() => {
     const raw = searchParams.get('supplier')
@@ -163,6 +216,15 @@ export function PurchasingPage() {
   const [requisitionDialogOpen, setRequisitionDialogOpen] = useState(false)
   const [detailOrder, setDetailOrder] = useState<PurchaseOrder | null>(null)
   const [scannerOpen, setScannerOpen] = useState(false)
+  const [approvalOrder, setApprovalOrder] = useState<PurchaseOrder | null>(null)
+  const [destination, setDestination] = useState<'direct' | 'store'>('direct')
+  const [approvalNotes, setApprovalNotes] = useState('')
+  const [evidenceOrder, setEvidenceOrder] = useState<PurchaseOrder | null>(null)
+  const [evidenceFiles, setEvidenceFiles] = useState<File[]>([])
+  const [importOpen, setImportOpen] = useState(false)
+  const [importFile, setImportFile] = useState<File | null>(null)
+  const [importBranch, setImportBranch] = useState('')
+  const [importResult, setImportResult] = useState<{ imported: number; failed: number; errors: string[] } | null>(null)
 
   const searchDebounced = useRef(
     debounce((value: string) => {
@@ -236,6 +298,47 @@ export function PurchasingPage() {
     },
   })
 
+  const approveOrder = useMutation({
+    mutationFn: () => purchasingApi.approve(approvalOrder!.id, destination, approvalNotes || undefined),
+    onSuccess: () => {
+      toast.success(destination === 'direct' ? 'Order approved — stock updated' : 'Order sent to central store')
+      setApprovalOrder(null)
+      setApprovalNotes('')
+      setDetailOrder(null)
+      void queryClient.invalidateQueries({ queryKey: ['purchasing'] })
+    },
+    onError: (err) => toast.error('Could not approve order', { description: err instanceof ApiError ? err.message : undefined }),
+  })
+  const approveStore = useMutation({
+    mutationFn: (id: number) => purchasingApi.approveStore(id),
+    onSuccess: () => {
+      toast.success('Order received into central store')
+      setDetailOrder(null)
+      void queryClient.invalidateQueries({ queryKey: ['purchasing'] })
+    },
+    onError: (err) => toast.error('Could not receive into store', { description: err instanceof ApiError ? err.message : undefined }),
+  })
+  const uploadEvidences = useMutation({
+    mutationFn: () => purchasingApi.uploadEvidences(evidenceOrder!.id, evidenceFiles),
+    onSuccess: (response) => {
+      toast.success('Evidence uploaded')
+      setDetailOrder(response.data)
+      setEvidenceOrder(null)
+      setEvidenceFiles([])
+      void queryClient.invalidateQueries({ queryKey: ['purchasing'] })
+    },
+    onError: (err) => toast.error('Could not upload evidence', { description: err instanceof ApiError ? err.message : undefined }),
+  })
+  const importOrders = useMutation({
+    mutationFn: () => purchasingApi.importOrders(importFile!, importBranch ? Number(importBranch) : undefined),
+    onSuccess: (response) => {
+      setImportResult(response.data)
+      toast.success(`Imported ${response.data.imported} order(s)`)
+      void queryClient.invalidateQueries({ queryKey: ['purchasing'] })
+    },
+    onError: (err) => toast.error('Could not import orders', { description: err instanceof ApiError ? err.message : undefined }),
+  })
+
   const products = productsQuery.data?.data ?? []
   const suppliers = suppliersQuery.data?.data ?? []
   const summary = summaryQuery.data?.data
@@ -271,11 +374,13 @@ export function PurchasingPage() {
 
       <ActionBar
         onCreate={() => setOrderDialogOpen(true)}
+        onImport={() => { setImportResult(null); setImportOpen(true) }}
+        canImport={canInitiate}
         onReceive={() => {
           setSegment('orders')
-          setStatus('approved')
+          setStatus('awaiting_store')
           setPage(1)
-          toast.info('Approved POs shown — mark received to land stock at the GRN dock.')
+          toast.info('Orders awaiting central store approval are shown.')
         }}
         onSuppliers={() => navigate('/suppliers')}
       />
@@ -344,6 +449,10 @@ export function PurchasingPage() {
             onPageChange={setPage}
             onInspect={setDetailOrder}
             onMutate={updateStatus.mutate}
+            onApprove={(order) => { setApprovalOrder(order); setDestination(order.destination ?? 'direct'); setApprovalNotes('') }}
+            onStoreApprove={(order) => approveStore.mutate(order.id)}
+            canApprove={canApprove}
+            canStoreApprove={canStoreApprove}
             canCreate={canCreate}
             onNewOrder={() => setOrderDialogOpen(true)}
           />
@@ -386,7 +495,162 @@ export function PurchasingPage() {
         />
       )}
 
-      {detailOrder && <OrderDetailDialog order={detailOrder} onClose={() => setDetailOrder(null)} />}
+      {detailOrder && (
+        <OrderDetailDialog
+          order={detailOrder}
+          onClose={() => setDetailOrder(null)}
+          onApprove={(order) => { setApprovalOrder(order); setDestination(order.destination ?? 'direct'); setApprovalNotes('') }}
+          onStoreApprove={(order) => approveStore.mutate(order.id)}
+          onEvidence={(order) => { setEvidenceOrder(order); setEvidenceFiles([]) }}
+          canApprove={canApprove}
+          canStoreApprove={canStoreApprove}
+        />
+      )}
+
+      <Dialog open={approvalOrder !== null} onOpenChange={(open) => !open && setApprovalOrder(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Approve {approvalOrder?.reference}</DialogTitle>
+            <DialogDescription>Choose where the ordered items should land.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setDestination('direct')}
+                className={cn(
+                  'rounded-xl border p-3 text-left text-sm transition-colors',
+                  destination === 'direct' ? 'border-primary bg-primary/10 text-primary' : 'border-border hover:bg-accent',
+                )}
+              >
+                <strong className="block">Update product qty now</strong>
+                <span className="text-xs text-muted-foreground">Stock lands directly in {approvalOrder?.branch_name} immediately.</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDestination('store')}
+                className={cn(
+                  'rounded-xl border p-3 text-left text-sm transition-colors',
+                  destination === 'store' ? 'border-primary bg-primary/10 text-primary' : 'border-border hover:bg-accent',
+                )}
+              >
+                <strong className="block">Move to Store</strong>
+                <span className="text-xs text-muted-foreground">Central store staff must approve before stock is added.</span>
+              </button>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Approval note (optional)</Label>
+              <Input value={approvalNotes} onChange={(event) => setApprovalNotes(event.target.value)} placeholder="Add a note" />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setApprovalOrder(null)}>Cancel</Button>
+            <Button loading={approveOrder.isPending} onClick={() => approveOrder.mutate()}>Approve order</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={evidenceOrder !== null} onOpenChange={(open) => !open && setEvidenceOrder(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Attach evidence · {evidenceOrder?.reference}</DialogTitle>
+            <DialogDescription>Up to 5 images total. Existing: {evidenceOrder?.evidences?.length ?? 0}.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <Input
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={(event) => setEvidenceFiles(Array.from(event.target.files ?? []))}
+            />
+            {evidenceFiles.length > 0 && (
+              <p className="font-mono text-xs text-muted-foreground">{evidenceFiles.length} file(s) selected</p>
+            )}
+            {(evidenceOrder?.evidences?.length ?? 0) > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {evidenceOrder?.evidences?.map((evidence) => (
+                  <a key={evidence.id} href={evidence.path} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs hover:bg-accent">
+                    <Paperclip className="h-3 w-3" /> {evidence.original_name ?? `Evidence ${evidence.id}`}
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEvidenceOrder(null)}>Cancel</Button>
+            <Button
+              loading={uploadEvidences.isPending}
+              disabled={evidenceFiles.length === 0}
+              onClick={() => uploadEvidences.mutate()}
+            >
+              Upload evidence
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={importOpen} onOpenChange={setImportOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Import purchase orders</DialogTitle>
+            <DialogDescription>CSV or Excel. Group rows by a reference column to combine items into one order.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <Input type="file" accept=".csv,.txt,.xlsx,.xlsm" onChange={(event) => setImportFile(event.target.files?.[0] ?? null)} />
+            {importFile && <p className="font-mono text-xs text-muted-foreground">{importFile.name}</p>}
+            <div className="grid gap-1.5">
+              <Label>Default branch (optional)</Label>
+              <Select value={importBranch || 'none'} onValueChange={(value) => setImportBranch(value === 'none' ? '' : value)}>
+                <SelectTrigger><SelectValue placeholder="Use branch column from file" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Use branch column from file</SelectItem>
+                  {branches.map((branch) => <SelectItem key={branch.id} value={String(branch.id)}>{branch.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="rounded-xl border border-border bg-muted/30 p-3">
+              <p className="mb-1 text-xs font-semibold">Columns</p>
+              <p className="font-mono text-[10px] leading-5 text-muted-foreground">
+                reference, supplier, branch, expected_at, notes, product, quantity, unit_cost
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">Only product and quantity are required. Product may be a name or SKU.</p>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="mt-2"
+                onClick={() => {
+                  const csv = `reference,supplier,branch,expected_at,notes,product,quantity,unit_cost\nPO-IMPORT-1,,HQ,,Sample import,${products[0]?.sku ?? 'SKU'},10,120\n`
+                  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+                  const url = URL.createObjectURL(blob)
+                  const link = document.createElement('a')
+                  link.href = url
+                  link.download = 'purchase-order-template.csv'
+                  document.body.appendChild(link)
+                  link.click()
+                  link.remove()
+                  URL.revokeObjectURL(url)
+                }}
+              >
+                <FileText className="h-3.5 w-3.5" /> Template
+              </Button>
+            </div>
+            {importResult && (
+              <div className="rounded-xl border border-border p-3 text-sm">
+                <p>Imported: <strong>{importResult.imported}</strong> · Failed: <strong>{importResult.failed}</strong></p>
+                {importResult.errors.length > 0 && (
+                  <ul className="mt-2 max-h-32 space-y-1 overflow-y-auto font-mono text-[10px] text-destructive">
+                    {importResult.errors.map((error, index) => <li key={index}>{error}</li>)}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setImportOpen(false)}>Cancel</Button>
+            <Button loading={importOrders.isPending} disabled={!importFile} onClick={() => importOrders.mutate()}>Import orders</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <ScannerDialog
         open={scannerOpen}
@@ -520,10 +784,14 @@ function MetricGrid({
 
 function ActionBar({
   onCreate,
+  onImport,
+  canImport,
   onReceive,
   onSuppliers,
 }: {
   onCreate: () => void
+  onImport: () => void
+  canImport: boolean
   onReceive: () => void
   onSuppliers: () => void
 }) {
@@ -537,14 +805,24 @@ function ActionBar({
         <Plus className="h-5 w-5" />
         Create Purchase Order
       </button>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-3 gap-2">
+        {canImport && (
+          <button
+            type="button"
+            onClick={onImport}
+            className="flex h-10 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-elevated px-2 text-xs font-semibold text-foreground transition-all active:scale-95"
+          >
+            <FileText className="h-4 w-4 text-primary" />
+            Import CSV
+          </button>
+        )}
         <button
           type="button"
           onClick={onReceive}
-          className="flex h-10 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-elevated px-3 text-xs font-semibold text-foreground transition-all active:scale-95"
+          className="flex h-10 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-elevated px-2 text-xs font-semibold text-foreground transition-all active:scale-95"
         >
           <ScanLine className="h-4 w-4 text-primary" />
-          Receive GRN
+          Store Queue
         </button>
         <button
           type="button"
@@ -571,8 +849,12 @@ function StatusPills({
   const labels: Record<(typeof STATUS_OPTIONS)[number], string> = {
     all: 'All POs',
     draft: 'Draft',
-    pending: 'Pending Approval',
-    approved: 'In-Transit',
+    pending: 'Legacy Pending',
+    pending_approval: 'Pending Approval',
+    approved: 'Legacy Approved',
+    completed: 'Completed',
+    awaiting_store: 'Awaiting Store',
+    store_received: 'Store Received',
     received: 'Received',
     cancelled: 'Cancelled',
   }
@@ -621,6 +903,10 @@ function OrderStream({
   onPageChange,
   onInspect,
   onMutate,
+  onApprove,
+  onStoreApprove,
+  canApprove,
+  canStoreApprove,
   canCreate,
   onNewOrder,
 }: {
@@ -634,6 +920,10 @@ function OrderStream({
   onPageChange: (page: number) => void
   onInspect: (order: PurchaseOrder) => void
   onMutate: (input: { id: number; status: string }) => void
+  onApprove: (order: PurchaseOrder) => void
+  onStoreApprove: (order: PurchaseOrder) => void
+  canApprove: boolean
+  canStoreApprove: boolean
   canCreate: boolean
   onNewOrder: () => void
 }) {
@@ -668,7 +958,16 @@ function OrderStream({
       {!loading &&
         !error &&
         orders.map((order) => (
-          <PurchaseOrderCard key={order.id} order={order} onInspect={onInspect} onMutate={onMutate} />
+          <PurchaseOrderCard
+            key={order.id}
+            order={order}
+            onInspect={onInspect}
+            onMutate={onMutate}
+            onApprove={onApprove}
+            onStoreApprove={onStoreApprove}
+            canApprove={canApprove}
+            canStoreApprove={canStoreApprove}
+          />
         ))}
 
       {!loading && !error && orders.length > 0 && (
@@ -689,10 +988,18 @@ function PurchaseOrderCard({
   order,
   onInspect,
   onMutate,
+  onApprove,
+  onStoreApprove,
+  canApprove,
+  canStoreApprove,
 }: {
   order: PurchaseOrder
   onInspect: (order: PurchaseOrder) => void
   onMutate: (input: { id: number; status: string }) => void
+  onApprove: (order: PurchaseOrder) => void
+  onStoreApprove: (order: PurchaseOrder) => void
+  canApprove: boolean
+  canStoreApprove: boolean
 }) {
   const meta = orderStatusMeta(order.status)
   const preview = order.item_preview ?? []
@@ -755,23 +1062,27 @@ function PurchaseOrderCard({
             <FooterButton onClick={() => onInspect(order)} Icon={Eye} label="Inspect" />
           </>
         )}
-        {order.status === 'pending' && (
+        {(order.status === 'pending_approval' || order.status === 'pending') && (
           <>
-            <FooterButton onClick={() => onMutate({ id: order.id, status: 'approved' })} Icon={CheckCircle2} label="Authorize" tone="bg-success/15 text-success" />
+            {canApprove && (
+              <FooterButton onClick={() => onApprove(order)} Icon={CheckCircle2} label="Approve" tone="bg-success/15 text-success" />
+            )}
             <FooterButton onClick={() => onMutate({ id: order.id, status: 'cancelled' })} Icon={XCircle} label="Reject" tone="text-destructive" />
             <FooterButton onClick={() => onInspect(order)} Icon={Eye} label="Inspect" />
           </>
         )}
-        {order.status === 'approved' && (
+        {order.status === 'awaiting_store' && (
           <>
-            <FooterButton onClick={() => onMutate({ id: order.id, status: 'received' })} Icon={PackageCheck} label="Mark Received" tone="bg-primary/15 text-primary" />
-            <FooterButton onClick={() => onInspect(order)} Icon={Eye} label="Track" />
+            {canStoreApprove && (
+              <FooterButton onClick={() => onStoreApprove(order)} Icon={PackageCheck} label="Receive to Store" tone="bg-primary/15 text-primary" />
+            )}
+            <FooterButton onClick={() => onInspect(order)} Icon={Eye} label="Inspect" />
             <span />
           </>
         )}
-        {(order.status === 'received' || order.status === 'cancelled') && (
+        {['completed', 'store_received', 'received', 'cancelled'].includes(order.status) && (
           <>
-            <FooterButton onClick={() => onInspect(order)} Icon={Eye} label={order.status === 'received' ? 'Inspect GRN' : 'Details'} />
+            <FooterButton onClick={() => onInspect(order)} Icon={Eye} label="Details" />
             <span />
             <span />
           </>
@@ -1022,7 +1333,23 @@ function SpendCard({
   )
 }
 
-function OrderDetailDialog({ order, onClose }: { order: PurchaseOrder; onClose: () => void }) {
+function OrderDetailDialog({
+  order,
+  onClose,
+  onApprove,
+  onStoreApprove,
+  onEvidence,
+  canApprove,
+  canStoreApprove,
+}: {
+  order: PurchaseOrder
+  onClose: () => void
+  onApprove: (order: PurchaseOrder) => void
+  onStoreApprove: (order: PurchaseOrder) => void
+  onEvidence: (order: PurchaseOrder) => void
+  canApprove: boolean
+  canStoreApprove: boolean
+}) {
   const detailQuery = useQuery({
     queryKey: ['purchasing', 'order', order.id],
     queryFn: () => purchasingApi.order(order.id),
@@ -1030,27 +1357,64 @@ function OrderDetailDialog({ order, onClose }: { order: PurchaseOrder; onClose: 
 
   const detail = detailQuery.data?.data
 
+  const printOrder = () => {
+    if (!detail) return
+    const style = document.createElement('style')
+    style.id = 'po-print-style'
+    style.innerHTML = `
+      @media print {
+        body * { visibility: hidden !important; }
+        .po-print, .po-print * { visibility: visible !important; }
+        .po-print { position: absolute !important; left: 0; top: 0; width: 100%; }
+        @page { margin: 12mm; }
+      }
+    `
+    document.head.appendChild(style)
+    window.print()
+    window.setTimeout(() => document.getElementById('po-print-style')?.remove(), 1000)
+  }
+
+  const exportImage = async (filename: string) => {
+    if (!detail) return
+    try {
+      await downloadAccountingImage(purchaseOrderLines(detail), filename)
+      toast.success('PO image downloaded')
+    } catch {
+      toast.error('Could not export image')
+    }
+  }
+
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{order.reference}</DialogTitle>
+          <DialogTitle>Purchase Order {order.reference}</DialogTitle>
           <DialogDescription>
             {order.supplier_name ?? 'No supplier'} • {order.branch_name} • {formatDate(order.created_at)}
           </DialogDescription>
         </DialogHeader>
 
         {detailQuery.isLoading && <Skeleton className="h-48 w-full rounded-xl" />}
-
         {detailQuery.isError && <ErrorState error={detailQuery.error} onRetry={() => detailQuery.refetch()} />}
 
         {detail && (
-          <div className="grid gap-3">
-            <div className="grid grid-cols-3 gap-2">
-              <div className="rounded-lg bg-surface-sunken p-2">
-                <div className="font-mono text-[10px] uppercase text-muted-foreground">Status</div>
-                <StatusBadge status={detail.status} className="mt-1" />
+          <div className="po-print grid gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge status={detail.status} />
+                {detail.destination && <Badge variant="outline">To {detail.destination === 'direct' ? 'branch stock' : 'central store'}</Badge>}
+                {(detail.evidences?.length ?? 0) > 0 && (
+                  <Badge variant="secondary" className="gap-1"><Paperclip className="h-3 w-3" /> {detail.evidences?.length} evidence</Badge>
+                )}
               </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" onClick={printOrder}><Printer className="h-4 w-4" /> Print</Button>
+                <Button variant="outline" size="sm" onClick={() => downloadAccountingPdf(purchaseOrderLines(detail), `purchase-order-${detail.reference}`)}><FileText className="h-4 w-4" /> PDF</Button>
+                <Button variant="outline" size="sm" onClick={() => void exportImage(`purchase-order-${detail.reference}`)}><ImageIcon className="h-4 w-4" /> Image</Button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
               <div className="rounded-lg bg-surface-sunken p-2">
                 <div className="font-mono text-[10px] uppercase text-muted-foreground">Expected</div>
                 <div className="mt-1 font-mono text-xs font-semibold text-foreground">
@@ -1061,39 +1425,70 @@ function OrderDetailDialog({ order, onClose }: { order: PurchaseOrder; onClose: 
                 <div className="font-mono text-[10px] uppercase text-muted-foreground">Total</div>
                 <div className="mt-1 font-mono text-xs font-bold text-foreground">{formatCurrency(detail.total)}</div>
               </div>
+              <div className="rounded-lg bg-surface-sunken p-2">
+                <div className="font-mono text-[10px] uppercase text-muted-foreground">Raised by</div>
+                <div className="mt-1 truncate font-mono text-xs text-foreground">{detail.created_by}</div>
+              </div>
             </div>
 
-            <CardList>
-              {(detail.items ?? []).map((item) => (
-                <ListCard
-                  key={item.id}
-                  title={item.product_name ?? `Product #${item.product_id}`}
-                  meta={
-                    <span className="font-mono text-xs font-semibold text-foreground">
-                      {formatCurrency(item.line_total)}
-                    </span>
-                  }
-                  fields={[
-                    { label: 'Qty', value: formatNumber(item.quantity), mono: true },
-                    { label: 'Unit', value: formatCurrency(item.unit_cost), mono: true },
-                  ]}
-                />
-              ))}
-            </CardList>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Item</TableHead>
+                  <TableHead className="text-right">Qty</TableHead>
+                  <TableHead className="text-right">Unit cost</TableHead>
+                  <TableHead className="text-right">Line total</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(detail.items ?? []).map((item) => (
+                  <TableRow key={item.id}>
+                    <TableCell className="font-medium">{item.product_name ?? `Product #${item.product_id}`}</TableCell>
+                    <TableCell className="text-right font-mono">{formatNumber(item.quantity)}</TableCell>
+                    <TableCell className="text-right font-mono">{formatCurrency(item.unit_cost)}</TableCell>
+                    <TableCell className="text-right font-mono font-bold">{formatCurrency(item.line_total)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+
+            {(detail.evidences?.length ?? 0) > 0 && (
+              <div className="space-y-1">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Evidence</p>
+                <div className="flex flex-wrap gap-2">
+                  {detail.evidences?.map((evidence) => (
+                    <a key={evidence.id} href={evidence.path} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs hover:bg-accent">
+                      <Paperclip className="h-3 w-3" /> {evidence.original_name ?? `Evidence ${evidence.id}`}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {detail.notes && (
               <p className="text-xs text-muted-foreground">
-                <span className="font-semibold text-foreground">Notes: </span>
-                {detail.notes}
+                <span className="font-semibold text-foreground">Notes: </span>{detail.notes}
+              </p>
+            )}
+            {detail.decision_notes && (
+              <p className="text-xs text-muted-foreground">
+                <span className="font-semibold text-foreground">Approval note: </span>{detail.decision_notes}
               </p>
             )}
           </div>
         )}
 
-        <DialogFooter>
-          <Button variant="outline" size="sm" onClick={onClose}>
-            Close
-          </Button>
+        <DialogFooter className="flex-wrap">
+          <Button variant="outline" size="sm" onClick={onClose}>Close</Button>
+          {detail && canApprove && ['pending_approval', 'pending'].includes(detail.status) && (
+            <Button size="sm" onClick={() => onApprove(detail)}><CheckCircle2 className="h-4 w-4" /> Approve</Button>
+          )}
+          {detail && canStoreApprove && detail.status === 'awaiting_store' && (
+            <Button size="sm" onClick={() => onStoreApprove(detail)}><PackageCheck className="h-4 w-4" /> Receive to Store</Button>
+          )}
+          {detail && (
+            <Button variant="outline" size="sm" onClick={() => onEvidence(detail)}><Paperclip className="h-4 w-4" /> Evidence</Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -1128,6 +1523,8 @@ function OrderDialog({
   const [lines, setLines] = useState<OrderLine[]>([
     { key: 1, productId: '', quantity: '1', unitCost: '' },
   ])
+  const [evidences, setEvidences] = useState<File[]>([])
+  const [destination, setDestination] = useState<'direct' | 'store'>('direct')
 
   const createOrder = useMutation({
     mutationFn: (input: PurchaseOrderInput) => purchasingApi.createOrder(input),
@@ -1180,6 +1577,8 @@ function OrderDialog({
         unit_cost: line.unitCost ? Number(line.unitCost) : undefined,
       })),
       notes: notes.trim() || undefined,
+      destination,
+      evidences: evidences.length > 0 ? evidences : undefined,
     })
   }
 
@@ -1309,6 +1708,47 @@ function OrderDialog({
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Delivery instructions, terms…"
             />
+          </div>
+
+          <div className="grid gap-2">
+            <Label>Where should the items land?</Label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setDestination('direct')}
+                className={cn(
+                  'rounded-xl border p-3 text-left text-sm transition-colors',
+                  destination === 'direct' ? 'border-primary bg-primary/10 text-primary' : 'border-border hover:bg-accent',
+                )}
+              >
+                <strong className="block">Update product qty now</strong>
+                <span className="text-xs text-muted-foreground">Stock lands in the branch immediately on approval.</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDestination('store')}
+                className={cn(
+                  'rounded-xl border p-3 text-left text-sm transition-colors',
+                  destination === 'store' ? 'border-primary bg-primary/10 text-primary' : 'border-border hover:bg-accent',
+                )}
+              >
+                <strong className="block">Move to Store</strong>
+                <span className="text-xs text-muted-foreground">Store staff must accept before central store qty changes.</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid gap-2">
+            <Label>Evidence images (up to 5)</Label>
+            <Input
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={(event) => setEvidences(Array.from(event.target.files ?? []).slice(0, 5))}
+            />
+            {evidences.length > 0 && (
+              <p className="font-mono text-[10px] text-muted-foreground">{evidences.length} file(s) attached</p>
+            )}
           </div>
         </div>
 

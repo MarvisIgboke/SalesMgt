@@ -52,6 +52,7 @@ use App\Http\Controllers\SubscriptionInvoiceController;
 use App\Http\Controllers\StoreController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\SupplierPayableController;
+use App\Http\Controllers\SupplierReportController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\WalletController;
 use Illuminate\Support\Facades\Route;
@@ -111,6 +112,7 @@ Route::delete('/product-brands/{brand}', [CatalogController::class, 'destroyBran
 // Products.
 Route::get('/products', [ProductController::class, 'index']);
 Route::post('/products', [ProductController::class, 'store'])->middleware('idempotent');
+Route::post('/products/import', [ProductController::class, 'import']);
 Route::get('/products/{product}', [ProductController::class, 'show'])->whereNumber('product');
 Route::put('/products/{product}', [ProductController::class, 'update'])->whereNumber('product');
 Route::delete('/products/{product}', [ProductController::class, 'destroy'])->whereNumber('product');
@@ -197,10 +199,15 @@ Route::get('/customer-receipts/{receipt}/document', [CustomerReceiptController::
 // Suppliers.
 Route::get('/suppliers', [SupplierController::class, 'index']);
 Route::get('/suppliers/summary', [SupplierController::class, 'summary']);
+Route::get('/suppliers/dashboard', [SupplierController::class, 'dashboard']);
+Route::get('/suppliers/report', [SupplierReportController::class, 'index']);
 Route::post('/suppliers', [SupplierController::class, 'store'])->middleware('idempotent');
 Route::get('/suppliers/{supplier}/purchases', [SupplierController::class, 'purchases'])->whereNumber('supplier');
 Route::get('/suppliers/{supplier}/payments', [SupplierController::class, 'payments'])->whereNumber('supplier');
 Route::get('/suppliers/{supplier}/ledger', [SupplierPayableController::class, 'ledger'])->whereNumber('supplier');
+Route::get('/purchasing/orders/{order}/payments', [SupplierPayableController::class, 'poPayments'])->whereNumber('order');
+Route::get('/purchasing/orders/{order}/ledger', [SupplierPayableController::class, 'poLedger'])->whereNumber('order');
+Route::post('/suppliers/{supplier}/toggle', [SupplierController::class, 'toggle'])->whereNumber('supplier');
 Route::get('/suppliers/{supplier}/statement', [SupplierPayableController::class, 'statement'])->whereNumber('supplier');
 
 // Supplier payables: invoices, part-payments, receipts, credit notes.
@@ -332,8 +339,12 @@ Route::get('/purchasing/requisitions', [PurchasingController::class, 'requisitio
 Route::post('/purchasing/requisitions', [PurchasingController::class, 'createRequisition'])->middleware('idempotent');
 Route::get('/purchasing/orders', [PurchasingController::class, 'orders']);
 Route::post('/purchasing/orders', [PurchasingController::class, 'createOrder'])->middleware('idempotent');
+Route::post('/purchasing/orders/import', [PurchasingController::class, 'importOrders']);
 Route::get('/purchasing/orders/{order}', [PurchasingController::class, 'order'])->whereNumber('order');
 Route::post('/purchasing/orders/{order}/status', [PurchasingController::class, 'updateOrderStatus'])->whereNumber('order');
+Route::post('/purchasing/orders/{order}/approve', [PurchasingController::class, 'approveOrder'])->whereNumber('order');
+Route::post('/purchasing/orders/{order}/store-approve', [PurchasingController::class, 'approveStore'])->whereNumber('order');
+Route::post('/purchasing/orders/{order}/evidences', [PurchasingController::class, 'evidences'])->whereNumber('order');
 Route::get('/purchasing/invoices', [PurchasingController::class, 'invoices']);
 Route::get('/purchasing/payments', [PurchasingController::class, 'payments']);
 Route::get('/purchasing/returns', [PurchasingController::class, 'returns']);

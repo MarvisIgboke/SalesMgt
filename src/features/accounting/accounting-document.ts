@@ -12,6 +12,8 @@ import type { BankSummary } from '@/lib/api/endpoints/bank-reconciliation'
 import type { BudgetReport } from '@/lib/api/endpoints/budgets'
 import type { DepreciationRow } from '@/lib/api/endpoints/fixed-assets'
 import type { ReportPack } from '@/lib/api/endpoints/report-pack'
+import type { PurchaseOrder } from '@/lib/api/endpoints/purchasing'
+import type { SupplierReport } from '@/lib/api/endpoints/suppliers'
 import { downloadTextImage } from '@/lib/image-export'
 import { downloadPdf } from '@/lib/pdf'
 import { formatCurrency, formatDate, formatNumber } from '@/lib/utils'
@@ -348,6 +350,108 @@ export function accountLedgerLines(ledger: AccountLedger, meta: AccountingDocume
   lines.push(row('TOTAL DEBIT', formatCurrency(ledger.total_debit)))
   lines.push(row('TOTAL CREDIT', formatCurrency(ledger.total_credit)))
   lines.push(row('CLOSING BALANCE', formatCurrency(ledger.closing_balance)))
+  return footer(lines)
+}
+
+export function purchaseOrderLines(order: PurchaseOrder, meta: AccountingDocumentMeta = {}): string[] {
+  const lines = header(
+    `Purchase Order ${order.reference}`,
+    order.expected_at ? `Expected ${formatDate(order.expected_at)}` : 'No expected date',
+    meta,
+  )
+  lines.push(row('Supplier', order.supplier_name ?? '—'))
+  lines.push(row('Branch', order.branch_name ?? '—'))
+  lines.push(row('Status', order.status))
+  lines.push(row('Created by', order.created_by ?? '—'))
+  lines.push('-'.repeat(WIDTH))
+  lines.push(`${'ITEM'.padEnd(26)}${'QTY'.padStart(10)}${'UNIT COST'.padStart(12)}${'LINE TOTAL'.padStart(12)}`)
+  lines.push('-'.repeat(WIDTH))
+
+  const orderItems = order.items ?? []
+  orderItems.forEach((item) => {
+    lines.push(
+      (item.product_name ?? `#${item.product_id}`).slice(0, 26).padEnd(26) +
+      formatNumber(item.quantity).padStart(10) +
+      formatNumber(item.unit_cost).padStart(12) +
+      formatNumber(item.line_total).padStart(12),
+    )
+  })
+
+  lines.push('-'.repeat(WIDTH))
+  lines.push(row('TOTAL', formatCurrency(order.total)))
+  lines.push(row('EVIDENCE FILES', formatNumber(order.evidences?.length ?? 0)))
+  if (order.notes) lines.push(row('Notes', order.notes))
+  return footer(lines)
+}
+
+export function supplierReportLines(report: SupplierReport, meta: AccountingDocumentMeta = {}): string[] {
+  const lines: string[] = [
+    center(meta.business_name ?? report.business_name),
+    center(report.title.toUpperCase()),
+    center(`${report.branch_name} · ${formatDate(report.from)} to ${formatDate(report.to)}`),
+    '-'.repeat(WIDTH),
+    row('Business', report.business_name),
+    row('Branch', report.branch_name),
+    row('Generated', formatDate(report.generated_at.slice(0, 10))),
+    '-'.repeat(WIDTH),
+  ]
+
+  const stats = report.stats
+  lines.push('SUMMARY')
+  lines.push('-'.repeat(WIDTH))
+  lines.push(row('Total suppliers', formatNumber(stats.total_suppliers)))
+  lines.push(row('Purchase orders', formatNumber(stats.total_po)))
+  lines.push(row('Total spend', formatCurrency(stats.total_spend)))
+  lines.push(row('Payments', `${formatNumber(stats.payments_count)} · ${formatCurrency(stats.payments_value)}`))
+  lines.push(row('Payable', formatCurrency(stats.payable)))
+  lines.push(row('Unpaid invoices', `${formatNumber(stats.unpaid_invoices)} · ${formatCurrency(stats.unpaid_invoice_value)}`))
+  lines.push('')
+
+  lines.push('SUPPLIERS')
+  lines.push('-'.repeat(WIDTH))
+  lines.push(`${'SUPPLIER'.padEnd(24)}${'PO'.padStart(5)}${'SPEND'.padStart(12)}${'PAID'.padStart(12)}${'BALANCE'.padStart(12)}`)
+  report.suppliers.forEach((supplier) => {
+    lines.push(
+      supplier.name.slice(0, 24).padEnd(24) +
+      formatNumber(supplier.po_count).padStart(5) +
+      formatNumber(supplier.spend).padStart(12) +
+      formatNumber(supplier.paid).padStart(12) +
+      formatNumber(supplier.outstanding).padStart(12),
+    )
+  })
+  lines.push('')
+
+  lines.push('ITEMS SUPPLIED')
+  lines.push('-'.repeat(WIDTH))
+  lines.push(`${'PRODUCT'.padEnd(28)}${'QTY'.padStart(10)}${'VALUE'.padStart(12)}`)
+  report.items.forEach((item) => {
+    lines.push(
+      item.product.slice(0, 28).padEnd(28) +
+      formatNumber(item.quantity).padStart(10) +
+      formatNumber(item.value).padStart(12),
+    )
+  })
+  lines.push('')
+
+  lines.push('PAYMENTS BY METHOD')
+  lines.push('-'.repeat(WIDTH))
+  report.payment_methods.forEach((method) => {
+    lines.push(row(method.method, `${formatNumber(method.count)} · ${formatCurrency(method.value)}`))
+  })
+  lines.push('')
+
+  lines.push('PURCHASE ORDERS')
+  lines.push('-'.repeat(WIDTH))
+  lines.push(`${'REFERENCE'.padEnd(20)}${'SUPPLIER'.padEnd(22)}${'STATUS'.padEnd(14)}${'TOTAL'.padStart(12)}`)
+  report.orders.forEach((order) => {
+    lines.push(
+      order.reference.slice(0, 20).padEnd(20) +
+      (order.supplier ?? '—').slice(0, 22).padEnd(22) +
+      order.status.slice(0, 14).padEnd(14) +
+      formatNumber(order.total).padStart(12),
+    )
+  })
+
   return footer(lines)
 }
 

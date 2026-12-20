@@ -12,6 +12,7 @@ use App\Models\PurchaseReturn;
 use App\Models\SupplierInvoice;
 use App\Models\SupplierPayment;
 use App\Services\InventoryService;
+use App\Services\PurchaseOrderWorkflowService;
 use App\Support\ApiResponse;
 use App\Support\ReferenceGenerator;
 use App\Support\TenantContext;
@@ -23,8 +24,10 @@ class PurchasingController extends Controller
 {
     private const STATUSES = ['draft', 'pending', 'approved', 'received', 'cancelled', 'requested'];
 
-    public function __construct(private readonly InventoryService $inventory)
-    {
+    public function __construct(
+        private readonly InventoryService $inventory,
+        private readonly PurchaseOrderWorkflowService $workflow,
+    ) {
     }
 
     public function requisitions(Request $request)
@@ -80,9 +83,13 @@ class PurchasingController extends Controller
         $this->authorize($request, ['purchases.create', 'purchases.approve', 'purchases.receive']);
 
         $paginator = PurchaseOrder::query()
-            ->with(['supplier', 'branch', 'creator', 'items.product'])
+            ->with(['supplier', 'branch', 'creator', 'approver', 'storeApprover', 'items.product', 'evidences'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->query('status')))
             ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', (int) $request->query('supplier_id')))
+            ->when($request->filled('from'), fn ($q) => $q->whereDate('created_at', '>=', $request->query('from')))
+            ->when($request->filled('to'), fn ($q) => $q->whereDate('created_at', '<=', $request->query('to')))
+            ->when($request->query('payment_status') === 'paid', fn ($q) => $q->whereHas('invoices', fn ($i) => $i->where('status', 'paid')))
+            ->when($request->query('payment_status') === 'unpaid', fn ($q) => $q->whereDoesntHave('invoices', fn ($i) => $i->where('status', 'paid')))
             ->when($request->filled('search'), function ($q) use ($request) {
                 $term = '%'.$request->string('search').'%';
                 $q->where(fn ($sub) => $sub
@@ -108,7 +115,11 @@ class PurchasingController extends Controller
             ->groupBy('status')
             ->get();
 
-        $statusCounts = ['all' => 0, 'draft' => 0, 'pending' => 0, 'approved' => 0, 'received' => 0, 'cancelled' => 0];
+        $statusCounts = [
+            'all' => 0, 'draft' => 0, 'pending' => 0, 'pending_approval' => 0,
+            'approved' => 0, 'completed' => 0, 'awaiting_store' => 0,
+            'store_received' => 0, 'received' => 0, 'cancelled' => 0,
+        ];
         $statusValues = $statusCounts;
 
         foreach ($orders as $row) {
@@ -129,8 +140,8 @@ class PurchasingController extends Controller
             'value' => round((float) ($statusValues[$status] ?? 0), 2),
         ];
 
-        $openCount = $statusCounts['draft'] + $statusCounts['pending'] + $statusCounts['approved'];
-        $openValue = round($statusValues['draft'] + $statusValues['pending'] + $statusValues['approved'], 2);
+        $openCount = array_sum(array_map(fn ($status) => $statusCounts[$status], ['draft', 'pending', 'pending_approval', 'approved', 'awaiting_store']));
+        $openValue = round(array_sum(array_map(fn ($status) => $statusValues[$status], ['draft', 'pending', 'pending_approval', 'approved', 'awaiting_store'])), 2);
 
         $monthStart = Carbon::now()->startOfMonth();
 
@@ -177,7 +188,7 @@ class PurchasingController extends Controller
 
     public function createOrder(Request $request)
     {
-        $this->authorize($request, ['purchases.create']);
+        $this->authorize($request, ['purchases.initiate', 'purchases.create']);
 
         $data = $request->validate([
             'supplier_id' => ['nullable', 'integer'],
@@ -189,60 +200,17 @@ class PurchasingController extends Controller
             'items.*.quantity' => ['required', 'numeric', 'min:0.001'],
             'items.*.unit_cost' => ['nullable', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string', 'max:255'],
+            'destination' => ['nullable', 'in:direct,store'],
+            'evidences' => ['nullable', 'array', 'max:5'],
+            'evidences.*' => ['file', 'image', 'max:4096'],
         ]);
 
-        $order = DB::transaction(function () use ($data, $request) {
-            $products = Product::query()
-                ->whereIn('id', collect($data['items'])->pluck('product_id')->unique()->all())
-                ->get()
-                ->keyBy('id');
+        $order = $this->workflow->submit($request->user(), $data, $request->file('evidences') ?? []);
 
-            $total = 0.0;
-            $lines = [];
-
-            foreach ($data['items'] as $item) {
-                $product = $products->get((int) $item['product_id']);
-                if ($product === null) {
-                    continue;
-                }
-
-                $unitCost = isset($item['unit_cost']) ? (float) $item['unit_cost'] : (float) $product->cost_price;
-                $quantity = (float) $item['quantity'];
-                $total += round($unitCost * $quantity, 2);
-
-                $lines[] = [
-                    'product_id' => (int) $item['product_id'],
-                    'variant_id' => isset($item['variant_id']) ? (int) $item['variant_id'] : null,
-                    'quantity' => $quantity,
-                    'unit_cost' => $unitCost,
-                ];
-            }
-
-            $order = PurchaseOrder::create([
-                'business_id' => TenantContext::businessId(),
-                'branch_id' => (int) $data['branch_id'],
-                'reference' => ReferenceGenerator::make('PO'),
-                'supplier_id' => isset($data['supplier_id']) ? (int) $data['supplier_id'] : null,
-                'status' => 'draft',
-                'expected_at' => $data['expected_at'] ?? null,
-                'total' => round($total, 2),
-                'notes' => $data['notes'] ?? null,
-                'created_by' => $request->user()->id,
-            ]);
-
-            foreach ($lines as $line) {
-                $order->items()->create($line);
-            }
-
-            return $order;
-        });
-
-        AuditLog::record('purchasing.order_created', 'purchase_order', $order->id, [
-            'reference' => $order->reference,
-            'total' => (float) $order->total,
-        ]);
-
-        return ApiResponse::success($this->presentOrder($order->fresh(['supplier', 'branch', 'creator', 'items.product'])), 'Purchase order created.');
+        return ApiResponse::success(
+            $this->presentOrder($order, withItems: true),
+            'Purchase order submitted for approval.',
+        );
     }
 
     public function order(Request $request, int $order)
@@ -250,7 +218,7 @@ class PurchasingController extends Controller
         $this->authorize($request, ['purchases.create', 'purchases.approve', 'purchases.receive']);
 
         $record = PurchaseOrder::query()
-            ->with(['supplier', 'branch', 'creator', 'items.product'])
+            ->with(['supplier', 'branch', 'creator', 'approver', 'storeApprover', 'items.product', 'evidences'])
             ->findOrFail($order);
 
         return ApiResponse::success($this->presentOrder($record, withItems: true));
@@ -262,13 +230,15 @@ class PurchasingController extends Controller
             'status' => ['required', 'in:draft,pending,approved,received,cancelled'],
         ]);
 
-        $permission = match ($data['status']) {
-            'approved' => 'purchases.approve',
-            'received' => 'purchases.receive',
-            default => 'purchases.create',
-        };
+        if (in_array($data['status'], ['approved', 'received'], true)) {
+            throw new \App\Exceptions\ApiException(
+                'USE_NEW_APPROVAL_FLOW',
+                'Use the approve endpoint and choose direct or store delivery.',
+                422,
+            );
+        }
 
-        $this->authorize($request, [$permission]);
+        $this->authorize($request, ['purchases.create']);
 
         $record = PurchaseOrder::query()->with('items')->findOrFail($order);
         $previous = $record->status;
@@ -285,6 +255,72 @@ class PurchasingController extends Controller
         ]);
 
         return ApiResponse::success($this->presentOrder($record->fresh(['supplier', 'branch', 'creator', 'items.product'])), 'Order updated.');
+    }
+
+    public function approveOrder(Request $request, int $order)
+    {
+        $this->authorize($request, ['purchases.approve']);
+
+        $data = $request->validate([
+            'destination' => ['nullable', 'in:direct,store'],
+            'notes' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $record = PurchaseOrder::query()->findOrFail($order);
+        $destination = $data['destination'] ?? $record->destination ?? 'direct';
+        $record = $this->workflow->approve($request->user(), $record, $destination, $data['notes'] ?? null);
+
+        return ApiResponse::success(
+            $this->presentOrder($record, withItems: true),
+            $destination === 'direct'
+                ? 'Order approved and stock updated immediately.'
+                : 'Order approved and sent to the central store.',
+        );
+    }
+
+    public function approveStore(Request $request, int $order)
+    {
+        $this->authorize($request, ['purchases.store_approve', 'store.approve']);
+
+        $data = $request->validate(['notes' => ['nullable', 'string', 'max:255']]);
+        $record = PurchaseOrder::query()->findOrFail($order);
+        $record = $this->workflow->approveStore($request->user(), $record, $data['notes'] ?? null);
+
+        return ApiResponse::success($this->presentOrder($record, withItems: true), 'Order received into the central store.');
+    }
+
+    public function evidences(Request $request, int $order)
+    {
+        $this->authorize($request, ['purchases.initiate', 'purchases.create', 'purchases.approve']);
+
+        $data = $request->validate([
+            'evidences' => ['required', 'array', 'min:1', 'max:5'],
+            'evidences.*' => ['file', 'image', 'max:4096'],
+        ]);
+
+        $record = PurchaseOrder::query()->findOrFail($order);
+        $record = $this->workflow->attachEvidences($request->user(), $record, $request->file('evidences'));
+
+        return ApiResponse::success($this->presentOrder($record, withItems: true), 'Evidence uploaded.');
+    }
+
+    public function importOrders(Request $request)
+    {
+        $this->authorize($request, ['purchases.initiate', 'purchases.create']);
+
+        $data = $request->validate([
+            'file' => ['required', 'file', 'max:5120', 'mimes:csv,txt,xlsx,xlsm'],
+            'default_branch_id' => ['nullable', 'integer', 'exists:branches,id'],
+        ]);
+
+        return ApiResponse::success(
+            $this->workflow->import(
+                $request->user(),
+                $request->file('file'),
+                isset($data['default_branch_id']) ? (int) $data['default_branch_id'] : null,
+            ),
+            'Purchase order import processed.',
+        );
     }
 
     public function invoices(Request $request)
@@ -413,11 +449,20 @@ class PurchasingController extends Controller
             'branch_id' => $order->branch_id,
             'branch_name' => $order->branch?->name,
             'status' => $order->status,
+            'destination' => $order->destination,
             'expected_at' => $order->expected_at?->toDateString(),
             'total' => (float) $order->total,
             'created_by' => $order->creator?->name ?? 'System',
             'created_at' => $order->created_at?->toIso8601String(),
             'notes' => $order->notes,
+            'decision_notes' => $order->decision_notes,
+            'approved_by_name' => $order->approver?->name,
+            'approved_at' => $order->approved_at?->toIso8601String(),
+            'store_approved_by_name' => $order->storeApprover?->name,
+            'store_approved_at' => $order->store_approved_at?->toIso8601String(),
+            'evidences' => $order->relationLoaded('evidences')
+                ? $order->evidences->map(fn ($evidence) => $evidence->present())->all()
+                : [],
         ];
 
         if ($withItems) {
