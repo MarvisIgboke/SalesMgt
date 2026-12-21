@@ -19,6 +19,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
+import { CardActions, type CardAction } from '@/components/common/card-actions'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
@@ -366,19 +367,22 @@ export function SupplierHubPage() {
                     <div><p className="text-[9px] uppercase text-muted-foreground">POs</p><p className="font-bold">{supplier.orders_count ?? 0}</p></div>
                     <div><p className="text-[9px] uppercase text-muted-foreground">Balance</p><p className="font-bold">{formatCurrency(supplier.outstanding_balance)}</p></div>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    <Button variant="ghost" size="sm" onClick={() => navigate(`/suppliers/${supplier.id}`)}><ArrowUpRight className="h-3.5 w-3.5" /> Profile</Button>
-                    <Button variant="ghost" size="sm" onClick={() => { setPoSupplier(String(supplier.id)); setPoDialogOpen(true) }}><Plus className="h-3.5 w-3.5" /> New PO</Button>
-                    <Button variant="ghost" size="sm" onClick={() => setDrawer({ kind: 'supplier-pos', supplier })}><Package className="h-3.5 w-3.5" /> POs</Button>
-                    <Button variant="ghost" size="sm" onClick={() => setDrawer({ kind: 'supplier-payments', supplier })}><Receipt className="h-3.5 w-3.5" /> Payments</Button>
-                    <Button variant="ghost" size="sm" onClick={() => setDrawer({ kind: 'supplier-ledger', supplier })}><FileText className="h-3.5 w-3.5" /> Ledger</Button>
-                    {canToggle && (
-                      <Button variant="ghost" size="sm" loading={toggleSupplier.isPending} onClick={() => toggleSupplier.mutate(supplier.id)}>
-                        {supplier.is_active ? <Ban className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                        {supplier.is_active ? 'Disable' : 'Enable'}
-                      </Button>
-                    )}
-                  </div>
+                  <CardActions actions={[
+                    { label: 'Profile', icon: <ArrowUpRight className="h-3.5 w-3.5" />, onClick: () => navigate(`/suppliers/${supplier.id}`) },
+                    {
+                      label: 'New PO', icon: <Plus className="h-3.5 w-3.5" />,
+                      onClick: () => { setPoSupplier(String(supplier.id)); setPoDialogOpen(true) },
+                    },
+                    { label: 'POs', icon: <Package className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'supplier-pos', supplier }) },
+                    { label: 'Payments', icon: <Receipt className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'supplier-payments', supplier }) },
+                    { label: 'Ledger', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'supplier-ledger', supplier }) },
+                    ...(canToggle ? [{
+                      label: supplier.is_active ? 'Disable' : 'Enable',
+                      icon: supplier.is_active ? <Ban className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />,
+                      loading: toggleSupplier.isPending,
+                      onClick: () => toggleSupplier.mutate(supplier.id),
+                    }] : []),
+                  ] satisfies CardAction[]} />
                 </CardContent>
               </Card>
             ))}
@@ -433,14 +437,17 @@ export function SupplierHubPage() {
                     <span className="text-muted-foreground">{formatDate(order.created_at)}</span>
                     <span className="font-bold text-foreground">{formatCurrency(order.total)}</span>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    <Button variant="ghost" size="sm" onClick={() => setDrawer({ kind: 'po-detail', order })}><Eye className="h-3.5 w-3.5" /> Items & details</Button>
-                    <Button variant="ghost" size="sm" onClick={() => printPo()}><Printer className="h-3.5 w-3.5" /> Print</Button>
-                    <Button variant="ghost" size="sm" onClick={() => downloadAccountingPdf(purchaseOrderLines(order), `purchase-order-${order.reference}`)}><FileText className="h-3.5 w-3.5" /> PDF</Button>
-                    <Button variant="ghost" size="sm" onClick={() => void exportPoImage(order)}><ImageIcon className="h-3.5 w-3.5" /> Image</Button>
-                    <Button variant="ghost" size="sm" onClick={() => setDrawer({ kind: 'po-payments', order })}><Receipt className="h-3.5 w-3.5" /> Payments</Button>
-                    <Button variant="ghost" size="sm" onClick={() => setDrawer({ kind: 'po-ledger', order })}><FileText className="h-3.5 w-3.5" /> Ledger</Button>
-                  </div>
+                  <CardActions actions={[
+                    { label: 'Items & details', icon: <Eye className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'po-detail', order }) },
+                    { label: 'Print', icon: <Printer className="h-3.5 w-3.5" />, onClick: () => printPo() },
+                    {
+                      label: 'PDF', icon: <FileText className="h-3.5 w-3.5" />,
+                      onClick: () => downloadAccountingPdf(purchaseOrderLines(order), `purchase-order-${order.reference}`),
+                    },
+                    { label: 'Image', icon: <ImageIcon className="h-3.5 w-3.5" />, onClick: () => void exportPoImage(order) },
+                    { label: 'Payments', icon: <Receipt className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'po-payments', order }) },
+                    { label: 'Ledger', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'po-ledger', order }) },
+                  ] satisfies CardAction[]} />
                 </CardContent>
               </Card>
             ))}

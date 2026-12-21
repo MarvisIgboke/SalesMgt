@@ -10,6 +10,9 @@ use App\Http\Controllers\CustomerReceiptController;
 use App\Http\Controllers\CustomerSessionController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DepartmentController;
+use App\Http\Controllers\StaffDashboardController;
+use App\Http\Controllers\StaffEngagementController;
+use App\Http\Controllers\StaffDocumentController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\ExpiryController;
 use App\Http\Controllers\FinanceController;
@@ -146,6 +149,7 @@ Route::get('/hr/payroll/employees/{user}/payslip', [HrController::class, 'employ
 
 Route::get('/staff', [StaffController::class, 'index']);
 Route::get('/staff/summary', [StaffController::class, 'summary']);
+Route::get('/staff/dashboard', [StaffDashboardController::class, 'index']);
 Route::post('/staff', [StaffController::class, 'store'])->middleware('idempotent');
 Route::get('/staff/roles', [StaffController::class, 'roles']);
 Route::post('/staff/roles', [StaffController::class, 'createRole']);
@@ -159,6 +163,25 @@ Route::get('/staff/{staff}', [StaffController::class, 'show'])->whereNumber('sta
 Route::put('/staff/{staff}', [StaffController::class, 'update'])->whereNumber('staff');
 Route::get('/staff/{staff}/permissions', [StaffController::class, 'staffPermissions'])->whereNumber('staff');
 Route::put('/staff/{staff}/permissions', [StaffController::class, 'syncPermissions'])->whereNumber('staff');
+Route::post('/staff/{staff}/toggle', [StaffController::class, 'toggle'])->whereNumber('staff');
+Route::put('/staff/{staff}/department', [StaffController::class, 'changeDepartment'])->whereNumber('staff');
+Route::get('/staff/{staff}/documents', [StaffDocumentController::class, 'index'])->whereNumber('staff');
+Route::post('/staff/{staff}/documents', [StaffDocumentController::class, 'store'])->whereNumber('staff');
+Route::delete('/staff/documents/{document}', [StaffDocumentController::class, 'destroy'])->whereNumber('document');
+
+// Staff engagement: announcements, queries, tasks and comments.
+Route::get('/staff/engagement/announcements', [StaffEngagementController::class, 'announcements']);
+Route::post('/staff/engagement/announcements', [StaffEngagementController::class, 'createAnnouncement']);
+Route::get('/staff/engagement/queries', [StaffEngagementController::class, 'queries']);
+Route::post('/staff/engagement/queries', [StaffEngagementController::class, 'createQuery']);
+Route::post('/staff/engagement/queries/{query}/respond', [StaffEngagementController::class, 'respondQuery'])->whereNumber('query');
+Route::get('/staff/engagement/tasks', [StaffEngagementController::class, 'tasks']);
+Route::post('/staff/engagement/tasks', [StaffEngagementController::class, 'createTask']);
+Route::post('/staff/engagement/tasks/{task}/submit', [StaffEngagementController::class, 'submitTask'])->whereNumber('task');
+Route::post('/staff/engagement/tasks/{task}/review', [StaffEngagementController::class, 'reviewTask'])->whereNumber('task');
+Route::get('/staff/engagement/comments', [StaffEngagementController::class, 'comments']);
+Route::post('/staff/engagement/comments', [StaffEngagementController::class, 'createComment']);
+Route::post('/staff/engagement/comments/{comment}/respond', [StaffEngagementController::class, 'respondComment'])->whereNumber('comment');
 
 // Customers & credit ledger.
 Route::get('/customers', [CustomerController::class, 'index']);
@@ -249,6 +272,9 @@ Route::get('/departments', [DepartmentController::class, 'index']);
 Route::post('/departments', [DepartmentController::class, 'store'])->middleware('idempotent');
 Route::put('/departments/{department}', [DepartmentController::class, 'update'])->middleware('idempotent')->whereNumber('department');
 Route::delete('/departments/{department}', [DepartmentController::class, 'destroy'])->whereNumber('department');
+Route::post('/departments/{department}/toggle', [DepartmentController::class, 'toggle'])->whereNumber('department');
+Route::get('/departments/{department}/products', [DepartmentController::class, 'products'])->whereNumber('department');
+Route::get('/departments/{department}/transactions', [DepartmentController::class, 'transactions'])->whereNumber('department');
 
 // Shifts.
 Route::get('/shifts/history/summary', [ShiftController::class, 'historySummary']);

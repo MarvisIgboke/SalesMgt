@@ -14,6 +14,7 @@ import type { DepreciationRow } from '@/lib/api/endpoints/fixed-assets'
 import type { ReportPack } from '@/lib/api/endpoints/report-pack'
 import type { PurchaseOrder } from '@/lib/api/endpoints/purchasing'
 import type { SupplierReport } from '@/lib/api/endpoints/suppliers'
+import type { StaffMember } from '@/lib/api/endpoints/staff'
 import { downloadTextImage } from '@/lib/image-export'
 import { downloadPdf } from '@/lib/pdf'
 import { formatCurrency, formatDate, formatNumber } from '@/lib/utils'
@@ -449,6 +450,30 @@ export function supplierReportLines(report: SupplierReport, meta: AccountingDocu
       (order.supplier ?? '—').slice(0, 22).padEnd(22) +
       order.status.slice(0, 14).padEnd(14) +
       formatNumber(order.total).padStart(12),
+    )
+  })
+
+  return footer(lines)
+}
+
+export function staffListLines(staff: StaffMember[], meta: AccountingDocumentMeta = {}): string[] {
+  const lines = [
+    center(meta.business_name ?? 'SalesMgt'),
+    center('STAFF DIRECTORY'),
+    center(`Generated ${formatDate(new Date().toISOString())}`),
+    '-'.repeat(WIDTH),
+    row('Total staff', formatNumber(staff.length)),
+    '-'.repeat(WIDTH),
+    `${'NAME'.padEnd(22)}${'ROLE'.padEnd(20)}${'DEPARTMENT'.padEnd(18)}${'STATUS'.padEnd(10)}`,
+    '-'.repeat(WIDTH),
+  ]
+
+  staff.forEach((member) => {
+    lines.push(
+      member.name.slice(0, 22).padEnd(22) +
+      (member.roles?.[0] ?? '—').slice(0, 20).padEnd(20) +
+      (member.department ?? 'Unassigned').slice(0, 18).padEnd(18) +
+      (member.is_active ? 'Active' : 'Disabled').padEnd(10),
     )
   })
 

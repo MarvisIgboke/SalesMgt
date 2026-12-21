@@ -1,0 +1,42 @@
+<?php
+
+namespace App\Models;
+
+use App\Support\BelongsToBusiness;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class StaffQuery extends Model
+{
+    use BelongsToBusiness;
+
+    protected $fillable = [
+        'business_id', 'staff_id', 'title', 'message', 'status', 'response',
+        'responded_by', 'responded_at', 'created_by',
+    ];
+
+    protected function casts(): array
+    {
+        return ['responded_at' => 'datetime'];
+    }
+
+    public function staff(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'staff_id');
+    }
+
+    public function present(): array
+    {
+        return [
+            'id' => (int) $this->id,
+            'staff_id' => (int) $this->staff_id,
+            'staff_name' => $this->staff?->name,
+            'title' => $this->title,
+            'message' => $this->message,
+            'status' => $this->status,
+            'response' => $this->response,
+            'responded_at' => $this->responded_at?->toIso8601String(),
+            'created_at' => $this->created_at?->toIso8601String(),
+        ];
+    }
+}

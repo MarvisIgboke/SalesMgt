@@ -1,0 +1,146 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Department;
+use App\Models\Shift;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Tests\TestCase;
+
+class StaffEngagementTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+    }
+
+    public function test_dashboard_returns_stats_charts_and_performance(): void
+    {
+        [$admin, $headers, $department] = $this->boot();
+
+        $data = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/staff/dashboard')->assertOk()->json('data');
+
+        $this->assertArrayHasKey('total_staff', $data['stats']);
+        $this->assertArrayHasKey('active_staff', $data['stats']);
+        $this->assertArrayHasKey('on_duty', $data['stats']);
+        $this->assertArrayHasKey('total_departments', $data['stats']);
+        $this->assertIsArray($data['department_mix']);
+        $this->assertIsArray($data['sales_by_staff']);
+        $this->assertIsArray($data['sales_trend']);
+        $this->assertIsArray($data['performance']);
+        $this->assertIsArray($data['department_performance']);
+    }
+
+    public function test_staff_list_can_be_filtered_and_toggled(): void
+    {
+        [$admin, $headers, $department] = $this->boot();
+        $staff = User::query()->where('email', 'cashier@demo.local')->firstOrFail();
+        $staff->forceFill(['sex' => 'female', 'department_id' => $department->id])->save();
+
+        $filtered = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/staff?sex=female&department_id='.$department->id)
+            ->assertOk()->json('data');
+        $this->assertCount(1, $filtered);
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/staff/{$staff->id}/toggle")
+            ->assertOk()->assertJsonPath('data.is_active', false);
+        $this->assertFalse((bool) $staff->fresh()->is_active);
+    }
+
+    public function test_announcement_query_task_and_comment_flows(): void
+    {
+        [$admin, $headers] = $this->boot();
+        $staff = User::query()->where('email', 'cashier@demo.local')->firstOrFail();
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/staff/engagement/announcements', [
+                'title' => 'Meeting', 'body' => 'Daily briefing at 9am.', 'audience' => 'all',
+            ])->assertOk();
+        $this->assertCount(1, $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/staff/engagement/announcements')->assertOk()->json('data'));
+
+        $queryId = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/staff/engagement/queries', [
+                'staff_id' => $staff->id, 'title' => 'Till variance', 'message' => 'Explain yesterday variance.',
+            ])->assertOk()->json('data.id');
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/staff/engagement/queries/{$queryId}/respond", ['response' => 'Resolved.'])
+            ->assertOk()->assertJsonPath('data.status', 'resolved');
+
+        $taskId = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/staff/engagement/tasks', [
+                'staff_id' => $staff->id, 'title' => 'Count stock', 'description' => 'Count aisle A.',
+            ])->assertOk()->json('data.id');
+
+        $this->actingAs($staff, 'sanctum')->withHeaders($headers)
+            ->post("/api/v1/staff/engagement/tasks/{$taskId}/submit", [
+                'report' => 'Counted 120 units.',
+                'evidences' => [UploadedFile::fake()->image('count.png')],
+            ])->assertOk()->assertJsonPath('data.status', 'submitted');
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/staff/engagement/tasks/{$taskId}/review", [
+                'decision' => 'accepted', 'notes' => 'Well done.',
+            ])->assertOk()->assertJsonPath('data.status', 'accepted');
+
+        $this->actingAs($staff, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/staff/engagement/comments', [
+                'type' => 'complaint', 'body' => 'Need more change float.',
+            ])->assertOk();
+        $this->assertCount(1, $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/staff/engagement/comments')->assertOk()->json('data'));
+    }
+
+    public function test_staff_details_and_documents_can_be_saved(): void
+    {
+        [$admin, $headers] = $this->boot();
+        $staff = User::query()->where('email', 'cashier@demo.local')->firstOrFail();
+
+        $response = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->putJson("/api/v1/staff/{$staff->id}", [
+                'nin' => 'NIN-123456',
+                'dob' => '1990-05-12',
+                'marital_status' => 'single',
+                'address' => '12 Example Street',
+                'guarantor_name' => ' guarantor ',
+                'guarantor_phone' => '+2348000000099',
+                'guarantor_address' => '9 Guarantor Road',
+            ])->assertOk();
+
+        $this->assertSame('NIN-123456', $response->json('data.nin'));
+        $this->assertSame('1990-05-12', substr((string) $response->json('data.dob'), 0, 10));
+        $this->assertSame('single', $response->json('data.marital_status'));
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->post("/api/v1/staff/{$staff->id}/documents", [
+                'title' => 'National ID',
+                'file' => UploadedFile::fake()->createWithContent('id.pdf', 'pdf content'),
+            ])->assertOk();
+
+        $documents = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/staff/{$staff->id}/documents")
+            ->assertOk()->json('data');
+        $this->assertCount(1, $documents);
+        $this->assertSame('National ID', $documents[0]['title']);
+    }
+
+    /** @return array{0: User, 1: array<string, string>, 2: Department} */
+    private function boot(): array
+    {
+        $admin = User::query()->where('email', 'owner@demo.local')->firstOrFail();
+        $department = Department::query()->firstOrFail();
+
+        return [
+            $admin,
+            ['Accept' => 'application/json', 'X-Branch-Id' => (string) \App\Models\Branch::query()->where('code', 'HQ')->firstOrFail()->id],
+            $department,
+        ];
+    }
+}

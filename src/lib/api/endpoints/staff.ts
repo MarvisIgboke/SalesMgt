@@ -7,6 +7,14 @@ export interface StaffMember {
   name: string
   email: string
   phone?: string | null
+  sex?: string | null
+  nin?: string | null
+  dob?: string | null
+  address?: string | null
+  marital_status?: string | null
+  guarantor_name?: string | null
+  guarantor_phone?: string | null
+  guarantor_address?: string | null
   avatar_url?: string | null
   roles: string[]
   branch_ids: number[]
@@ -15,6 +23,69 @@ export interface StaffMember {
   salary: number
   is_active: boolean
   last_active_at?: string | null
+}
+
+export interface StaffDashboard {
+  stats: {
+    total_staff: number
+    active_staff: number
+    on_duty: number
+    total_departments: number
+  }
+  department_mix: Array<{ label: string; value: number }>
+  sales_by_staff: Array<{ label: string; value: number }>
+  sales_trend: Array<{ month: string; value: number; orders: number }>
+  performance: Array<{
+    id: number
+    name: string
+    roles: string[]
+    department: string
+    is_active: boolean
+    on_duty: boolean
+    sales: number
+    orders: number
+    shifts: number
+  }>
+  department_performance: Array<{
+    id: number
+    name: string
+    is_active: boolean
+    staff_count: number
+    product_count: number
+    items_sold: number
+    sales: number
+  }>
+}
+
+export interface StaffDocument {
+  id: number
+  staff_id: number
+  title: string
+  path: string
+  original_name?: string | null
+  mime?: string | null
+  created_at?: string | null
+}
+
+export interface StaffEngagementItem {
+  id: number
+  staff_id?: number
+  staff_name?: string | null
+  title?: string | null
+  body?: string | null
+  message?: string | null
+  description?: string | null
+  report?: string | null
+  status?: string
+  type?: string
+  response?: string | null
+  due_date?: string | null
+  submitted_at?: string | null
+  reviewed_at?: string | null
+  created_at?: string | null
+  evidences?: Array<{ id: number; path: string; original_name?: string | null }>
+  audience?: string
+  staff_count?: number
 }
 
 export interface Role {
@@ -30,6 +101,14 @@ export interface StaffInput {
   email: string
   password?: string
   phone?: string
+  sex?: string
+  nin?: string
+  dob?: string
+  address?: string
+  marital_status?: string
+  guarantor_name?: string
+  guarantor_phone?: string
+  guarantor_address?: string
   salary: number
   roles?: string[]
   branch_ids?: number[]
@@ -145,8 +224,21 @@ export interface SyncPermissionsResult {
 }
 
 export const staffApi = {
-  list: (params?: { page?: number; per_page?: number; search?: string }) =>
-    http.get<Paginated<StaffMember>>('/staff', { params }),
+  list: (params?: {
+    page?: number
+    per_page?: number
+    search?: string
+    role?: string
+    department_id?: number
+    sex?: string
+  }) => http.get<Paginated<StaffMember>>('/staff', { params }),
+
+  dashboard: () => http.get<ApiEnvelope<StaffDashboard>>('/staff/dashboard'),
+
+  toggle: (id: number) => http.post<ApiEnvelope<StaffMember>>(`/staff/${id}/toggle`),
+
+  changeDepartment: (id: number, department_id: number | null) =>
+    http.put<ApiEnvelope<StaffMember>>(`/staff/${id}/department`, { department_id }),
 
   summary: (params?: { department_id?: number }) =>
     http.get<ApiEnvelope<StaffSummary>>('/staff/summary', { params }),
@@ -183,4 +275,42 @@ export const staffApi = {
   sessions: () => http.get<ApiEnvelope<UserSession[]>>('/staff/sessions'),
 
   revokeSession: (id: number) => http.delete<ApiEnvelope<null>>(`/staff/sessions/${id}`),
+
+  announcements: () => http.get<ApiEnvelope<StaffEngagementItem[]>>('/staff/engagement/announcements'),
+  createAnnouncement: (input: { title: string; body: string; audience: string; branch_id?: number; department_id?: number }) =>
+    http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/announcements', input),
+
+  queries: () => http.get<ApiEnvelope<StaffEngagementItem[]>>('/staff/engagement/queries'),
+  createQuery: (input: { staff_id: number; title: string; message: string }) =>
+    http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/queries', input),
+  respondQuery: (id: number, response: string) =>
+    http.post<ApiEnvelope<StaffEngagementItem>>(`/staff/engagement/queries/${id}/respond`, { response }),
+
+  tasks: () => http.get<ApiEnvelope<StaffEngagementItem[]>>('/staff/engagement/tasks'),
+  createTask: (input: { staff_id: number; title: string; description?: string; due_date?: string }) =>
+    http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/tasks', input),
+  submitTask: (id: number, report: string, files: File[]) => {
+    const form = new FormData()
+    form.append('report', report)
+    files.forEach((file) => form.append('evidences[]', file))
+    return http.post<ApiEnvelope<StaffEngagementItem>>(`/staff/engagement/tasks/${id}/submit`, form)
+  },
+  reviewTask: (id: number, decision: 'accepted' | 'returned', notes?: string) =>
+    http.post<ApiEnvelope<StaffEngagementItem>>(`/staff/engagement/tasks/${id}/review`, { decision, notes }),
+
+  comments: () => http.get<ApiEnvelope<StaffEngagementItem[]>>('/staff/engagement/comments'),
+  createComment: (input: { type: string; title?: string; body: string }) =>
+    http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/comments', input),
+  respondComment: (id: number, response: string) =>
+    http.post<ApiEnvelope<StaffEngagementItem>>(`/staff/engagement/comments/${id}/respond`, { response }),
+
+  documents: (staffId: number) =>
+    http.get<ApiEnvelope<StaffDocument[]>>(`/staff/${staffId}/documents`),
+  uploadDocument: (staffId: number, title: string, file: File) => {
+    const form = new FormData()
+    form.append('title', title)
+    form.append('file', file)
+    return http.post<ApiEnvelope<StaffDocument>>(`/staff/${staffId}/documents`, form)
+  },
+  removeDocument: (id: number) => http.delete<ApiEnvelope<null>>(`/staff/documents/${id}`),
 }

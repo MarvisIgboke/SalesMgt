@@ -1,0 +1,964 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
+import {
+  BadgeCheck,
+  Bell,
+  Building2,
+  ClipboardCheck,
+  Clock4,
+  Eye,
+  FileText,
+  ImageIcon,
+  MessageSquare,
+  Plus,
+  Printer,
+  Receipt,
+  Search,
+  Settings2,
+  Shield,
+  Users,
+  Wallet,
+} from 'lucide-react'
+import { PageHeader } from '@/components/common/page-header'
+import { CardActions, type CardAction } from '@/components/common/card-actions'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { LoadingState } from '@/components/common/loading-state'
+import { ErrorState } from '@/components/common/error-state'
+import { EmptyState } from '@/components/common/empty-state'
+import { Pagination } from '@/components/common/pagination'
+import { StatusBadge } from '@/components/common/status-badge'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Card, CardContent } from '@/components/ui/card'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select'
+import {
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+} from '@/components/ui/table'
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog'
+import { BarChart, ChartCard, LineChart, PieChart, type ChartDatum } from '@/components/charts/charts'
+import {
+  staffApi,
+  type StaffDocument,
+  type StaffInput,
+  type StaffMember,
+} from '@/lib/api/endpoints/staff'
+import { departmentsApi, type Department, type DepartmentInput } from '@/lib/api/endpoints/departments'
+import {
+  downloadAccountingImage,
+  downloadAccountingPdf,
+  staffListLines,
+} from '@/features/accounting/accounting-document'
+import { usePermissions } from '@/lib/use-permissions'
+import { toast } from '@/components/ui/sonner'
+import { ApiError } from '@/lib/api/errors'
+import { formatCurrency, formatDateTime, formatNumber } from '@/lib/utils'
+
+const EMPTY_STAFF: StaffInput = {
+  name: '', email: '', password: '', phone: '', sex: '', salary: 0, roles: [], department_id: null,
+}
+const EMPTY_DEPT: DepartmentInput = { name: '', code: '', description: '' }
+
+type Drawer =
+  | { kind: 'staff-edit'; staff: StaffMember }
+  | { kind: 'staff-activity'; staff: StaffMember }
+  | { kind: 'staff-department'; staff: StaffMember }
+  | { kind: 'staff-documents'; staff: StaffMember }
+  | { kind: 'dept-edit'; department: Department }
+  | { kind: 'dept-staff'; department: Department }
+  | { kind: 'dept-products'; department: Department }
+  | { kind: 'dept-transactions'; department: Department }
+  | null
+
+export function StaffHubPage() {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const { canAny } = usePermissions()
+  const canEdit = canAny('staff.edit', 'staff.create')
+  const canManageDept = canAny('departments.manage')
+
+  const [search, setSearch] = useState('')
+  const [role, setRole] = useState('')
+  const [departmentFilter, setDepartmentFilter] = useState('')
+  const [sex, setSex] = useState('')
+  const [page, setPage] = useState(1)
+  const [staffOpen, setStaffOpen] = useState(false)
+  const [deptOpen, setDeptOpen] = useState(false)
+  const [staffForm, setStaffForm] = useState<StaffInput>(EMPTY_STAFF)
+  const [deptForm, setDeptForm] = useState<DepartmentInput>(EMPTY_DEPT)
+  const [drawer, setDrawer] = useState<Drawer>(null)
+  const [newDeptForStaff, setNewDeptForStaff] = useState('')
+  const [engagementOpen, setEngagementOpen] = useState(false)
+  const [engagementTab, setEngagementTab] = useState<'announcements' | 'queries' | 'tasks' | 'comments'>('announcements')
+  const [announcement, setAnnouncement] = useState({ title: '', body: '', audience: 'all', branch_id: '', department_id: '' })
+  const [queryForm, setQueryForm] = useState({ staff_id: '', title: '', message: '' })
+  const [taskForm, setTaskForm] = useState({ staff_id: '', title: '', description: '', due_date: '' })
+  const [commentForm, setCommentForm] = useState({ type: 'comment', title: '', body: '' })
+  const [taskReport, setTaskReport] = useState('')
+  const [taskFiles, setTaskFiles] = useState<File[]>([])
+  const [documentTitle, setDocumentTitle] = useState('')
+  const [documentFile, setDocumentFile] = useState<File | null>(null)
+  const [previewDoc, setPreviewDoc] = useState<StaffDocument | null>(null)
+
+  const reload = () => void queryClient.invalidateQueries({ queryKey: ['staff-hub'] })
+
+  const dashboard = useQuery({ queryKey: ['staff-hub', 'dashboard'], queryFn: () => staffApi.dashboard() })
+  const staff = useQuery({
+    queryKey: ['staff-hub', 'staff', page, search, role, departmentFilter, sex],
+    queryFn: () => staffApi.list({
+      page,
+      per_page: 15,
+      search: search || undefined,
+      role: role || undefined,
+      department_id: departmentFilter ? Number(departmentFilter) : undefined,
+      sex: sex || undefined,
+    }),
+    placeholderData: (prev) => prev,
+  })
+  const departments = useQuery({
+    queryKey: ['staff-hub', 'departments'],
+    queryFn: () => departmentsApi.list({ with_counts: true }),
+  })
+  const roles = useQuery({ queryKey: ['staff-hub', 'roles'], queryFn: () => staffApi.roles() })
+  const announcements = useQuery({
+    queryKey: ['staff-hub', 'announcements'],
+    queryFn: () => staffApi.announcements(),
+    enabled: engagementOpen,
+  })
+  const queries = useQuery({
+    queryKey: ['staff-hub', 'queries'],
+    queryFn: () => staffApi.queries(),
+    enabled: engagementOpen,
+  })
+  const tasks = useQuery({
+    queryKey: ['staff-hub', 'tasks'],
+    queryFn: () => staffApi.tasks(),
+    enabled: engagementOpen,
+  })
+  const comments = useQuery({
+    queryKey: ['staff-hub', 'comments'],
+    queryFn: () => staffApi.comments(),
+    enabled: engagementOpen,
+  })
+
+  const drawerData = useQuery({
+    queryKey: ['staff-hub', 'drawer', drawer?.kind, drawer && 'staff' in drawer ? drawer.staff.id : drawer && 'department' in drawer ? drawer.department.id : null],
+    enabled: drawer !== null && !['staff-edit', 'staff-department', 'dept-edit'].includes(drawer?.kind ?? ''),
+    queryFn: async () => {
+      if (!drawer) return null
+      if (drawer.kind === 'staff-documents') return staffApi.documents(drawer.staff.id)
+      if (drawer.kind === 'dept-staff') return departments.data?.data?.find((d) => d.id === drawer.department.id)
+      if (drawer.kind === 'dept-products') return departmentsApi.products(drawer.department.id)
+      if (drawer.kind === 'dept-transactions') return departmentsApi.transactions(drawer.department.id)
+      return null
+    },
+  })
+
+  const onError = (error: unknown) => toast.error('Action failed', {
+    description: error instanceof ApiError ? error.message : undefined,
+  })
+
+  const createStaff = useMutation({
+    mutationFn: () => staffApi.create(staffForm),
+    onSuccess: () => { toast.success('Staff member created'); setStaffOpen(false); setStaffForm(EMPTY_STAFF); reload() },
+    onError,
+  })
+  const createDepartment = useMutation({
+    mutationFn: () => departmentsApi.create(deptForm),
+    onSuccess: () => { toast.success('Department created'); setDeptOpen(false); setDeptForm(EMPTY_DEPT); reload() },
+    onError,
+  })
+  const toggleStaff = useMutation({
+    mutationFn: (id: number) => staffApi.toggle(id),
+    onSuccess: (response) => { toast.success(response.data.is_active ? 'Staff enabled' : 'Staff disabled'); reload() },
+    onError,
+  })
+  const toggleDepartment = useMutation({
+    mutationFn: (id: number) => departmentsApi.toggle(id),
+    onSuccess: (response) => { toast.success(response.data.is_active ? 'Department enabled' : 'Department disabled'); reload() },
+    onError,
+  })
+  const updateStaff = useMutation({
+    mutationFn: () => staffApi.update(drawer && 'staff' in drawer ? drawer.staff.id : 0, staffForm),
+    onSuccess: () => { toast.success('Staff updated'); setDrawer(null); reload() },
+    onError,
+  })
+  const updateDepartment = useMutation({
+    mutationFn: () => departmentsApi.update(drawer && 'department' in drawer ? drawer.department.id : 0, deptForm),
+    onSuccess: () => { toast.success('Department updated'); setDrawer(null); reload() },
+    onError,
+  })
+  const changeDepartment = useMutation({
+    mutationFn: () => staffApi.changeDepartment(
+      drawer && 'staff' in drawer ? drawer.staff.id : 0,
+      newDeptForStaff ? Number(newDeptForStaff) : null,
+    ),
+    onSuccess: () => { toast.success('Staff department updated'); setDrawer(null); reload() },
+    onError,
+  })
+
+  const uploadDocument = useMutation({
+    mutationFn: () => staffApi.uploadDocument(
+      drawer && 'staff' in drawer ? drawer.staff.id : 0,
+      documentTitle,
+      documentFile!,
+    ),
+    onSuccess: () => { toast.success('Document uploaded'); setDocumentTitle(''); setDocumentFile(null); queryClient.invalidateQueries({ queryKey: ['staff-hub', 'drawer'] }) },
+    onError,
+  })
+  const removeDocument = useMutation({
+    mutationFn: (id: number) => staffApi.removeDocument(id),
+    onSuccess: () => { toast.success('Document removed'); queryClient.invalidateQueries({ queryKey: ['staff-hub', 'drawer'] }) },
+    onError,
+  })
+
+  const createAnnouncement = useMutation({
+    mutationFn: () => staffApi.createAnnouncement({
+      title: announcement.title,
+      body: announcement.body,
+      audience: announcement.audience,
+      branch_id: announcement.branch_id ? Number(announcement.branch_id) : undefined,
+      department_id: announcement.department_id ? Number(announcement.department_id) : undefined,
+    }),
+    onSuccess: () => { toast.success('Announcement posted'); setAnnouncement({ title: '', body: '', audience: 'all', branch_id: '', department_id: '' }); reload() },
+    onError,
+  })
+  const createQuery = useMutation({
+    mutationFn: () => staffApi.createQuery({
+      staff_id: Number(queryForm.staff_id), title: queryForm.title, message: queryForm.message,
+    }),
+    onSuccess: () => { toast.success('Query issued'); setQueryForm({ staff_id: '', title: '', message: '' }); reload() },
+    onError,
+  })
+  const createTask = useMutation({
+    mutationFn: () => staffApi.createTask({
+      staff_id: Number(taskForm.staff_id), title: taskForm.title,
+      description: taskForm.description || undefined, due_date: taskForm.due_date || undefined,
+    }),
+    onSuccess: () => { toast.success('Task assigned'); setTaskForm({ staff_id: '', title: '', description: '', due_date: '' }); reload() },
+    onError,
+  })
+  const submitTask = useMutation({
+    mutationFn: (id: number) => staffApi.submitTask(id, taskReport, taskFiles),
+    onSuccess: () => { toast.success('Task submitted'); setTaskReport(''); setTaskFiles([]); reload() },
+    onError,
+  })
+  const reviewTask = useMutation({
+    mutationFn: ({ id, decision }: { id: number; decision: 'accepted' | 'returned' }) => staffApi.reviewTask(id, decision),
+    onSuccess: () => { toast.success('Task reviewed'); reload() },
+    onError,
+  })
+  const createComment = useMutation({
+    mutationFn: () => staffApi.createComment({
+      type: commentForm.type, title: commentForm.title || undefined, body: commentForm.body,
+    }),
+    onSuccess: () => { toast.success('Comment submitted'); setCommentForm({ type: 'comment', title: '', body: '' }); reload() },
+    onError,
+  })
+
+  const data = dashboard.data?.data
+  const staffRows = staff.data?.data ?? []
+  const deptRows = departments.data?.data ?? []
+  const mixData: ChartDatum[] = (data?.department_mix ?? []).map((item) => ({ label: item.label, value: item.value }))
+  const salesData: ChartDatum[] = (data?.sales_by_staff ?? []).map((item) => ({ label: item.label, value: item.value }))
+  const trendData: ChartDatum[] = (data?.sales_trend ?? []).map((item) => ({ label: item.month, value: item.value }))
+
+  const exportPdf = () => downloadAccountingPdf(staffListLines(staffRows), 'staff-directory')
+  const exportImage = async () => {
+    try { await downloadAccountingImage(staffListLines(staffRows), 'staff-directory'); toast.success('Image downloaded') }
+    catch { toast.error('Could not export image') }
+  }
+  const exportCsv = () => {
+    const header = 'name,email,phone,sex,roles,department,status\n'
+    const body = staffRows.map((member) => [
+      member.name, member.email, member.phone ?? '', member.sex ?? '',
+      member.roles.join('|'), member.department ?? '', member.is_active ? 'active' : 'disabled',
+    ].map((value) => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\n')
+    const blob = new Blob([header + body], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'staff-directory.csv'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
+  const printList = () => {
+    const style = document.createElement('style')
+    style.id = 'staff-print-style'
+    style.innerHTML = `@media print { body * { visibility: hidden !important; } .staff-print, .staff-print * { visibility: visible !important; } .staff-print { position: absolute !important; left: 0; top: 0; width: 100%; } @page { margin: 12mm; } }`
+    document.head.appendChild(style)
+    window.print()
+    window.setTimeout(() => document.getElementById('staff-print-style')?.remove(), 1000)
+  }
+
+  const drawerTitle = (() => {
+    if (!drawer) return ''
+    switch (drawer.kind) {
+      case 'staff-edit': return `Edit ${drawer.staff.name}`
+      case 'staff-activity': return `Activity · ${drawer.staff.name}`
+      case 'staff-department': return `Department · ${drawer.staff.name}`
+      case 'dept-edit': return `Edit ${drawer.department.name}`
+      case 'dept-staff': return `Staff · ${drawer.department.name}`
+      case 'dept-products': return `Products · ${drawer.department.name}`
+      case 'dept-transactions': return `Transactions · ${drawer.department.name}`
+    }
+  })()
+
+  return (
+    <div className="animate-fade-in space-y-5">
+      <PageHeader title="Staff & Departments" description="Workforce performance, directory and engagement.">
+        <div className="flex flex-wrap items-center gap-2">
+          {canManageDept && (
+            <Button variant="outline" size="sm" onClick={() => { setDeptForm(EMPTY_DEPT); setDeptOpen(true) }}><Plus className="h-4 w-4" /> Department</Button>
+          )}
+          {canEdit && (
+            <Button size="sm" onClick={() => { setStaffForm(EMPTY_STAFF); setStaffOpen(true) }}><Plus className="h-4 w-4" /> Add staff</Button>
+          )}
+        </div>
+      </PageHeader>
+
+      {dashboard.isLoading && <LoadingState rows={5} />}
+      {dashboard.isError && <ErrorState error={dashboard.error} onRetry={() => dashboard.refetch()} />}
+      {data && (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <DashStat icon={Users} label="Total staff" value={formatNumber(data.stats.total_staff)} />
+            <DashStat icon={BadgeCheck} label="Active staff" value={formatNumber(data.stats.active_staff)} />
+            <DashStat icon={Clock4} label="On duty" value={formatNumber(data.stats.on_duty)} />
+            <DashStat icon={Building2} label="Departments" value={formatNumber(data.stats.total_departments)} />
+          </div>
+
+          <div className="grid gap-3 lg:grid-cols-3">
+            <ChartCard title="Staff by department" subtitle="Headcount share"><PieChart data={mixData} /></ChartCard>
+            <ChartCard title="Sales by staff" subtitle="This month"><BarChart data={salesData} formatValue={formatCurrency} /></ChartCard>
+            <ChartCard title="Sales trend" subtitle="Last 6 months"><LineChart points={trendData} formatValue={formatCurrency} labelFormatter={(label) => label} /></ChartCard>
+          </div>
+
+          <div className="grid gap-3 lg:grid-cols-2">
+            <Card>
+              <CardContent className="px-0 pt-4">
+                <h3 className="px-4 pb-3 text-sm font-semibold uppercase tracking-wider text-muted-foreground">Staff performance</h3>
+                <Table>
+                  <TableHeader><TableRow><TableHead>Staff</TableHead><TableHead>Dept</TableHead><TableHead className="text-right">Sales</TableHead><TableHead className="text-right">Orders</TableHead><TableHead className="text-right">Shifts</TableHead></TableRow></TableHeader>
+                  <TableBody>
+                    {data.performance.slice(0, 10).map((member) => (
+                      <TableRow key={member.id}>
+                        <TableCell className="font-medium">{member.name}{member.on_duty && <Badge variant="success" className="ml-2">On duty</Badge>}</TableCell>
+                        <TableCell>{member.department}</TableCell>
+                        <TableCell className="text-right font-mono">{formatCurrency(member.sales)}</TableCell>
+                        <TableCell className="text-right font-mono">{member.orders}</TableCell>
+                        <TableCell className="text-right font-mono">{member.shifts}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="px-0 pt-4">
+                <h3 className="px-4 pb-3 text-sm font-semibold uppercase tracking-wider text-muted-foreground">Department performance</h3>
+                <Table>
+                  <TableHeader><TableRow><TableHead>Department</TableHead><TableHead className="text-right">Staff</TableHead><TableHead className="text-right">Items</TableHead><TableHead className="text-right">Sales</TableHead></TableRow></TableHeader>
+                  <TableBody>
+                    {data.department_performance.map((department) => (
+                      <TableRow key={department.id}>
+                        <TableCell className="font-medium">{department.name}</TableCell>
+                        <TableCell className="text-right font-mono">{department.staff_count}</TableCell>
+                        <TableCell className="text-right font-mono">{formatNumber(department.items_sold)}</TableCell>
+                        <TableCell className="text-right font-mono">{formatCurrency(department.sales)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </div>
+        </>
+      )}
+
+      <Tabs defaultValue="staff">
+        <TabsList>
+          <TabsTrigger value="staff">Staff list</TabsTrigger>
+          <TabsTrigger value="departments">Departments</TabsTrigger>
+          <TabsTrigger value="engagement">Engagement</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="staff" className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-52">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value) }} placeholder="Search by name" className="pl-9" />
+            </div>
+            <Select value={role || 'all'} onValueChange={(value) => { setPage(1); setRole(value === 'all' ? '' : value) }}>
+              <SelectTrigger className="h-9 w-44"><SelectValue placeholder="Role" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">All roles</SelectItem>{(roles.data?.data ?? []).map((item) => <SelectItem key={item.name} value={item.name}>{item.name}</SelectItem>)}</SelectContent>
+            </Select>
+            <Select value={departmentFilter || 'all'} onValueChange={(value) => { setPage(1); setDepartmentFilter(value === 'all' ? '' : value) }}>
+              <SelectTrigger className="h-9 w-44"><SelectValue placeholder="Department" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">All departments</SelectItem>{deptRows.map((item) => <SelectItem key={item.id} value={String(item.id)}>{item.name}</SelectItem>)}</SelectContent>
+            </Select>
+            <Select value={sex || 'all'} onValueChange={(value) => { setPage(1); setSex(value === 'all' ? '' : value) }}>
+              <SelectTrigger className="h-9 w-28"><SelectValue placeholder="Sex" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">All</SelectItem><SelectItem value="male">Male</SelectItem><SelectItem value="female">Female</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent>
+            </Select>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-mono text-[10px] uppercase text-muted-foreground">{staff.data?.meta?.total ?? 0} staff</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" onClick={printList}><Printer className="h-4 w-4" /> Print</Button>
+              <Button variant="outline" size="sm" onClick={exportPdf}><FileText className="h-4 w-4" /> PDF</Button>
+              <Button variant="outline" size="sm" onClick={() => void exportImage()}><ImageIcon className="h-4 w-4" /> Image</Button>
+              <Button variant="outline" size="sm" onClick={exportCsv}><Receipt className="h-4 w-4" /> CSV</Button>
+            </div>
+          </div>
+
+          {staff.isLoading && <LoadingState rows={4} />}
+          {staff.isError && <ErrorState error={staff.error} onRetry={() => staff.refetch()} />}
+          {!staff.isLoading && staffRows.length === 0 && (
+            <EmptyState title="No staff found" description="Adjust filters or add a staff member." icon={<Users className="h-6 w-6" />} />
+          )}
+          <div className="staff-print grid gap-3 lg:grid-cols-2">
+            {staffRows.map((member) => (
+              <Card key={member.id}>
+                <CardContent className="space-y-3 pt-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <Avatar className="h-12 w-12">
+                        {member.avatar_url && <AvatarImage src={member.avatar_url} alt={member.name} />}
+                        <AvatarFallback className="text-xs font-bold">
+                          {member.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}
+                        </AvatarFallback>
+                      </Avatar>
+                      <div className="min-w-0">
+                        <p className="font-semibold text-foreground">{member.name}</p>
+                        <p className="truncate text-xs text-muted-foreground">{member.email} · {member.roles.join(', ') || 'No role'}</p>
+                      </div>
+                    </div>
+                    <StatusBadge status={member.is_active ? 'active' : 'inactive'} />
+                  </div>
+                  <div className="grid grid-cols-4 gap-2 font-mono text-xs">
+                    <div><p className="text-[9px] uppercase text-muted-foreground">Passport</p><p>{member.avatar_url ? 'Uploaded' : '—'}</p></div>
+                    <div><p className="text-[9px] uppercase text-muted-foreground">Dept</p><p>{member.department ?? '—'}</p></div>
+                    <div><p className="text-[9px] uppercase text-muted-foreground">Sex</p><p>{member.sex ?? '—'}</p></div>
+                    <div><p className="text-[9px] uppercase text-muted-foreground">Phone</p><p>{member.phone ?? '—'}</p></div>
+                  </div>
+                  <div className="border-t border-border pt-3" />
+                  <CardActions actions={[
+                    {
+                      label: 'Sales / Shifts', icon: <Receipt className="h-3.5 w-3.5" />,
+                      onClick: () => setDrawer({ kind: 'staff-activity', staff: member }),
+                    },
+                    {
+                      label: 'Profile', icon: <Settings2 className="h-3.5 w-3.5" />,
+                      onClick: () => {
+                        setStaffForm({
+                          name: member.name, email: member.email, password: '', phone: member.phone ?? '',
+                          sex: member.sex ?? '', nin: member.nin ?? '', dob: member.dob ?? '', address: member.address ?? '',
+                          marital_status: member.marital_status ?? '', guarantor_name: member.guarantor_name ?? '',
+                          guarantor_phone: member.guarantor_phone ?? '', guarantor_address: member.guarantor_address ?? '',
+                          salary: member.salary, roles: member.roles, department_id: member.department_id ?? null,
+                        })
+                        setDrawer({ kind: 'staff-edit', staff: member })
+                      },
+                    },
+                    {
+                      label: 'Documents', icon: <FileText className="h-3.5 w-3.5" />,
+                      onClick: () => setDrawer({ kind: 'staff-documents', staff: member }),
+                    },
+                    { label: 'Attendance', icon: <ClipboardCheck className="h-3.5 w-3.5" />, onClick: () => navigate('/hr') },
+                    { label: 'Payroll', icon: <Wallet className="h-3.5 w-3.5" />, onClick: () => navigate('/hr') },
+                    { label: 'EOD', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => navigate('/staff-eod') },
+                    { label: 'Queries', icon: <MessageSquare className="h-3.5 w-3.5" />, onClick: () => setEngagementOpen(true) },
+                    {
+                      label: 'Department', icon: <Building2 className="h-3.5 w-3.5" />,
+                      onClick: () => setDrawer({ kind: 'staff-department', staff: member }),
+                    },
+                    ...(canEdit ? [{
+                      label: member.is_active ? 'Disable' : 'Enable',
+                      loading: toggleStaff.isPending,
+                      onClick: () => toggleStaff.mutate(member.id),
+                    }] : []),
+                  ] satisfies CardAction[]} />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+          <Pagination page={page} lastPage={staff.data?.meta?.last_page ?? 1} total={staff.data?.meta?.total} totalLabel="staff" isFetching={staff.isFetching} onPageChange={setPage} />
+        </TabsContent>
+
+        <TabsContent value="departments" className="space-y-3">
+          <div className="grid gap-3 lg:grid-cols-2">
+            {deptRows.map((department) => (
+              <Card key={department.id}>
+                <CardContent className="space-y-3 pt-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-foreground">{department.name}</p>
+                      <p className="text-xs text-muted-foreground">{department.code || 'No code'} · {department.description ?? 'No description'}</p>
+                    </div>
+                    <StatusBadge status={department.is_active ? 'active' : 'inactive'} />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 font-mono text-xs">
+                    <div><p className="text-[9px] uppercase text-muted-foreground">Staff</p><p>{department.staff_count ?? 0}</p></div>
+                    <div><p className="text-[9px] uppercase text-muted-foreground">Products</p><p>{department.products_count ?? 0}</p></div>
+                  </div>
+                  <div className="border-t border-border pt-3" />
+                  <CardActions actions={[
+                    {
+                      label: 'Details', icon: <Settings2 className="h-3.5 w-3.5" />,
+                      onClick: () => {
+                        setDeptForm({ name: department.name, code: department.code ?? '', description: department.description ?? '' })
+                        setDrawer({ kind: 'dept-edit', department })
+                      },
+                    },
+                    { label: 'Staff', icon: <Users className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'dept-staff', department }) },
+                    { label: 'Products', icon: <PackageIcon />, onClick: () => setDrawer({ kind: 'dept-products', department }) },
+                    { label: 'Transactions', icon: <Receipt className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'dept-transactions', department }) },
+                    ...(canManageDept ? [{
+                      label: department.is_active ? 'Disable' : 'Enable',
+                      loading: toggleDepartment.isPending,
+                      onClick: () => toggleDepartment.mutate(department.id),
+                    }] : []),
+                  ] satisfies CardAction[]} />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </TabsContent>
+
+        <TabsContent value="engagement" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-muted-foreground">Announcements, queries, tasks and staff feedback.</p>
+            <Button size="sm" onClick={() => setEngagementOpen(true)}><Plus className="h-4 w-4" /> New</Button>
+          </div>
+          <div className="grid gap-3 lg:grid-cols-2">
+            {(announcements.data?.data ?? []).map((item) => (
+              <Card key={item.id}><CardContent className="pt-4">
+                <div className="flex items-center justify-between"><p className="font-semibold">{item.title}</p><Badge variant="outline">{item.audience}</Badge></div>
+                <p className="mt-1 text-xs text-muted-foreground">{item.body}</p>
+                <p className="mt-2 font-mono text-[10px] text-muted-foreground">{formatDateTime(item.created_at ?? '')}</p>
+              </CardContent></Card>
+            ))}
+            {(queries.data?.data ?? []).map((item) => (
+              <Card key={item.id}><CardContent className="pt-4">
+                <div className="flex items-center justify-between"><p className="font-semibold">{item.title}</p><StatusBadge status={item.status ?? 'open'} /></div>
+                <p className="mt-1 text-xs text-muted-foreground">{item.staff_name} · {item.message}</p>
+              </CardContent></Card>
+            ))}
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      <Dialog open={staffOpen} onOpenChange={setStaffOpen}>
+        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Add staff member</DialogTitle>
+            <DialogDescription>Create a staff profile with photo, contact and guarantor details.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-5 md:grid-cols-[220px_1fr]">
+            <div className="space-y-3">
+              <ProfilePhotoField
+                file={staffForm.image}
+                name={staffForm.name}
+                onChange={(file) => setStaffForm({ ...staffForm, image: file })}
+              />
+              <div className="grid gap-1.5">
+                <Label>Email</Label>
+                <Input type="email" value={staffForm.email} onChange={(event) => setStaffForm({ ...staffForm, email: event.target.value })} />
+              </div>
+              <div className="grid gap-1.5">
+                <Label>Password</Label>
+                <Input type="password" value={staffForm.password ?? ''} onChange={(event) => setStaffForm({ ...staffForm, password: event.target.value })} />
+              </div>
+            </div>
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-1.5"><Label>Name</Label><Input value={staffForm.name} onChange={(event) => setStaffForm({ ...staffForm, name: event.target.value })} /></div>
+                <div className="grid gap-1.5"><Label>Phone</Label><Input value={staffForm.phone ?? ''} onChange={(event) => setStaffForm({ ...staffForm, phone: event.target.value })} /></div>
+              </div>
+
+              <FormSection title="Employment" />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-1.5"><Label>Salary</Label><Input type="number" min="0" value={staffForm.salary} onChange={(event) => setStaffForm({ ...staffForm, salary: Number(event.target.value) })} /></div>
+                <div className="grid gap-1.5">
+                  <Label>Department</Label>
+                  <Select value={staffForm.department_id ? String(staffForm.department_id) : 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, department_id: value === 'none' ? null : Number(value) })}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="none">Unassigned</SelectItem>{deptRows.map((item) => <SelectItem key={item.id} value={String(item.id)}>{item.name}</SelectItem>)}</SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-1.5">
+                  <Label>Sex</Label>
+                  <Select value={staffForm.sex || 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, sex: value === 'none' ? undefined : value })}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="none">Not set</SelectItem><SelectItem value="male">Male</SelectItem><SelectItem value="female">Female</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>Marital status</Label>
+                  <Select value={staffForm.marital_status || 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, marital_status: value === 'none' ? undefined : value })}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="none">Not set</SelectItem><SelectItem value="single">Single</SelectItem><SelectItem value="married">Married</SelectItem><SelectItem value="divorced">Divorced</SelectItem><SelectItem value="widowed">Widowed</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <FormSection title="Identity" />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-1.5"><Label>NIN</Label><Input value={staffForm.nin ?? ''} onChange={(event) => setStaffForm({ ...staffForm, nin: event.target.value })} /></div>
+                <div className="grid gap-1.5"><Label>Date of birth</Label><Input type="date" value={staffForm.dob ?? ''} onChange={(event) => setStaffForm({ ...staffForm, dob: event.target.value })} /></div>
+              </div>
+              <div className="grid gap-1.5"><Label>Address</Label><Input value={staffForm.address ?? ''} onChange={(event) => setStaffForm({ ...staffForm, address: event.target.value })} /></div>
+
+              <FormSection title="Guarantor" />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-1.5"><Label>Name</Label><Input value={staffForm.guarantor_name ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_name: event.target.value })} /></div>
+                <div className="grid gap-1.5"><Label>Phone</Label><Input value={staffForm.guarantor_phone ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_phone: event.target.value })} /></div>
+              </div>
+              <div className="grid gap-1.5"><Label>Address</Label><Input value={staffForm.guarantor_address ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_address: event.target.value })} /></div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setStaffOpen(false)}>Cancel</Button>
+            <Button loading={createStaff.isPending} disabled={!staffForm.name || !staffForm.email} onClick={() => createStaff.mutate()}>Add staff</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={deptOpen} onOpenChange={setDeptOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Add department</DialogTitle></DialogHeader>
+          <div className="grid gap-3">
+            <div className="grid gap-1.5"><Label>Name</Label><Input value={deptForm.name} onChange={(event) => setDeptForm({ ...deptForm, name: event.target.value })} /></div>
+            <div className="grid gap-1.5"><Label>Code</Label><Input value={deptForm.code ?? ''} onChange={(event) => setDeptForm({ ...deptForm, code: event.target.value })} /></div>
+            <div className="grid gap-1.5"><Label>Description</Label><Input value={deptForm.description ?? ''} onChange={(event) => setDeptForm({ ...deptForm, description: event.target.value })} /></div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeptOpen(false)}>Cancel</Button>
+            <Button loading={createDepartment.isPending} disabled={!deptForm.name} onClick={() => createDepartment.mutate()}>Add department</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={drawer !== null} onOpenChange={(open) => !open && setDrawer(null)}>
+        <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
+          <DialogHeader><DialogTitle>{drawerTitle}</DialogTitle></DialogHeader>
+          {drawer?.kind === 'staff-edit' && (
+            <div className="grid gap-5 md:grid-cols-[200px_1fr]">
+              <div className="space-y-3">
+                <ProfilePhotoField
+                  file={staffForm.image}
+                  existingUrl={drawer.staff.avatar_url}
+                  name={staffForm.name}
+                  onChange={(file) => setStaffForm({ ...staffForm, image: file })}
+                />
+                <div className="grid gap-1.5"><Label>Email</Label><Input type="email" value={staffForm.email} onChange={(event) => setStaffForm({ ...staffForm, email: event.target.value })} /></div>
+              </div>
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="grid gap-1.5"><Label>Name</Label><Input value={staffForm.name} onChange={(event) => setStaffForm({ ...staffForm, name: event.target.value })} /></div>
+                  <div className="grid gap-1.5"><Label>Phone</Label><Input value={staffForm.phone ?? ''} onChange={(event) => setStaffForm({ ...staffForm, phone: event.target.value })} /></div>
+                </div>
+                <FormSection title="Employment" />
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="grid gap-1.5"><Label>Salary</Label><Input type="number" value={staffForm.salary} onChange={(event) => setStaffForm({ ...staffForm, salary: Number(event.target.value) })} /></div>
+                  <div className="grid gap-1.5">
+                    <Label>Sex</Label>
+                    <Select value={staffForm.sex || 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, sex: value === 'none' ? undefined : value })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent><SelectItem value="none">Not set</SelectItem><SelectItem value="male">Male</SelectItem><SelectItem value="female">Female</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <FormSection title="Identity" />
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="grid gap-1.5"><Label>NIN</Label><Input value={staffForm.nin ?? ''} onChange={(event) => setStaffForm({ ...staffForm, nin: event.target.value })} /></div>
+                  <div className="grid gap-1.5"><Label>Date of birth</Label><Input type="date" value={staffForm.dob ?? ''} onChange={(event) => setStaffForm({ ...staffForm, dob: event.target.value })} /></div>
+                </div>
+                <div className="grid gap-1.5"><Label>Marital status</Label><Select value={staffForm.marital_status || 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, marital_status: value === 'none' ? undefined : value })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Not set</SelectItem><SelectItem value="single">Single</SelectItem><SelectItem value="married">Married</SelectItem><SelectItem value="divorced">Divorced</SelectItem><SelectItem value="widowed">Widowed</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent></Select></div>
+                <div className="grid gap-1.5"><Label>Address</Label><Input value={staffForm.address ?? ''} onChange={(event) => setStaffForm({ ...staffForm, address: event.target.value })} /></div>
+                <FormSection title="Guarantor" />
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="grid gap-1.5"><Label>Name</Label><Input value={staffForm.guarantor_name ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_name: event.target.value })} /></div>
+                  <div className="grid gap-1.5"><Label>Phone</Label><Input value={staffForm.guarantor_phone ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_phone: event.target.value })} /></div>
+                </div>
+                <div className="grid gap-1.5"><Label>Address</Label><Input value={staffForm.guarantor_address ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_address: event.target.value })} /></div>
+              </div>
+            </div>
+          )}
+          {drawer?.kind === 'staff-department' && (
+            <div className="grid gap-3">
+              <p className="text-sm text-muted-foreground">Current: {drawer.staff.department ?? 'Unassigned'}</p>
+              <Select value={newDeptForStaff || 'none'} onValueChange={setNewDeptForStaff}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="none">Unassigned</SelectItem>{deptRows.map((item) => <SelectItem key={item.id} value={String(item.id)}>{item.name}</SelectItem>)}</SelectContent>
+              </Select>
+              <Button loading={changeDepartment.isPending} onClick={() => changeDepartment.mutate()}>Change department</Button>
+            </div>
+          )}
+          {drawer?.kind === 'staff-activity' && (() => {
+            const perf = data?.performance.find((item) => item.id === drawer.staff.id)
+            return (
+              <div className="grid grid-cols-3 gap-3">
+                <div className="rounded-xl border p-3"><p className="text-[9px] uppercase text-muted-foreground">Sales</p><p className="font-mono font-bold">{formatCurrency(perf?.sales ?? 0)}</p></div>
+                <div className="rounded-xl border p-3"><p className="text-[9px] uppercase text-muted-foreground">Orders</p><p className="font-mono font-bold">{perf?.orders ?? 0}</p></div>
+                <div className="rounded-xl border p-3"><p className="text-[9px] uppercase text-muted-foreground">Shifts</p><p className="font-mono font-bold">{perf?.shifts ?? 0}</p></div>
+              </div>
+            )
+          })()}
+          {drawer?.kind === 'staff-documents' && (
+            <div className="space-y-3">
+              <div className="grid gap-2 rounded-xl border border-border p-3">
+                <p className="text-xs font-semibold">Upload a document</p>
+                <Input value={documentTitle} onChange={(event) => setDocumentTitle(event.target.value)} placeholder="Document title" />
+                <Input type="file" accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,.webp" onChange={(event) => setDocumentFile(event.target.files?.[0] ?? null)} />
+                <Button loading={uploadDocument.isPending} disabled={!documentTitle || !documentFile} onClick={() => uploadDocument.mutate()}>Upload</Button>
+              </div>
+              {((drawerData.data as { data?: Array<{ id: number; title: string; original_name?: string | null; path: string }> })?.data ?? []).length === 0 && (
+                <p className="text-sm text-muted-foreground">No documents uploaded yet.</p>
+              )}
+              {((drawerData.data as { data?: StaffDocument[] })?.data ?? []).map((document) => (
+                <div key={document.id} className="flex items-center justify-between gap-2 rounded-lg border border-border p-2.5 text-sm">
+                  <button type="button" onClick={() => setPreviewDoc(document)} className="flex min-w-0 items-center gap-2 hover:text-primary">
+                    <FileText className="h-4 w-4 shrink-0 text-primary" />
+                    <span className="truncate font-medium">{document.title}</span>
+                    <span className="truncate text-xs text-muted-foreground">{document.original_name ?? 'File'}</span>
+                  </button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button variant="ghost" size="sm" onClick={() => setPreviewDoc(document)}><Eye className="h-3.5 w-3.5" /> Preview</Button>
+                    <Button variant="ghost" size="sm" loading={removeDocument.isPending} onClick={() => removeDocument.mutate(document.id)}>Remove</Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {drawer?.kind === 'dept-edit' && (
+            <div className="grid gap-3">
+              <div className="grid gap-1.5"><Label>Name</Label><Input value={deptForm.name} onChange={(event) => setDeptForm({ ...deptForm, name: event.target.value })} /></div>
+              <div className="grid gap-1.5"><Label>Description</Label><Input value={deptForm.description ?? ''} onChange={(event) => setDeptForm({ ...deptForm, description: event.target.value })} /></div>
+              <Button loading={updateDepartment.isPending} onClick={() => updateDepartment.mutate()}>Save changes</Button>
+            </div>
+          )}
+          {(drawer?.kind === 'dept-staff' || drawer?.kind === 'dept-products' || drawer?.kind === 'dept-transactions') && (
+            <div className="space-y-1">
+              {drawer.kind === 'dept-staff' && (drawer.department.staff_members ?? []).map((member) => (
+                <div key={member.id} className="rounded-lg border p-2 text-sm">{member.name} · {member.email}</div>
+              ))}
+              {drawer.kind === 'dept-products' && ((drawerData.data as { data?: Array<{ id: number; name: string; sku?: string | null }> })?.data ?? []).map((product) => (
+                <div key={product.id} className="rounded-lg border p-2 text-sm">{product.name} · {product.sku ?? '—'}</div>
+              ))}
+              {drawer.kind === 'dept-transactions' && ((drawerData.data as { data?: Array<{ id: number; sale_reference?: string | null; quantity: number; total: number }> })?.data ?? []).map((row) => (
+                <div key={row.id} className="flex justify-between rounded-lg border p-2 text-sm"><span>{row.sale_reference ?? 'Sale'}</span><span className="font-mono">{formatCurrency(row.total)}</span></div>
+              ))}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDrawer(null)}>Close</Button>
+            {drawer?.kind === 'staff-edit' && (
+              <Button loading={updateStaff.isPending} onClick={() => updateStaff.mutate()}>Save changes</Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={engagementOpen} onOpenChange={setEngagementOpen}>
+        <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
+          <DialogHeader><DialogTitle>Staff engagement</DialogTitle></DialogHeader>
+          <Tabs value={engagementTab} onValueChange={(value) => setEngagementTab(value as typeof engagementTab)}>
+            <TabsList>
+              <TabsTrigger value="announcements"><Bell className="h-3.5 w-3.5" /> Announcements</TabsTrigger>
+              <TabsTrigger value="queries"><Shield className="h-3.5 w-3.5" /> Queries</TabsTrigger>
+              <TabsTrigger value="tasks"><ClipboardCheck className="h-3.5 w-3.5" /> Tasks</TabsTrigger>
+              <TabsTrigger value="comments"><MessageSquare className="h-3.5 w-3.5" /> Comments</TabsTrigger>
+            </TabsList>
+            <TabsContent value="announcements" className="space-y-3">
+              <div className="grid gap-2">
+                <Input value={announcement.title} onChange={(event) => setAnnouncement({ ...announcement, title: event.target.value })} placeholder="Title" />
+                <Input value={announcement.body} onChange={(event) => setAnnouncement({ ...announcement, body: event.target.value })} placeholder="Message" />
+                <Select value={announcement.audience} onValueChange={(value) => setAnnouncement({ ...announcement, audience: value })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="all">All staff</SelectItem><SelectItem value="branch">Branch</SelectItem><SelectItem value="department">Department</SelectItem></SelectContent>
+                </Select>
+                {announcement.audience === 'department' && (
+                  <Select value={announcement.department_id || 'none'} onValueChange={(value) => setAnnouncement({ ...announcement, department_id: value === 'none' ? '' : value })}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="none">Select department</SelectItem>{deptRows.map((item) => <SelectItem key={item.id} value={String(item.id)}>{item.name}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
+                <Button loading={createAnnouncement.isPending} onClick={() => createAnnouncement.mutate()}>Post announcement</Button>
+              </div>
+              {(announcements.data?.data ?? []).map((item) => (
+                <div key={item.id} className="rounded-lg border p-2 text-sm"><strong>{item.title}</strong> · {item.audience} · {item.body}</div>
+              ))}
+            </TabsContent>
+            <TabsContent value="queries" className="space-y-3">
+              <div className="grid gap-2">
+                <Select value={queryForm.staff_id || 'none'} onValueChange={(value) => setQueryForm({ ...queryForm, staff_id: value === 'none' ? '' : value })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="none">Select staff</SelectItem>{staffRows.map((member) => <SelectItem key={member.id} value={String(member.id)}>{member.name}</SelectItem>)}</SelectContent>
+                </Select>
+                <Input value={queryForm.title} onChange={(event) => setQueryForm({ ...queryForm, title: event.target.value })} placeholder="Subject" />
+                <Input value={queryForm.message} onChange={(event) => setQueryForm({ ...queryForm, message: event.target.value })} placeholder="Query" />
+                <Button loading={createQuery.isPending} onClick={() => createQuery.mutate()}>Issue query</Button>
+              </div>
+              {(queries.data?.data ?? []).map((item) => (
+                <div key={item.id} className="rounded-lg border p-2 text-sm"><strong>{item.title}</strong> · {item.staff_name} · {item.status}{item.response ? ` · ${item.response}` : ''}</div>
+              ))}
+            </TabsContent>
+            <TabsContent value="tasks" className="space-y-3">
+              <div className="grid gap-2">
+                <Select value={taskForm.staff_id || 'none'} onValueChange={(value) => setTaskForm({ ...taskForm, staff_id: value === 'none' ? '' : value })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="none">Select staff</SelectItem>{staffRows.map((member) => <SelectItem key={member.id} value={String(member.id)}>{member.name}</SelectItem>)}</SelectContent>
+                </Select>
+                <Input value={taskForm.title} onChange={(event) => setTaskForm({ ...taskForm, title: event.target.value })} placeholder="Task title" />
+                <Input value={taskForm.description} onChange={(event) => setTaskForm({ ...taskForm, description: event.target.value })} placeholder="Description" />
+                <Input type="date" value={taskForm.due_date} onChange={(event) => setTaskForm({ ...taskForm, due_date: event.target.value })} />
+                <Button loading={createTask.isPending} onClick={() => createTask.mutate()}>Assign task</Button>
+              </div>
+              {(tasks.data?.data ?? []).map((item) => (
+                <div key={item.id} className="space-y-2 rounded-lg border p-2 text-sm">
+                  <div className="flex justify-between"><strong>{item.title}</strong><StatusBadge status={item.status ?? 'assigned'} /></div>
+                  <p className="text-muted-foreground">{item.staff_name} · {item.description}</p>
+                  {item.report && <p className="text-xs">Report: {item.report}</p>}
+                  {item.status === 'submitted' && (
+                    <div className="flex flex-wrap gap-2">
+                      <Input value={taskReport} onChange={(event) => setTaskReport(event.target.value)} placeholder="Review note" className="h-8 flex-1" />
+                      <Input type="file" accept="image/*" multiple onChange={(event) => setTaskFiles(Array.from(event.target.files ?? []))} className="h-8 w-48" />
+                      <Button size="sm" loading={submitTask.isPending} onClick={() => submitTask.mutate(item.id)}>Submit evidence</Button>
+                      <Button size="sm" variant="outline" loading={reviewTask.isPending} onClick={() => reviewTask.mutate({ id: item.id, decision: 'accepted' })}>Accept</Button>
+                      <Button size="sm" variant="destructive" loading={reviewTask.isPending} onClick={() => reviewTask.mutate({ id: item.id, decision: 'returned' })}>Return</Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </TabsContent>
+            <TabsContent value="comments" className="space-y-3">
+              <div className="grid gap-2">
+                <Select value={commentForm.type} onValueChange={(value) => setCommentForm({ ...commentForm, type: value })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="comment">Comment</SelectItem><SelectItem value="complaint">Complaint</SelectItem></SelectContent>
+                </Select>
+                <Input value={commentForm.title} onChange={(event) => setCommentForm({ ...commentForm, title: event.target.value })} placeholder="Title" />
+                <Input value={commentForm.body} onChange={(event) => setCommentForm({ ...commentForm, body: event.target.value })} placeholder="Message" />
+                <Button loading={createComment.isPending} onClick={() => createComment.mutate()}>Submit</Button>
+              </div>
+              {(comments.data?.data ?? []).map((item) => (
+                <div key={item.id} className="rounded-lg border p-2 text-sm"><strong>{item.title ?? item.type}</strong> · {item.staff_name} · {item.body}{item.response ? ` · ${item.response}` : ''}</div>
+              ))}
+            </TabsContent>
+          </Tabs>
+          <DialogFooter><Button variant="outline" onClick={() => setEngagementOpen(false)}>Close</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={previewDoc !== null} onOpenChange={(open) => !open && setPreviewDoc(null)}>
+        <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{previewDoc?.title ?? 'Document preview'}</DialogTitle>
+            <DialogDescription>{previewDoc?.original_name ?? 'Staff document'}</DialogDescription>
+          </DialogHeader>
+          {previewDoc && (
+            <div className="min-h-64 rounded-xl border border-border bg-surface-sunken p-3">
+              {previewDoc.mime?.startsWith('image/') ? (
+                <img src={previewDoc.path} alt={previewDoc.title} className="mx-auto max-h-[65vh] max-w-full rounded-lg object-contain" />
+              ) : previewDoc.mime === 'application/pdf' || previewDoc.path.toLowerCase().endsWith('.pdf') ? (
+                <iframe src={previewDoc.path} title={previewDoc.title} className="h-[65vh] w-full rounded-lg" />
+              ) : (
+                <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+                  <FileText className="h-10 w-10 text-muted-foreground" />
+                  <p className="text-sm text-muted-foreground">This file type cannot be previewed inline.</p>
+                </div>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            {previewDoc && <Button variant="outline" onClick={() => window.open(previewDoc.path, '_blank')}>Open in new tab</Button>}
+            <Button onClick={() => setPreviewDoc(null)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
+
+function DashStat({ icon: Icon, label, value }: { icon: typeof Users; label: string; value: string }) {
+  return (
+    <div className="rounded-2xl border border-border bg-surface-elevated p-3.5">
+      <div className="flex items-center gap-2 text-muted-foreground"><Icon className="h-3.5 w-3.5 text-primary" /><p className="font-mono text-[9px] uppercase tracking-wider">{label}</p></div>
+      <p className="mt-1.5 font-mono text-sm font-bold text-foreground">{value}</p>
+    </div>
+  )
+}
+
+function PackageIcon() {
+  return <Receipt className="h-3.5 w-3.5" />
+}
+
+function ProfilePhotoField({
+  file,
+  existingUrl,
+  name,
+  onChange,
+}: {
+  file: File | null | undefined
+  existingUrl?: string | null
+  name: string
+  onChange: (file: File | null) => void
+}) {
+  const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file])
+
+  useEffect(() => {
+    return () => {
+      if (preview) URL.revokeObjectURL(preview)
+    }
+  }, [preview])
+
+  const initials = name.split(' ').filter(Boolean).map((part) => part[0]).slice(0, 2).join('').toUpperCase() || 'ST'
+  const src = preview ?? existingUrl ?? undefined
+
+  return (
+    <div className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-surface-sunken p-5">
+      <Avatar className="h-28 w-28 border-4 border-primary/15 shadow-xl">
+        {src && <AvatarImage src={src} alt={name || 'Staff photo'} />}
+        <AvatarFallback className="text-2xl font-bold text-primary">{initials}</AvatarFallback>
+      </Avatar>
+      <div className="text-center">
+        <p className="text-sm font-semibold text-foreground">{name || 'New staff member'}</p>
+        <p className="text-xs text-muted-foreground">Profile photo</p>
+      </div>
+      <label className="cursor-pointer rounded-lg border border-input bg-background px-4 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-accent">
+        {file ? 'Change photo' : 'Upload photo'}
+        <input
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(event) => onChange(event.target.files?.[0] ?? null)}
+        />
+      </label>
+      <p className="font-mono text-[10px] text-muted-foreground">JPG / PNG · max 4 MB</p>
+    </div>
+  )
+}
+
+function FormSection({ title }: { title: string }) {
+  return (
+    <div className="flex items-center gap-3 pt-1">
+      <span className="h-px flex-1 bg-border" />
+      <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">{title}</span>
+      <span className="h-px flex-1 bg-border" />
+    </div>
+  )
+}

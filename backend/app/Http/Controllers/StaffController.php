@@ -35,6 +35,14 @@ class StaffController extends Controller
                 $request->filled('department_id'),
                 fn ($q) => $q->where('department_id', (int) $request->query('department_id')),
             )
+            ->when(
+                $request->filled('role'),
+                fn ($q) => $q->whereHas('roles', fn ($r) => $r->where('name', $request->query('role'))),
+            )
+            ->when(
+                $request->filled('sex'),
+                fn ($q) => $q->where('sex', $request->query('sex')),
+            )
             ->with(['roles', 'department'])
             ->when($request->filled('search'), function ($query) use ($request) {
                 $term = '%'.$request->string('search').'%';
@@ -228,6 +236,27 @@ class StaffController extends Controller
         ]);
     }
 
+    public function toggle(Request $request, int $staff)
+    {
+        abort_unless($request->user()->can('staff.edit'), 403);
+        $user = User::query()->findOrFail($staff);
+        $user->forceFill(['is_active' => ! $user->is_active])->save();
+        AuditLog::record('staff.toggled', 'user', (int) $user->id, ['is_active' => (bool) $user->is_active]);
+
+        return ApiResponse::success($this->present($user->fresh()->load('department')), $user->is_active ? 'Staff enabled.' : 'Staff disabled.');
+    }
+
+    public function changeDepartment(Request $request, int $staff)
+    {
+        abort_unless($request->user()->can('staff.edit'), 403);
+        $data = $request->validate(['department_id' => ['nullable', 'integer', 'exists:departments,id']]);
+        $user = User::query()->findOrFail($staff);
+        $user->forceFill(['department_id' => $data['department_id'] ?? null])->save();
+        AuditLog::record('staff.department_changed', 'user', (int) $user->id, ['department_id' => $user->department_id]);
+
+        return ApiResponse::success($this->present($user->fresh()->load('department')), 'Department updated.');
+    }
+
     public function show(Request $request, int $staff)
     {
         abort_unless($request->user()->can('staff.view'), 403);
@@ -265,6 +294,14 @@ class StaffController extends Controller
             'email' => ['required', 'email', 'max:191', 'unique:users,email'],
             'password' => ['nullable', 'string', 'min:8'],
             'phone' => ['nullable', 'string', 'max:30'],
+            'sex' => ['nullable', 'in:male,female,other'],
+            'nin' => ['nullable', 'string', 'max:60'],
+            'dob' => ['nullable', 'date'],
+            'address' => ['nullable', 'string', 'max:1000'],
+            'marital_status' => ['nullable', 'in:single,married,divorced,widowed,other'],
+            'guarantor_name' => ['nullable', 'string', 'max:150'],
+            'guarantor_phone' => ['nullable', 'string', 'max:30'],
+            'guarantor_address' => ['nullable', 'string', 'max:500'],
             'salary' => ['required', 'numeric', 'min:0'],
             'image' => ['nullable', 'image', 'max:4096'],
             'roles' => ['nullable', 'array'],
@@ -282,6 +319,14 @@ class StaffController extends Controller
             'name' => $data['name'],
             'email' => $data['email'],
             'phone' => $data['phone'] ?? null,
+            'sex' => $data['sex'] ?? null,
+            'nin' => $data['nin'] ?? null,
+            'dob' => $data['dob'] ?? null,
+            'address' => $data['address'] ?? null,
+            'marital_status' => $data['marital_status'] ?? null,
+            'guarantor_name' => $data['guarantor_name'] ?? null,
+            'guarantor_phone' => $data['guarantor_phone'] ?? null,
+            'guarantor_address' => $data['guarantor_address'] ?? null,
             'salary' => (float) $data['salary'],
             'avatar_url' => $this->storeAvatar($request),
             'department_id' => $this->resolveDepartment($data['department_id'] ?? null),
@@ -312,6 +357,14 @@ class StaffController extends Controller
             'email' => ['sometimes', 'email', 'max:191', 'unique:users,email,'.$user->id],
             'password' => ['nullable', 'string', 'min:8'],
             'phone' => ['nullable', 'string', 'max:30'],
+            'sex' => ['nullable', 'in:male,female,other'],
+            'nin' => ['nullable', 'string', 'max:60'],
+            'dob' => ['nullable', 'date'],
+            'address' => ['nullable', 'string', 'max:1000'],
+            'marital_status' => ['nullable', 'in:single,married,divorced,widowed,other'],
+            'guarantor_name' => ['nullable', 'string', 'max:150'],
+            'guarantor_phone' => ['nullable', 'string', 'max:30'],
+            'guarantor_address' => ['nullable', 'string', 'max:500'],
             'salary' => ['sometimes', 'numeric', 'min:0'],
             'image' => ['nullable', 'image', 'max:4096'],
             'roles' => ['nullable', 'array'],
@@ -332,6 +385,14 @@ class StaffController extends Controller
             'name' => $data['name'] ?? null,
             'email' => $data['email'] ?? null,
             'phone' => $data['phone'] ?? null,
+            'sex' => $data['sex'] ?? null,
+            'nin' => $data['nin'] ?? null,
+            'dob' => $data['dob'] ?? null,
+            'address' => $data['address'] ?? null,
+            'marital_status' => $data['marital_status'] ?? null,
+            'guarantor_name' => $data['guarantor_name'] ?? null,
+            'guarantor_phone' => $data['guarantor_phone'] ?? null,
+            'guarantor_address' => $data['guarantor_address'] ?? null,
             'salary' => $data['salary'] ?? null,
             'avatar_url' => $avatar,
         ], fn ($value) => $value !== null));
@@ -588,6 +649,14 @@ class StaffController extends Controller
             'name' => $user->name,
             'email' => $user->email,
             'phone' => $user->phone,
+            'sex' => $user->sex,
+            'nin' => $user->nin,
+            'dob' => $user->dob?->toDateString(),
+            'address' => $user->address,
+            'marital_status' => $user->marital_status,
+            'guarantor_name' => $user->guarantor_name,
+            'guarantor_phone' => $user->guarantor_phone,
+            'guarantor_address' => $user->guarantor_address,
             'avatar_url' => $user->avatar_url,
             'roles' => $user->getRoleNames()->values()->all(),
             'branch_ids' => $user->branch_ids ?? [],

@@ -230,6 +230,9 @@ const StorePage = lazy(() =>
 const HrPage = lazy(() =>
   import('@/pages/hr/hr-page').then((m) => ({ default: m.HrPage })),
 )
+const StaffHubPage = lazy(() =>
+  import('@/pages/staff/staff-hub-page').then((m) => ({ default: m.StaffHubPage })),
+)
 const EmployeePage = lazy(() =>
   import('@/pages/hr/employee-page').then((m) => ({ default: m.EmployeePage })),
 )
@@ -518,6 +521,14 @@ export const router = createBrowserRouter([
               },
               {
                 path: '/staff',
+                element: (
+                  <Page variant="cards">
+                    <StaffHubPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/staff/classic',
                 element: (
                   <Page variant="cards">
                     <StaffPage />

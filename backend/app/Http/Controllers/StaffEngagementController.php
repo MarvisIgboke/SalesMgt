@@ -1,0 +1,266 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\AuditLog;
+use App\Models\StaffAnnouncement;
+use App\Models\StaffComment;
+use App\Models\StaffQuery;
+use App\Models\StaffTask;
+use App\Models\StaffTaskEvidence;
+use App\Models\User;
+use App\Support\ApiResponse;
+use App\Support\TenantContext;
+use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+
+class StaffEngagementController extends Controller
+{
+    private function manage(Request $request): void
+    {
+        abort_unless($request->user()->canAny(['staff.edit', 'staff.view', 'store.manage']), 403);
+    }
+
+    public function announcements(Request $request)
+    {
+        $user = $request->user();
+        $branchIds = $user->branch_ids ?? [];
+
+        return ApiResponse::success(
+            StaffAnnouncement::query()
+                ->where('business_id', TenantContext::businessId())
+                ->where(function ($q) use ($user, $branchIds) {
+                    $q->where('audience', 'all');
+                    if ($user->department_id !== null) {
+                        $q->orWhere('audience', 'department')->where('department_id', $user->department_id);
+                    }
+                    foreach ($branchIds as $branchId) {
+                        $q->orWhere('audience', 'branch')->where('branch_id', $branchId);
+                    }
+                })
+                ->orderByDesc('id')
+                ->get()
+                ->map(fn (StaffAnnouncement $a) => $a->present())
+                ->all()
+        );
+    }
+
+    public function createAnnouncement(Request $request)
+    {
+        $this->manage($request);
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:150'],
+            'body' => ['required', 'string', 'max:4000'],
+            'audience' => ['required', 'in:all,branch,department'],
+            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
+            'department_id' => ['nullable', 'integer', 'exists:departments,id'],
+        ]);
+
+        $record = StaffAnnouncement::create([
+            'business_id' => TenantContext::businessId(),
+            'title' => $data['title'],
+            'body' => $data['body'],
+            'audience' => $data['audience'],
+            'branch_id' => $data['audience'] === 'branch' ? $data['branch_id'] : null,
+            'department_id' => $data['audience'] === 'department' ? $data['department_id'] : null,
+            'created_by' => $request->user()->id,
+            'published_at' => now(),
+        ]);
+        AuditLog::record('staff.announcement_posted', 'staff_announcement', (int) $record->id, []);
+
+        return ApiResponse::success($record->present(), 'Announcement posted.');
+    }
+
+    public function queries(Request $request)
+    {
+        $user = $request->user();
+        $query = StaffQuery::query()->where('business_id', TenantContext::businessId());
+        if (! $user->canAny(['staff.edit', 'store.manage'])) {
+            $query->where('staff_id', $user->id);
+        }
+
+        return ApiResponse::success(
+            $query->with('staff')->orderByDesc('id')->get()
+                ->map(fn (StaffQuery $q) => $q->present())->all()
+        );
+    }
+
+    public function createQuery(Request $request)
+    {
+        $this->manage($request);
+        $data = $request->validate([
+            'staff_id' => ['required', 'integer', 'exists:users,id'],
+            'title' => ['required', 'string', 'max:150'],
+            'message' => ['required', 'string', 'max:4000'],
+        ]);
+
+        $record = StaffQuery::create([
+            'business_id' => TenantContext::businessId(),
+            'staff_id' => (int) $data['staff_id'],
+            'title' => $data['title'],
+            'message' => $data['message'],
+            'status' => 'open',
+            'created_by' => $request->user()->id,
+        ]);
+        AuditLog::record('staff.query_issued', 'staff_query', (int) $record->id, []);
+
+        return ApiResponse::success($record->present(), 'Query issued.');
+    }
+
+    public function respondQuery(Request $request, int $query)
+    {
+        $this->manage($request);
+        $data = $request->validate(['response' => ['required', 'string', 'max:4000']]);
+        $record = StaffQuery::query()->findOrFail($query);
+        $record->forceFill([
+            'status' => 'resolved',
+            'response' => $data['response'],
+            'responded_by' => $request->user()->id,
+            'responded_at' => now(),
+        ])->save();
+
+        return ApiResponse::success($record->present(), 'Query resolved.');
+    }
+
+    public function tasks(Request $request)
+    {
+        $user = $request->user();
+        $query = StaffTask::query()->where('business_id', TenantContext::businessId());
+        if (! $user->canAny(['staff.edit', 'store.manage'])) {
+            $query->where('staff_id', $user->id);
+        }
+
+        return ApiResponse::success(
+            $query->with(['staff', 'evidences'])->orderByDesc('id')->get()
+                ->map(fn (StaffTask $t) => $t->present(true))->all()
+        );
+    }
+
+    public function createTask(Request $request)
+    {
+        $this->manage($request);
+        $data = $request->validate([
+            'staff_id' => ['required', 'integer', 'exists:users,id'],
+            'title' => ['required', 'string', 'max:150'],
+            'description' => ['nullable', 'string', 'max:4000'],
+            'due_date' => ['nullable', 'date'],
+        ]);
+
+        $record = StaffTask::create([
+            'business_id' => TenantContext::businessId(),
+            'staff_id' => (int) $data['staff_id'],
+            'title' => $data['title'],
+            'description' => $data['description'] ?? null,
+            'due_date' => $data['due_date'] ?? null,
+            'status' => 'assigned',
+            'created_by' => $request->user()->id,
+        ]);
+        AuditLog::record('staff.task_assigned', 'staff_task', (int) $record->id, []);
+
+        return ApiResponse::success($record->present(), 'Task assigned.');
+    }
+
+    public function submitTask(Request $request, int $task)
+    {
+        $record = StaffTask::query()->findOrFail($task);
+        abort_unless($record->staff_id === $request->user()->id || $request->user()->can('staff.edit'), 403);
+
+        $data = $request->validate([
+            'report' => ['nullable', 'string', 'max:4000'],
+            'evidences' => ['nullable', 'array', 'max:5'],
+            'evidences.*' => ['file', 'image', 'max:4096'],
+        ]);
+
+        return ApiResponse::success(DB::transaction(function () use ($record, $data, $request) {
+            $files = $request->file('evidences') ?? [];
+            if ($record->evidences()->count() + count($files) > 5) {
+                abort(422, 'A task can have at most 5 evidence images.');
+            }
+            foreach ($files as $file) {
+                /** @var UploadedFile $file */
+                StaffTaskEvidence::create([
+                    'business_id' => TenantContext::businessId(),
+                    'staff_task_id' => (int) $record->id,
+                    'path' => '/storage/'.$file->store('task-evidence', 'public'),
+                    'original_name' => $file->getClientOriginalName(),
+                ]);
+            }
+            $record->forceFill([
+                'status' => 'submitted',
+                'report' => $data['report'] ?? $record->report,
+                'submitted_at' => now(),
+            ])->save();
+
+            return $record->load('evidences')->present(true);
+        }), 'Task submitted.');
+    }
+
+    public function reviewTask(Request $request, int $task)
+    {
+        $this->manage($request);
+        $data = $request->validate([
+            'decision' => ['required', 'in:accepted,returned'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+        $record = StaffTask::query()->findOrFail($task);
+        $record->forceFill([
+            'status' => $data['decision'],
+            'review_notes' => $data['notes'] ?? null,
+            'reviewed_by' => $request->user()->id,
+            'reviewed_at' => now(),
+        ])->save();
+        AuditLog::record('staff.task_reviewed', 'staff_task', (int) $record->id, ['decision' => $data['decision']]);
+
+        return ApiResponse::success($record->present(), 'Task reviewed.');
+    }
+
+    public function comments(Request $request)
+    {
+        $user = $request->user();
+        $query = StaffComment::query()->where('business_id', TenantContext::businessId());
+        if (! $user->canAny(['staff.edit', 'store.manage'])) {
+            $query->where('staff_id', $user->id);
+        }
+
+        return ApiResponse::success(
+            $query->with('staff')->orderByDesc('id')->get()
+                ->map(fn (StaffComment $c) => $c->present())->all()
+        );
+    }
+
+    public function createComment(Request $request)
+    {
+        $data = $request->validate([
+            'type' => ['required', 'in:comment,complaint'],
+            'title' => ['nullable', 'string', 'max:150'],
+            'body' => ['required', 'string', 'max:4000'],
+        ]);
+
+        $record = StaffComment::create([
+            'business_id' => TenantContext::businessId(),
+            'staff_id' => $request->user()->id,
+            'type' => $data['type'],
+            'title' => $data['title'] ?? null,
+            'body' => $data['body'],
+            'status' => 'open',
+        ]);
+
+        return ApiResponse::success($record->present(), 'Comment submitted.');
+    }
+
+    public function respondComment(Request $request, int $comment)
+    {
+        $this->manage($request);
+        $data = $request->validate(['response' => ['required', 'string', 'max:4000']]);
+        $record = StaffComment::query()->findOrFail($comment);
+        $record->forceFill([
+            'status' => 'acknowledged',
+            'response' => $data['response'],
+            'responded_by' => $request->user()->id,
+            'responded_at' => now(),
+        ])->save();
+
+        return ApiResponse::success($record->present(), 'Response recorded.');
+    }
+}
