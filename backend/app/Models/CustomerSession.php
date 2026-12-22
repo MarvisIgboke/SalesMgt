@@ -13,13 +13,19 @@ class CustomerSession extends Model
     use BelongsToBusiness;
 
     protected $fillable = [
-        'business_id', 'branch_id', 'customer_id', 'reference', 'title', 'status',
-        'opened_by', 'closed_by', 'opened_at', 'closed_at', 'cancel_reason', 'notes',
+        'business_id', 'branch_id', 'customer_id', 'reference', 'title', 'sale_limit',
+        'allowed_department_ids', 'status', 'opened_by', 'closed_by', 'opened_at',
+        'closed_at', 'cancel_reason', 'notes',
     ];
 
     protected function casts(): array
     {
-        return ['opened_at' => 'datetime', 'closed_at' => 'datetime'];
+        return [
+            'sale_limit' => 'float',
+            'allowed_department_ids' => 'array',
+            'opened_at' => 'datetime',
+            'closed_at' => 'datetime',
+        ];
     }
 
     public function customer(): BelongsTo
@@ -61,6 +67,8 @@ class CustomerSession extends Model
             'id' => (int) $this->id,
             'reference' => $this->reference,
             'title' => $this->title,
+            'sale_limit' => $this->sale_limit === null ? null : (float) $this->sale_limit,
+            'allowed_department_ids' => $this->allowed_department_ids ?? [],
             'status' => $this->status,
             'customer_id' => (int) $this->customer_id,
             'customer_name' => $this->customer?->name,

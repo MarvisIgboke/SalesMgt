@@ -1,21 +1,25 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 import {
+  Activity,
   AlertTriangle,
+  ArrowUpRight,
   Banknote,
+  BookOpen,
+  CalendarClock,
   Cpu,
-  Download,
   FileText,
-  Gauge,
+  Layers,
   Link2,
   MoreHorizontal,
   Pencil,
   Plus,
-  Repeat,
+  ReceiptText,
   RefreshCw,
   ScanLine,
   Search,
-  TrendingUp,
+  UserRound,
   Users,
   Wallet,
 } from 'lucide-react'
@@ -24,11 +28,21 @@ import {
   CUSTOMER_SEGMENTS,
   CUSTOMER_TIERS,
   type CustomerCard,
+  type CustomerDashboard,
   type CustomerInput,
   type CustomerSummary,
 } from '@/lib/api/endpoints/customers'
+import { customerSessionApi, type CustomerSession } from '@/lib/api/endpoints/customer-sessions'
+import { BarChart, ChartCard, LineChart, PieChart } from '@/components/charts/charts'
+import { CardActions } from '@/components/common/card-actions'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PageHeader } from '@/components/common/page-header'
 import { CardList, ListCard } from '@/components/common/card-list'
+import { StatusBadge } from '@/components/common/status-badge'
+import { Card, CardContent } from '@/components/ui/card'
+import {
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+} from '@/components/ui/table'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { LoadingState } from '@/components/common/loading-state'
@@ -56,6 +70,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { usePermissions } from '@/lib/use-permissions'
+import { useAppStore } from '@/stores/app'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
 import { cn, formatCurrency, formatDate, formatNumber, formatRelative, initials } from '@/lib/utils'
@@ -104,32 +119,21 @@ function matchesFilter(card: CustomerCard, filter: string): boolean {
   return true
 }
 
-function downloadCsv(filename: string, rows: string[][]) {
-  const csv = rows
-    .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-    .join('\n')
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.click()
-  URL.revokeObjectURL(url)
-}
-
-function metricGlyph(kind: 'profiles' | 'ar' | 'retention' | 'gmv', className: string) {
-  if (kind === 'profiles') return <Users className={className} />
-  if (kind === 'ar') return <Wallet className={className} />
-  if (kind === 'retention') return <Repeat className={className} />
-  return <TrendingUp className={className} />
-}
-
 export function CustomersPage() {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const { can } = usePermissions()
+  const branches = useAppStore((s) => s.branches)
   const canCreate = can('customers.create')
   const canEdit = can('customers.edit')
   const canCredit = can('customers.credit')
+  const canOpenSession = can('customer_session.open')
+
+  const today = new Date()
+  const [from, setFrom] = useState(new Date(today.getFullYear(), today.getMonth() - 5, 1).toISOString().slice(0, 10))
+  const [to, setTo] = useState(today.toISOString().slice(0, 10))
+  const [branchId, setBranchId] = useState('all')
+  const [listTab, setListTab] = useState('customers')
 
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState(ALL)
@@ -143,6 +147,22 @@ export function CustomersPage() {
     queryKey: ['customers', 'summary'],
     queryFn: () => customersApi.summary(),
     refetchInterval: 30_000,
+  })
+
+  const dashboardQuery = useQuery({
+    queryKey: ['customers', 'dashboard', from, to, branchId],
+    queryFn: () => customersApi.dashboard({
+      from,
+      to,
+      branch_id: branchId === 'all' ? undefined : Number(branchId),
+    }),
+    placeholderData: (prev) => prev,
+  })
+
+  const sessionsQuery = useQuery({
+    queryKey: ['customers', 'dashboard-sessions'],
+    queryFn: () => customerSessionApi.list({ per_page: 50 }),
+    placeholderData: (prev) => prev,
   })
 
   const summary = summaryQuery.data?.data
@@ -160,6 +180,7 @@ export function CustomersPage() {
 
   const reload = () => {
     void queryClient.invalidateQueries({ queryKey: ['customers'] })
+    void queryClient.invalidateQueries({ queryKey: ['customer-sessions'] })
   }
 
   const openCreate = () => {
@@ -170,34 +191,6 @@ export function CustomersPage() {
   const openEdit = (card: CustomerCard) => {
     setEditing(card)
     setEditorOpen(true)
-  }
-
-  const exportAgeing = () => {
-    if (cards.length === 0) {
-      toast.info('Nothing to export yet')
-      return
-    }
-    const rows: string[][] = [
-      ['Account', 'Customer', 'Segment', 'Tier', 'Credit Limit', 'Outstanding', 'Utilisation %', 'Over Limit', 'Last Purchase'],
-      ...cards.map((card) => [
-        card.account_code,
-        card.name,
-        card.segment,
-        card.tier,
-        String(card.credit_limit ?? 0),
-        String(card.outstanding_balance),
-        String(card.utilisation_pct),
-        card.over_limit ? 'Yes' : 'No',
-        card.last_purchase_at ?? '—',
-      ]),
-    ]
-    downloadCsv('ar-ageing.csv', rows)
-    toast.success('AR ageing report exported')
-  }
-
-  const syncErp = () => {
-    void summaryQuery.refetch()
-    toast.info('Syncing CRM ledger with ERP…')
   }
 
   return (
@@ -211,92 +204,152 @@ export function CustomersPage() {
 
       <PageHeader
         eyebrow="Customer CRM & Accounts"
-        title="Customers"
-        description="Omnichannel profiles, credit facilities, AR ledger and lifetime value."
+        title="Customers Dashboard"
+        description="Profiles, receivables, sessions, sales performance and ledger in one governed hub."
+      >
+        {canOpenSession && (
+          <Button variant="outline" size="sm" onClick={() => navigate('/customers/sessions?new=1')}>
+            <CalendarClock className="h-4 w-4" /> New session
+          </Button>
+        )}
+        {canCreate && (
+          <Button size="sm" onClick={openCreate}>
+            <Plus className="h-4 w-4" /> New customer
+          </Button>
+        )}
+      </PageHeader>
+
+      <DashboardStats
+        stats={dashboardQuery.data?.data.stats}
+        loading={dashboardQuery.isLoading}
+        errored={dashboardQuery.isError}
       />
 
-      <MetricGrid summary={summary} loading={summaryQuery.isLoading} errored={summaryQuery.isError} />
-
-      <ActionBar
-        canCreate={canCreate}
-        onCreate={openCreate}
-        onStatements={() => toast.info('Open a customer card to view its AR statement.')}
-        onGiftCard={() => toast.info('Gift cards are not enabled for this business yet.')}
+      <CustomerAnalytics
+        dashboard={dashboardQuery.data?.data}
+        from={from}
+        to={to}
+        branchId={branchId}
+        branches={branches}
+        onFromChange={setFrom}
+        onToChange={setTo}
+        onBranchChange={setBranchId}
+        loading={dashboardQuery.isLoading}
+        errored={dashboardQuery.isError}
+        onRetry={() => void dashboardQuery.refetch()}
+        onCustomer={(id) => navigate(`/customers/ledger?customer_id=${id}`)}
       />
 
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search name, account, phone or tier…"
-            className="h-11 rounded-xl pl-10 pr-10"
-          />
+      <Tabs value={listTab} onValueChange={setListTab}>
+        <div className="visible-x-scrollbar overflow-x-auto rounded-xl border border-border bg-surface-elevated px-2 pt-2">
+          <TabsList className="w-max min-w-full justify-start">
+            <TabsTrigger value="customers">
+              <Users className="mr-1.5 h-3.5 w-3.5" /> Customers
+              <span className="ml-1.5 rounded-full bg-surface-sunken px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                {formatNumber(visible.length)}
+              </span>
+            </TabsTrigger>
+            <TabsTrigger value="sessions">
+              <CalendarClock className="mr-1.5 h-3.5 w-3.5" /> Customer Sessions
+              <span className="ml-1.5 rounded-full bg-surface-sunken px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                {formatNumber(sessionsQuery.data?.data.length ?? 0)}
+              </span>
+            </TabsTrigger>
+          </TabsList>
         </div>
-        <Button
-          variant="secondary"
-          size="icon"
-          aria-label="Scan customer QR to open profile"
-          onClick={() => setScannerOpen(true)}
-        >
-          <ScanLine className="h-4 w-4" />
-        </Button>
-      </div>
 
-      <FilterPills options={filters} active={filter} onSelect={setFilter} />
+        <TabsContent value="customers" className="mt-3 space-y-3">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search name, account, phone or tier…"
+                className="h-11 rounded-xl pl-10 pr-10"
+              />
+            </div>
+            <Button
+              variant="secondary"
+              size="icon"
+              aria-label="Scan customer QR to open profile"
+              onClick={() => setScannerOpen(true)}
+            >
+              <ScanLine className="h-4 w-4" />
+            </Button>
+          </div>
 
-      <div className="flex items-center justify-between px-0.5">
-        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Customer Accounts
-        </span>
-        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-          {formatNumber(visible.length)} of {formatNumber(summary?.profiles.total ?? 0)} profiles
-        </span>
-      </div>
+          <FilterPills options={filters} active={filter} onSelect={setFilter} />
 
-      {summaryQuery.isLoading && <RosterSkeleton />}
+          <div className="flex items-center justify-between px-0.5">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Customer Accounts
+            </span>
+            <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+              {formatNumber(visible.length)} of {formatNumber(summary?.profiles.total ?? 0)} profiles
+            </span>
+          </div>
 
-      {!summaryQuery.isLoading && summaryQuery.isError && (
-        <ErrorState error={summaryQuery.error} onRetry={() => void summaryQuery.refetch()} />
-      )}
+          {summaryQuery.isLoading && <RosterSkeleton />}
 
-      {!summaryQuery.isLoading && !summaryQuery.isError && visible.length === 0 && (
-        <EmptyState
-          title="No customers found"
-          description={
-            search || filter !== ALL
-              ? 'Try a different search or filter.'
-              : 'Add your first customer account to start tracking credit and lifetime value.'
-          }
-          icon={<Users className="h-6 w-6" />}
-          action={
-            canCreate ? (
-              <Button variant="outline" size="sm" onClick={openCreate}>
-                New customer
-              </Button>
-            ) : undefined
-          }
-        />
-      )}
+          {!summaryQuery.isLoading && summaryQuery.isError && (
+            <ErrorState error={summaryQuery.error} onRetry={() => void summaryQuery.refetch()} />
+          )}
 
-      {!summaryQuery.isLoading && !summaryQuery.isError && visible.length > 0 && (
-        <div className="space-y-2.5">
-          {visible.map((card) => (
-            <CustomerAccountCard
-              key={card.id}
-              card={card}
-              canEdit={canEdit}
-              canCredit={canCredit}
-              onStatement={() => setViewing(card)}
-              onPayment={() => setPaying(card)}
-              onEdit={() => openEdit(card)}
+          {!summaryQuery.isLoading && !summaryQuery.isError && visible.length === 0 && (
+            <EmptyState
+              title="No customers found"
+              description={
+                search || filter !== ALL
+                  ? 'Try a different search or filter.'
+                  : 'Add your first customer account to start tracking credit and lifetime value.'
+              }
+              icon={<Users className="h-6 w-6" />}
+              action={
+                canCreate ? (
+                  <Button variant="outline" size="sm" onClick={openCreate}>
+                    New customer
+                  </Button>
+                ) : undefined
+              }
             />
-          ))}
-        </div>
-      )}
+          )}
 
-      {summary && <ArPipelineFooter summary={summary} onExport={exportAgeing} onSync={syncErp} />}
+          {!summaryQuery.isLoading && !summaryQuery.isError && visible.length > 0 && (
+            <div className="space-y-2.5">
+              {visible.map((card) => (
+                <CustomerAccountCard
+                  key={card.id}
+                  card={card}
+                  canEdit={canEdit}
+                  canCredit={canCredit}
+                  onProfile={() => setViewing(card)}
+                  onSessions={() => navigate(`/customers/sessions?customer_id=${card.id}`)}
+                  onSales={() => navigate(`/customers/ledger?customer_id=${card.id}&type=charge`)}
+                  onInvoices={() => navigate(`/customers/invoices?customer_id=${card.id}`)}
+                  onLedger={() => navigate(`/customers/ledger?customer_id=${card.id}`)}
+                  onSessionLedger={() => navigate(`/customers/ledger?customer_id=${card.id}&group=session`)}
+                  onStatement={() => setViewing(card)}
+                  onPayment={() => setPaying(card)}
+                  onEdit={() => openEdit(card)}
+                />
+              ))}
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="sessions" className="mt-3">
+          <CustomerSessionsTab
+            sessions={sessionsQuery.data?.data ?? []}
+            loading={sessionsQuery.isLoading}
+            errored={sessionsQuery.isError}
+            onRetry={() => void sessionsQuery.refetch()}
+            onOpen={(id) => navigate(`/customers/sessions/${id}`)}
+            onLedger={(customerId) => navigate(`/customers/ledger?customer_id=${customerId}&group=session`)}
+            onCustomerSessions={(customerId) => navigate(`/customers/sessions?customer_id=${customerId}`)}
+          />
+        </TabsContent>
+      </Tabs>
 
       {editorOpen && (
         <CustomerEditor
@@ -373,161 +426,6 @@ function TelemetryBar({
   )
 }
 
-function MetricGrid({
-  summary,
-  loading,
-  errored,
-}: {
-  summary?: CustomerSummary
-  loading: boolean
-  errored: boolean
-}) {
-  const dim = loading ? '—' : errored ? 'n/a' : undefined
-  const mom = summary?.gmv_30d.mom_pct ?? 0
-  const momUp = mom >= 0
-
-  const cards: {
-    kind: 'profiles' | 'ar' | 'retention' | 'gmv'
-    label: string
-    value: string
-    sub: string
-    subTone: string
-    iconTone: string
-    footer: [string, string]
-  }[] = [
-    {
-      kind: 'profiles',
-      label: 'Active Profiles',
-      value: dim ?? formatNumber(summary?.profiles.total ?? 0),
-      sub: dim ?? `+${formatNumber(summary?.profiles.new_this_week ?? 0)} this week`,
-      subTone: 'text-success',
-      iconTone: 'bg-success/15 text-success',
-      footer: [
-        `${formatNumber(summary?.profiles.wholesale ?? 0)} wholesale`,
-        `${formatNumber(summary?.profiles.vip ?? 0)} VIP`,
-      ],
-    },
-    {
-      kind: 'ar',
-      label: 'AR Ledger Bal.',
-      value: dim ?? formatCurrency(summary?.ar.total ?? 0),
-      sub: dim ?? `${formatNumber(summary?.ar.accounts ?? 0)} accounts carrying`,
-      subTone: 'text-warning',
-      iconTone: 'bg-tertiary/15 text-tertiary',
-      footer: [
-        `Health ${summary?.ar.book_health_pct ?? 0}%`,
-        `${formatNumber(summary?.ar.due_high ?? 0)} due > ${formatCurrencyCompact(CREDIT_DUE_THRESHOLD)}`,
-      ],
-    },
-    {
-      kind: 'retention',
-      label: 'Repeat Buyers',
-      value: dim ?? formatNumber(summary?.loyalty.repeat_buyers ?? 0),
-      sub: dim ?? `${summary?.loyalty.retention_pct ?? 0}% retention`,
-      subTone: 'text-primary',
-      iconTone: 'bg-info/15 text-info',
-      footer: [
-        `${formatNumber(summary?.loyalty.lifetime_orders ?? 0)} orders`,
-        'Loyalty fabric',
-      ],
-    },
-    {
-      kind: 'gmv',
-      label: '30D LTV / GMV',
-      value: dim ?? formatCurrency(summary?.gmv_30d.value ?? 0),
-      sub: dim ?? `${momUp ? '+' : ''}${mom}% MoM`,
-      subTone: momUp ? 'text-success' : 'text-destructive',
-      iconTone: 'bg-primary/10 text-primary',
-      footer: [
-        `${formatNumber(summary?.gmv_30d.orders ?? 0)} orders`,
-        `Avg ${formatCurrency(summary?.gmv_30d.average ?? 0)}`,
-      ],
-    },
-  ]
-
-  return (
-    <div className="grid grid-cols-2 gap-2.5">
-      {cards.map((card) => (
-        <div
-          key={card.kind}
-          className="relative overflow-hidden rounded-2xl border border-border bg-surface-elevated p-3.5"
-        >
-          <div
-            className={cn(
-              'pointer-events-none absolute -bottom-4 -right-4 h-16 w-16 rounded-full blur-lg',
-              card.iconTone,
-            )}
-          />
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
-              {card.label}
-            </span>
-            <span className={cn('grid h-6 w-6 place-items-center rounded', card.iconTone)}>
-              {metricGlyph(card.kind, 'h-3.5 w-3.5')}
-            </span>
-          </div>
-          <div className="mt-1.5 font-mono text-base font-bold tracking-tight text-foreground">
-            {card.value}
-          </div>
-          <div className="mt-1 flex items-center gap-1 font-mono text-[10px]">
-            <span className={cn('h-1.5 w-1.5 rounded-full', loading ? 'bg-muted' : 'bg-primary')} />
-            <span className={cn('truncate', card.subTone)}>{card.sub}</span>
-          </div>
-          <div className="mt-2 flex items-center justify-between border-t border-border/60 pt-1.5 font-mono text-[10px] text-muted-foreground">
-            <span className="truncate">{card.footer[0]}</span>
-            <span className="truncate">{card.footer[1]}</span>
-          </div>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function ActionBar({
-  canCreate,
-  onCreate,
-  onStatements,
-  onGiftCard,
-}: {
-  canCreate: boolean
-  onCreate: () => void
-  onStatements: () => void
-  onGiftCard: () => void
-}) {
-  return (
-    <div className="space-y-2">
-      {canCreate && (
-        <button
-          type="button"
-          onClick={onCreate}
-          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-        >
-          <Plus className="h-4 w-4" />
-          New Customer Account
-        </button>
-      )}
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={onStatements}
-          className="flex items-center justify-center gap-2 rounded-xl border border-border bg-surface-elevated px-3 py-2.5 text-xs font-semibold text-foreground transition-colors hover:bg-surface-sunken"
-        >
-          <FileText className="h-4 w-4 text-primary" />
-          AR Statements
-        </button>
-        <button
-          type="button"
-          onClick={onGiftCard}
-          className="flex items-center justify-center gap-2 rounded-xl border border-border bg-surface-elevated px-3 py-2.5 text-xs font-semibold text-foreground transition-colors hover:bg-surface-sunken"
-        >
-          <Wallet className="h-4 w-4 text-secondary" />
-          Issue Gift Card
-        </button>
-      </div>
-    </div>
-  )
-}
-
 function FilterPills({
   options,
   active,
@@ -574,6 +472,12 @@ function CustomerAccountCard({
   card,
   canEdit,
   canCredit,
+  onProfile,
+  onSessions,
+  onSales,
+  onInvoices,
+  onLedger,
+  onSessionLedger,
   onStatement,
   onPayment,
   onEdit,
@@ -581,6 +485,12 @@ function CustomerAccountCard({
   card: CustomerCard
   canEdit: boolean
   canCredit: boolean
+  onProfile: () => void
+  onSessions: () => void
+  onSales: () => void
+  onInvoices: () => void
+  onLedger: () => void
+  onSessionLedger: () => void
   onStatement: () => void
   onPayment: () => void
   onEdit: () => void
@@ -608,8 +518,8 @@ function CustomerAccountCard({
       : 'bg-primary'
 
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-border bg-surface-elevated">
-      <span className={cn('absolute inset-x-0 top-0 h-1', stripe)} aria-hidden />
+    <div className="relative rounded-2xl border border-border bg-surface-elevated">
+      <span className={cn('absolute inset-x-0 top-0 h-1 rounded-t-2xl', stripe)} aria-hidden />
 
       <div className="p-3.5 pt-4">
         <div className="flex items-start justify-between gap-2">
@@ -739,71 +649,19 @@ function CustomerAccountCard({
           <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
             Member since {card.created_at ? formatDate(card.created_at, { year: 'numeric', month: 'short' }) : '—'}
           </span>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={onStatement}>
-              <FileText className="h-3.5 w-3.5" />
-              Ledger
-            </Button>
-            {canCredit && (
-              <Button variant="secondary" size="sm" onClick={onPayment}>
-                <Banknote className="h-3.5 w-3.5" />
-                Payment
-              </Button>
-            )}
-          </div>
+          <CardActions
+            actions={[
+              { label: 'Profile', icon: <UserRound className="h-3.5 w-3.5" />, onClick: onProfile },
+              { label: 'Sessions', icon: <CalendarClock className="h-3.5 w-3.5" />, onClick: onSessions },
+              { label: 'Sales', icon: <ReceiptText className="h-3.5 w-3.5" />, onClick: onSales },
+              { label: 'Invoices', icon: <FileText className="h-3.5 w-3.5" />, onClick: onInvoices },
+              { label: 'Ledger', icon: <BookOpen className="h-3.5 w-3.5" />, onClick: onLedger },
+              { label: 'Session ledger', icon: <Layers className="h-3.5 w-3.5" />, onClick: onSessionLedger },
+              ...(canCredit ? [{ label: 'Payment', icon: <Banknote className="h-3.5 w-3.5" />, onClick: onPayment }] : []),
+              ...(canEdit ? [{ label: 'Edit', icon: <Pencil className="h-3.5 w-3.5" />, onClick: onEdit }] : []),
+            ]}
+          />
         </div>
-      </div>
-    </div>
-  )
-}
-
-function ArPipelineFooter({
-  summary,
-  onExport,
-  onSync,
-}: {
-  summary: CustomerSummary
-  onExport: () => void
-  onSync: () => void
-}) {
-  return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-surface-elevated">
-      <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
-        <span className="flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-foreground">
-          <Gauge className="h-3.5 w-3.5 text-primary" />
-          AR Collection Pipeline
-        </span>
-        <span className="rounded bg-secondary/10 px-1.5 py-0.5 font-mono text-[10px] text-secondary">
-          Health {summary.ar.book_health_pct}%
-        </span>
-      </div>
-      <div className="grid grid-cols-3 divide-x divide-border/60 border-t border-border/60">
-        <div className="p-3">
-          <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Outstanding</p>
-          <p className="mt-0.5 truncate font-mono text-sm font-bold text-foreground">
-            {formatCurrency(summary.pipeline.outstanding)}
-          </p>
-        </div>
-        <div className="p-3">
-          <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Accounts</p>
-          <p className="mt-0.5 font-mono text-sm font-bold text-foreground">{summary.pipeline.accounts}</p>
-        </div>
-        <div className="p-3">
-          <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Available</p>
-          <p className="mt-0.5 truncate font-mono text-sm font-bold text-secondary">
-            {formatCurrency(summary.pipeline.available)}
-          </p>
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-2 border-t border-border/60 p-3">
-        <Button variant="outline" size="sm" onClick={onExport}>
-          <Download className="h-3.5 w-3.5" />
-          Ageing Analysis
-        </Button>
-        <Button variant="outline" size="sm" onClick={onSync}>
-          <RefreshCw className="h-3.5 w-3.5" />
-          Sync CRM with ERP
-        </Button>
       </div>
     </div>
   )
@@ -1208,5 +1066,238 @@ function StatementDialog({ card, onClose }: { card: CustomerCard; onClose: () =>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function DashboardStats({
+  stats,
+  loading,
+  errored,
+}: {
+  stats?: CustomerDashboard['stats']
+  loading: boolean
+  errored: boolean
+}) {
+  const dim = loading ? '—' : errored ? 'n/a' : undefined
+  const cards = [
+    { label: 'Total Customer', value: stats?.total_customers ?? 0, format: formatNumber, icon: Users, tone: 'text-primary' },
+    { label: 'Total Receivable', value: stats?.total_receivable ?? 0, format: formatCurrency, icon: Wallet, tone: 'text-warning' },
+    { label: 'Total Open Sessions', value: stats?.total_open_sessions ?? 0, format: formatNumber, icon: CalendarClock, tone: 'text-info' },
+    { label: 'Total Active Customer', value: stats?.total_active_customers ?? 0, format: formatNumber, icon: Activity, tone: 'text-success' },
+  ]
+
+  return (
+    <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+      {cards.map((card) => (
+        <div key={card.label} className="rounded-2xl border border-border bg-surface-elevated p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{card.label}</span>
+            <card.icon className={cn('h-4 w-4', card.tone)} />
+          </div>
+          <p className={cn('mt-2 truncate font-mono text-xl font-bold', card.tone)}>
+            {dim ?? card.format(card.value)}
+          </p>
+          {card.label === 'Total Active Customer' && (
+            <p className="mt-1 font-mono text-[9px] text-muted-foreground">Activity in last 30 days</p>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function CustomerAnalytics({
+  dashboard,
+  from,
+  to,
+  branchId,
+  branches,
+  onFromChange,
+  onToChange,
+  onBranchChange,
+  loading,
+  errored,
+  onRetry,
+  onCustomer,
+}: {
+  dashboard?: CustomerDashboard
+  from: string
+  to: string
+  branchId: string
+  branches: Array<{ id: number; name: string }>
+  onFromChange: (value: string) => void
+  onToChange: (value: string) => void
+  onBranchChange: (value: string) => void
+  loading: boolean
+  errored: boolean
+  onRetry: () => void
+  onCustomer: (id: number) => void
+}) {
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-end gap-2.5 rounded-2xl border border-border bg-surface-elevated p-3">
+        <div className="grid gap-1">
+          <Label className="text-[9px] uppercase tracking-wider text-muted-foreground">From</Label>
+          <Input type="date" value={from} onChange={(e) => onFromChange(e.target.value)} className="h-8 w-36 font-mono text-xs" />
+        </div>
+        <div className="grid gap-1">
+          <Label className="text-[9px] uppercase tracking-wider text-muted-foreground">To</Label>
+          <Input type="date" value={to} onChange={(e) => onToChange(e.target.value)} className="h-8 w-36 font-mono text-xs" />
+        </div>
+        <div className="grid gap-1">
+          <Label className="text-[9px] uppercase tracking-wider text-muted-foreground">Branch</Label>
+          <Select value={branchId} onValueChange={onBranchChange}>
+            <SelectTrigger className="h-8 w-40 font-mono text-xs"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All branches</SelectItem>
+              {branches.map((branch) => (
+                <SelectItem key={branch.id} value={String(branch.id)}>{branch.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+          {formatCurrency(dashboard?.performance.total_sales ?? 0)} sales ·{' '}
+          {formatNumber(dashboard?.performance.total_transactions ?? 0)} transactions
+        </span>
+      </div>
+
+      {errored && <ErrorState error={new Error('Could not load customer analytics')} onRetry={onRetry} />}
+
+      {!errored && (
+        <div className="grid gap-3 lg:grid-cols-3">
+          <ChartCard title="Receivable Share" subtitle="Outstanding balance by segment">
+            <div className="flex items-center justify-center gap-4">
+              <PieChart data={dashboard?.charts.receivable_share ?? []} size={160} />
+              <div className="space-y-2 text-xs">
+                {(dashboard?.charts.receivable_share ?? []).map((slice) => (
+                  <div key={slice.label} className="flex items-center gap-2">
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: slice.color }} />
+                    <span className="text-muted-foreground">{slice.label}</span>
+                    <span className="ml-auto font-mono font-semibold text-foreground">{formatCurrency(slice.value)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </ChartCard>
+
+          <ChartCard title="Sales vs Collections" subtitle="Monthly value">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <p className="mb-1 font-mono text-[9px] uppercase tracking-wider text-primary">Sales</p>
+                <BarChart data={dashboard?.charts.monthly_sales ?? []} height={165} formatValue={formatCurrency} />
+              </div>
+              <div>
+                <p className="mb-1 font-mono text-[9px] uppercase tracking-wider text-success">Collections</p>
+                <BarChart data={dashboard?.charts.monthly_collections ?? []} height={165} formatValue={formatCurrency} />
+              </div>
+            </div>
+          </ChartCard>
+
+          <ChartCard title="Transaction Trend" subtitle="Monthly sales & payment events">
+            <LineChart points={dashboard?.charts.transaction_trend ?? []} height={180} formatValue={formatNumber} />
+          </ChartCard>
+        </div>
+      )}
+
+      <ChartCard title="Customer Performance Analysis" subtitle="Based on sales and payment transactions">
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Customer</TableHead>
+                <TableHead>Segment</TableHead>
+                <TableHead className="text-right">Sales</TableHead>
+                <TableHead className="text-right">Orders</TableHead>
+                <TableHead className="text-right">Avg order</TableHead>
+                <TableHead className="text-right">Payments</TableHead>
+                <TableHead className="text-right">Outstanding</TableHead>
+                <TableHead className="text-right">Utilisation</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {loading && (
+                <TableRow><TableCell colSpan={8} className="py-6 text-center text-xs text-muted-foreground">Loading performance…</TableCell></TableRow>
+              )}
+              {!loading && (dashboard?.performance.by_customer ?? []).slice(0, 12).map((row) => (
+                <TableRow key={row.customer_id} className="cursor-pointer hover:bg-accent/40" onClick={() => onCustomer(row.customer_id)}>
+                  <TableCell className="font-medium">{row.customer_name}</TableCell>
+                  <TableCell className="font-mono text-[10px] text-muted-foreground">{row.segment}</TableCell>
+                  <TableCell className="text-right font-mono">{formatCurrency(row.sales_value)}</TableCell>
+                  <TableCell className="text-right font-mono">{row.sales_count}</TableCell>
+                  <TableCell className="text-right font-mono">{formatCurrency(row.average_order_value)}</TableCell>
+                  <TableCell className="text-right font-mono text-success">{formatCurrency(row.payments_value)}</TableCell>
+                  <TableCell className="text-right font-mono text-warning">{formatCurrency(row.outstanding_balance)}</TableCell>
+                  <TableCell className="text-right font-mono">{row.utilisation_pct}%</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </ChartCard>
+    </div>
+  )
+}
+
+function CustomerSessionsTab({
+  sessions,
+  loading,
+  errored,
+  onRetry,
+  onOpen,
+  onLedger,
+  onCustomerSessions,
+}: {
+  sessions: CustomerSession[]
+  loading: boolean
+  errored: boolean
+  onRetry: () => void
+  onOpen: (id: number) => void
+  onLedger: (customerId: number) => void
+  onCustomerSessions: (customerId: number) => void
+}) {
+  if (loading) return <LoadingState rows={3} />
+  if (errored) return <ErrorState error={new Error('Could not load sessions')} onRetry={onRetry} />
+  if (sessions.length === 0) return <EmptyState title="No customer sessions" description="Open a session from the Customer Sessions page." icon={<CalendarClock className="h-6 w-6" />} />
+
+  return (
+    <div className="space-y-2.5">
+      {sessions.map((session) => (
+        <Card key={session.id}>
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-xs font-semibold text-primary">{session.reference}</span>
+                <StatusBadge status={session.status} />
+                {session.sale_limit != null && (
+                  <span className="rounded bg-warning/10 px-1.5 py-0.5 font-mono text-[10px] text-warning">
+                    Limit {formatCurrency(session.sale_limit)}
+                  </span>
+                )}
+                {(session.allowed_department_ids?.length ?? 0) > 0 && (
+                  <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] text-primary">
+                    {session.allowed_department_ids?.length} dept(s)
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {session.customer_name ?? 'Customer'} · {session.branch_name ?? 'Branch'} ·{' '}
+                {formatDate(session.opened_at)} · by {session.opened_by_name ?? '—'}
+              </p>
+              <p className="font-mono text-[10px] text-muted-foreground">
+                {formatNumber(session.total_transactions)} tx · Sales {formatCurrency(session.total_sales)} · Payments {formatCurrency(session.total_payments)}
+              </p>
+            </div>
+            <CardActions
+              actions={[
+                { label: 'Open session', icon: <ArrowUpRight className="h-3.5 w-3.5" />, onClick: () => onOpen(session.id) },
+                { label: 'Customer sessions', icon: <CalendarClock className="h-3.5 w-3.5" />, onClick: () => onCustomerSessions(session.customer_id) },
+                { label: 'Ledger', icon: <BookOpen className="h-3.5 w-3.5" />, onClick: () => onLedger(session.customer_id) },
+              ]}
+            />
+          </CardContent>
+        </Card>
+      ))}
+    </div>
   )
 }

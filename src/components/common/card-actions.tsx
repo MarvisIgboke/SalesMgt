@@ -44,8 +44,9 @@ export function CardActions({
       {overflow.length > 0 && (
         <div className="relative">
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
+            className="h-9 px-2 shadow-sm"
             aria-label="More actions"
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
@@ -54,8 +55,8 @@ export function CardActions({
           </Button>
           {open && (
             <>
-              <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} aria-hidden />
-              <div className="absolute right-0 top-full z-20 mt-1 min-w-48 rounded-xl border border-border bg-surface-elevated p-1 shadow-xl">
+              <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />
+              <div className="absolute right-0 top-full z-40 mt-1 min-w-52 rounded-xl border border-border bg-surface-elevated p-1 shadow-2xl">
                 {overflow.map((action, index) => (
                   <button
                     key={`${action.label}-${index}`}

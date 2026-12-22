@@ -574,6 +574,37 @@ class PosService
 
         $branchId = $cart->branch_id === null ? null : (int) $cart->branch_id;
 
+        if ($customer !== null) {
+            $customerSession = \App\Services\CustomerSessionService::openFor($customer, $branchId);
+            if ($customerSession !== null) {
+                $allowedDepartments = $customerSession->allowed_department_ids ?? [];
+                if ($allowedDepartments !== []) {
+                    $disallowed = Product::query()
+                        ->whereIn('id', array_column($items, 'product_id'))
+                        ->where(fn ($q) => $q->whereNull('department_id')->orWhereNotIn('department_id', $allowedDepartments))
+                        ->exists();
+                    if ($disallowed) {
+                        throw new ApiException(
+                            'CUSTOMER_SESSION_DEPT_FORBIDDEN',
+                            'This customer session only allows products from selected departments.',
+                            403,
+                        );
+                    }
+                }
+
+                if ($customerSession->sale_limit !== null) {
+                    $sessionSales = (float) $customerSession->items()->where('transaction_type', 'sale')->sum('amount');
+                    if ($sessionSales + $total > (float) $customerSession->sale_limit + 0.001) {
+                        throw new ApiException(
+                            'CUSTOMER_SESSION_SALE_LIMIT',
+                            sprintf('This sale exceeds the customer session sale limit of %s.', number_format((float) $customerSession->sale_limit, 2)),
+                            422,
+                        );
+                    }
+                }
+            }
+        }
+
         // A POS sale may only be taken while a shift is open at the branch, unless
         // shifts are disabled for that branch (branch override, else business default).
         $shiftsEnabled = $this->shifts->enabled($branchId);

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { FileText, Plus } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { LoadingState } from '@/components/common/loading-state'
@@ -29,10 +29,11 @@ export function CustomerInvoicesPage() {
   const { can } = usePermissions()
   const canIssue = can('customer_invoice.issue')
   const queryClient = useQueryClient()
+  const [params] = useSearchParams()
 
   const [page, setPage] = useState(1)
   const [status, setStatus] = useState('')
-  const [customerFilter, setCustomerFilter] = useState('')
+  const [customerFilter, setCustomerFilter] = useState(params.get('customer_id') ?? '')
   const [open, setOpen] = useState(false)
   const [customerId, setCustomerId] = useState('')
   const [selected, setSelected] = useState<number[]>([])

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, Plus, Users } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { LoadingState } from '@/components/common/loading-state'
@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/dialog'
 import { customerSessionApi } from '@/lib/api/endpoints/customer-sessions'
 import { customersApi } from '@/lib/api/endpoints/customers'
+import { departmentsApi } from '@/lib/api/endpoints/departments'
 import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
@@ -26,16 +27,25 @@ import { cn, formatCurrency, formatDateTime, formatNumber } from '@/lib/utils'
 export function CustomerSessionsPage() {
   const navigate = useNavigate()
   const { can } = usePermissions()
-  const canOperate = can('customer_session.operate')
+  const canOpen = can('customer_session.open')
   const queryClient = useQueryClient()
+  const [params] = useSearchParams()
 
   const [page, setPage] = useState(1)
   const [status, setStatus] = useState('')
-  const [customerId, setCustomerId] = useState('')
-  const [open, setOpen] = useState(false)
-  const [newCustomer, setNewCustomer] = useState('')
+  const [customerId, setCustomerId] = useState(params.get('customer_id') ?? '')
+  const [open, setOpen] = useState(params.get('new') === '1')
+  const [newCustomer, setNewCustomer] = useState(params.get('customer_id') ?? '')
   const [newTitle, setNewTitle] = useState('')
+  const [saleLimit, setSaleLimit] = useState('')
+  const [allowedDepartments, setAllowedDepartments] = useState<number[]>([])
   const [newNotes, setNewNotes] = useState('')
+
+  const departments = useQuery({
+    queryKey: ['departments', 'picker'],
+    queryFn: () => departmentsApi.list(),
+    enabled: open,
+  })
 
   const sessions = useQuery({
     queryKey: ['customer-sessions', page, status, customerId],
@@ -56,6 +66,8 @@ export function CustomerSessionsPage() {
     mutationFn: () => customerSessionApi.create({
       customer_id: Number(newCustomer),
       title: newTitle || undefined,
+      sale_limit: saleLimit ? Number(saleLimit) : undefined,
+      allowed_department_ids: allowedDepartments.length > 0 ? allowedDepartments : undefined,
       notes: newNotes || undefined,
     }),
     onSuccess: (res) => {
@@ -63,6 +75,8 @@ export function CustomerSessionsPage() {
       setOpen(false)
       setNewCustomer('')
       setNewTitle('')
+      setSaleLimit('')
+      setAllowedDepartments([])
       setNewNotes('')
       void queryClient.invalidateQueries({ queryKey: ['customer-sessions'] })
       navigate(`/customers/sessions/${res.data.id}`)
@@ -79,7 +93,7 @@ export function CustomerSessionsPage() {
         title="Customer Sessions"
         description="Group every sale and payment for a customer into one reviewable window."
       >
-        {canOperate && (
+        {canOpen && (
           <Button size="sm" onClick={() => setOpen(true)}>
             <Plus className="h-4 w-4" /> Open session
           </Button>
@@ -149,6 +163,10 @@ export function CustomerSessionsPage() {
               { label: 'Opened', value: formatDateTime(session.opened_at) },
               { label: 'Transactions', value: formatNumber(session.total_transactions), mono: true },
               { label: 'Net', value: formatCurrency(session.net_position), mono: true },
+              ...(session.sale_limit != null ? [{ label: 'Sale limit', value: formatCurrency(session.sale_limit), mono: true }] : []),
+              ...((session.allowed_department_ids?.length ?? 0) > 0
+                ? [{ label: 'Departments', value: `${session.allowed_department_ids?.length} allowed`, mono: true }]
+                : []),
             ]}
             actions={
               <Button variant="ghost" size="sm" onClick={() => navigate(`/customers/sessions/${session.id}`)}>
@@ -188,6 +206,42 @@ export function CustomerSessionsPage() {
             <div className="grid gap-1.5">
               <Label>Title (optional)</Label>
               <Input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="e.g. October restock" />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Sale limit (optional)</Label>
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                value={saleLimit}
+                onChange={(e) => setSaleLimit(e.target.value)}
+                placeholder="No limit"
+              />
+              <p className="text-[10px] text-muted-foreground">Hard block POS sales once session sales reach this amount.</p>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Allowed departments (optional)</Label>
+              <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-lg border border-border p-2">
+                {(departments.data?.data ?? []).map((dept) => {
+                  const selected = allowedDepartments.includes(dept.id)
+                  return (
+                    <button
+                      key={dept.id}
+                      type="button"
+                      onClick={() => setAllowedDepartments((prev) => selected
+                        ? prev.filter((id) => id !== dept.id)
+                        : [...prev, dept.id])}
+                      className={cn(
+                        'rounded-full border px-2.5 py-1 font-mono text-[10px] transition-colors',
+                        selected ? 'border-primary bg-primary/15 text-primary' : 'border-border text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      {dept.name}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="text-[10px] text-muted-foreground">Leave empty to allow all departments.</p>
             </div>
             <div className="grid gap-1.5">
               <Label>Notes (optional)</Label>

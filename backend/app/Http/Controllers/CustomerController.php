@@ -5,7 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\Business;
 use App\Models\Customer;
 use App\Models\CustomerPayment;
+use App\Models\CustomerSession;
+use App\Models\CustomerTransaction;
 use App\Models\Sale;
+use Illuminate\Support\Carbon;
 use App\Services\CustomerLedgerService;
 use App\Models\AuditLog;
 use App\Support\ApiResponse;
@@ -214,6 +217,183 @@ class CustomerController extends Controller
                 'available' => round($available, 2),
             ],
             'customers' => $cards,
+        ]);
+    }
+
+    /** Premium customer dashboard: stats, charts and sales/transaction performance. */
+    public function dashboard(Request $request)
+    {
+        $this->authorize($request, ['customers.view', 'sales.create']);
+
+        $businessId = TenantContext::businessId();
+        $to = $request->filled('to') ? Carbon::parse($request->query('to'))->endOfDay() : now()->endOfDay();
+        $from = $request->filled('from')
+            ? Carbon::parse($request->query('from'))->startOfDay()
+            : $to->copy()->subMonths(5)->startOfMonth();
+        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+
+        $customers = Customer::query()->with('account')->orderBy('name')->get();
+        $totalCustomers = $customers->count();
+        $totalReceivable = round((float) $customers->sum(fn (Customer $c) => max(0, (float) ($c->account->balance ?? 0))), 2);
+        $openSessions = (int) CustomerSession::query()
+            ->where('business_id', $businessId)
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->where('status', 'open')
+            ->count();
+        $activeCustomers = (int) CustomerTransaction::query()
+            ->where('business_id', $businessId)
+            ->where('created_at', '>=', now()->subDays(30))
+            ->distinct()
+            ->count('customer_id');
+
+        $sales = Sale::query()
+            ->where('business_id', $businessId)
+            ->whereIn('status', ['completed', 'verified', 'partially_refunded'])
+            ->whereNotNull('customer_id')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->whereBetween('created_at', [$from, $to])
+            ->get(['id', 'customer_id', 'total', 'created_at']);
+
+        $payments = CustomerPayment::query()
+            ->where('business_id', $businessId)
+            ->when($branchId !== null, fn ($q) => $q->whereHas('invoice', fn ($i) => $i->where('branch_id', $branchId)))
+            ->whereBetween('created_at', [$from, $to])
+            ->get(['id', 'customer_id', 'amount', 'created_at']);
+
+        $segments = ['Wholesale B2B' => 0.0, 'Retail VIP' => 0.0, 'Retail' => 0.0];
+        $byCustomer = [];
+        foreach ($customers as $customer) {
+            $segment = $customer->segment ?: 'Retail';
+            $balance = max(0, (float) ($customer->account->balance ?? 0));
+            $segments[$segment] = ($segments[$segment] ?? 0.0) + $balance;
+            $byCustomer[$customer->id] = [
+                'customer_id' => (int) $customer->id,
+                'customer_name' => $customer->name,
+                'phone' => $customer->phone,
+                'segment' => $segment,
+                'tier' => $customer->tier,
+                'sales_value' => 0.0,
+                'sales_count' => 0,
+                'payments_value' => 0.0,
+                'transactions' => 0,
+                'outstanding_balance' => $balance,
+                'credit_limit' => $customer->credit_limit === null ? null : (float) $customer->credit_limit,
+                'utilisation_pct' => $customer->credit_limit > 0 ? round(($balance / (float) $customer->credit_limit) * 100, 1) : 0.0,
+                'last_activity_at' => null,
+            ];
+        }
+
+        foreach ($sales as $sale) {
+            if (! isset($byCustomer[$sale->customer_id])) {
+                continue;
+            }
+            $row = &$byCustomer[$sale->customer_id];
+            $row['sales_value'] += (float) $sale->total;
+            $row['sales_count'] += 1;
+            $row['transactions'] += 1;
+            $row['last_activity_at'] = $sale->created_at?->toIso8601String();
+            unset($row);
+        }
+        foreach ($payments as $payment) {
+            if (! isset($byCustomer[$payment->customer_id])) {
+                continue;
+            }
+            $row = &$byCustomer[$payment->customer_id];
+            $row['payments_value'] += (float) $payment->amount;
+            $row['transactions'] += 1;
+            unset($row);
+        }
+
+        $performance = [];
+        foreach ($byCustomer as $row) {
+            $row['sales_value'] = round($row['sales_value'], 2);
+            $row['payments_value'] = round($row['payments_value'], 2);
+            $row['average_order_value'] = $row['sales_count'] > 0 ? round($row['sales_value'] / $row['sales_count'], 2) : 0.0;
+            $row['repeat_rate_pct'] = $row['sales_count'] >= 2 ? 100.0 : ($row['sales_count'] === 1 ? 0.0 : 0.0);
+            $performance[] = $row;
+        }
+        usort($performance, fn ($a, $b) => $b['sales_value'] <=> $a['sales_value']);
+
+        $months = [];
+        $cursor = $from->copy()->startOfMonth();
+        while ($cursor <= $to->copy()->startOfMonth()) {
+            $months[$cursor->format('M Y')] = [
+                'start' => $cursor->copy()->startOfMonth(),
+                'end' => $cursor->copy()->endOfMonth(),
+            ];
+            $cursor->addMonth();
+        }
+
+        $barSales = [];
+        $barCollections = [];
+        $lineTransactions = [];
+        $monthlyPerformance = [];
+        foreach ($months as $label => $range) {
+            $monthSales = $sales->filter(fn (Sale $s) => $s->created_at->between($range['start'], $range['end']));
+            $monthPayments = $payments->filter(fn (CustomerPayment $p) => $p->created_at->between($range['start'], $range['end']));
+            $salesValue = round((float) $monthSales->sum('total'), 2);
+            $collectionsValue = round((float) $monthPayments->sum('amount'), 2);
+            $count = $monthSales->count() + $monthPayments->count();
+
+            $barSales[] = ['label' => $label, 'value' => $salesValue, 'color' => 'hsl(var(--primary))'];
+            $barCollections[] = ['label' => $label, 'value' => $collectionsValue, 'color' => 'hsl(var(--success))'];
+            $lineTransactions[] = ['label' => $label, 'value' => $count];
+            $monthlyPerformance[] = [
+                'month' => $label,
+                'sales_value' => $salesValue,
+                'collections_value' => $collectionsValue,
+                'transactions' => $count,
+                'sales_count' => $monthSales->count(),
+                'average_order_value' => $monthSales->count() > 0 ? round($salesValue / $monthSales->count(), 2) : 0.0,
+                'active_customers' => $monthSales->pluck('customer_id')->merge($monthPayments->pluck('customer_id'))->unique()->count(),
+            ];
+        }
+
+        $piePalette = ['hsl(var(--primary))', 'hsl(var(--success))', 'hsl(var(--warning))'];
+        $pie = [];
+        $index = 0;
+        foreach ($segments as $label => $value) {
+            $pie[] = ['label' => $label, 'value' => round($value, 2), 'color' => $piePalette[$index % count($piePalette)]];
+            $index += 1;
+        }
+
+        $topCustomers = array_slice($performance, 0, 5);
+        $topSpend = round(array_sum(array_column($topCustomers, 'sales_value')), 2);
+        $others = round((float) $sales->sum('total') - $topSpend, 2);
+        $spendShare = array_map(fn (array $row) => [
+            'label' => $row['customer_name'],
+            'value' => $row['sales_value'],
+        ], $topCustomers);
+        if ($others > 0) {
+            $spendShare[] = ['label' => 'Others', 'value' => $others];
+        }
+
+        return ApiResponse::success([
+            'stats' => [
+                'total_customers' => $totalCustomers,
+                'total_receivable' => $totalReceivable,
+                'total_open_sessions' => $openSessions,
+                'total_active_customers' => $activeCustomers,
+            ],
+            'charts' => [
+                'receivable_share' => $pie,
+                'spend_share' => $spendShare,
+                'monthly_sales' => $barSales,
+                'monthly_collections' => $barCollections,
+                'transaction_trend' => $lineTransactions,
+            ],
+            'performance' => [
+                'by_customer' => $performance,
+                'monthly' => $monthlyPerformance,
+                'total_sales' => round((float) $sales->sum('total'), 2),
+                'total_collections' => round((float) $payments->sum('amount'), 2),
+                'total_transactions' => $sales->count() + $payments->count(),
+            ],
+            'filters' => [
+                'from' => $from->toDateString(),
+                'to' => $to->toDateString(),
+                'branch_id' => $branchId,
+            ],
         ]);
     }
 

@@ -187,6 +187,7 @@ Route::post('/staff/engagement/comments/{comment}/respond', [StaffEngagementCont
 // Customers & credit ledger.
 Route::get('/customers', [CustomerController::class, 'index']);
 Route::get('/customers/summary', [CustomerController::class, 'summary']);
+Route::get('/customers/dashboard', [CustomerController::class, 'dashboard']);
 Route::post('/customers', [CustomerController::class, 'store'])->middleware('idempotent');
 Route::get('/customers/{customer}/statement', [CustomerController::class, 'statement'])->whereNumber('customer');
 Route::get('/customers/{customer}/purchases', [CustomerController::class, 'purchases'])->whereNumber('customer');

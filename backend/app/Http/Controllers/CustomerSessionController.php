@@ -25,12 +25,15 @@ class CustomerSessionController extends Controller
 
     public function store(Request $request)
     {
-        abort_unless($request->user()->can('customer_session.operate'), 403);
+        abort_unless($request->user()->can('customer_session.open'), 403);
 
         $data = $request->validate([
             'customer_id' => ['required', 'integer', 'exists:customers,id'],
             'branch_id' => ['nullable', 'integer'],
             'title' => ['nullable', 'string', 'max:120'],
+            'sale_limit' => ['nullable', 'numeric', 'min:0'],
+            'allowed_department_ids' => ['nullable', 'array'],
+            'allowed_department_ids.*' => ['integer'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 

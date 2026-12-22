@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { BookOpen } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { LoadingState } from '@/components/common/loading-state'
@@ -12,23 +12,33 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { customersApi } from '@/lib/api/endpoints/customers'
+import { customerSessionApi } from '@/lib/api/endpoints/customer-sessions'
 import { CardList, ListCard, LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { cn, formatCurrency, formatDateTime, formatNumber } from '@/lib/utils'
 
 export function CustomerLedgerPage() {
   const navigate = useNavigate()
+  const [params] = useSearchParams()
   const [page, setPage] = useState(1)
-  const [customerId, setCustomerId] = useState('')
+  const [customerId, setCustomerId] = useState(params.get('customer_id') ?? '')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
-  const [type, setType] = useState('')
+  const [type, setType] = useState(params.get('type') ?? '')
+  const sessionGroup = params.get('group') === 'session'
+  const [sessionId, setSessionId] = useState(params.get('session_id') ?? '')
 
   const customers = useQuery({ queryKey: ['customers', 'picker'], queryFn: () => customersApi.list({ per_page: 100 }) })
+  const sessions = useQuery({
+    queryKey: ['customer-ledger', 'sessions', customerId],
+    queryFn: () => customerSessionApi.list({ customer_id: Number(customerId), per_page: 100 }),
+    enabled: sessionGroup && !!customerId,
+  })
   const ledger = useQuery({
-    queryKey: ['customer-ledger', customerId, from, to, type, page],
+    queryKey: ['customer-ledger', customerId, from, to, type, sessionId, page],
     queryFn: () => customersApi.ledger(Number(customerId), {
       page, per_page: LIST_PAGE_SIZE,
       from: from || undefined, to: to || undefined, type: type || undefined,
+      customer_session_id: sessionId ? Number(sessionId) : undefined,
     }),
     enabled: !!customerId,
     placeholderData: (prev) => prev,
@@ -57,7 +67,7 @@ export function CustomerLedgerPage() {
 
   return (
     <div className="animate-fade-in space-y-4">
-      <PageHeader title="Customer Ledger" description="Append-only running-balance record of every customer charge and payment.">
+      <PageHeader title="Customer Ledger" description="Append-only running-balance record by customer, session or ungrouped transactions.">
         <Button variant="outline" size="sm" onClick={exportCsv} disabled={rows.length === 0}>Export CSV</Button>
       </PageHeader>
 
@@ -88,6 +98,23 @@ export function CustomerLedgerPage() {
               <option value="manual_charge">Manual charges</option>
             </select>
           </div>
+          {sessionGroup && (
+            <div className="grid gap-1.5">
+              <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">Session ledger</Label>
+              <select
+                value={sessionId}
+                onChange={(e) => { setSessionId(e.target.value); setPage(1) }}
+                className="h-9 w-56 rounded-lg border border-input bg-background px-3 text-sm"
+              >
+                <option value="">Ungrouped entries</option>
+                {(sessions.data?.data ?? []).map((session) => (
+                  <option key={session.id} value={session.id}>
+                    {session.reference} · {session.status}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="grid gap-1.5">
             <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">From</Label>
             <Input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1) }} className="h-9 w-36" />

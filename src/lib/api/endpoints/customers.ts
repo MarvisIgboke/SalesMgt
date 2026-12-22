@@ -155,11 +155,68 @@ export interface CustomerSummary {
   customers: CustomerCard[]
 }
 
+export interface ChartDatum {
+  label: string
+  value: number
+  color?: string
+}
+
+export interface CustomerDashboard {
+  stats: {
+    total_customers: number
+    total_receivable: number
+    total_open_sessions: number
+    total_active_customers: number
+  }
+  charts: {
+    receivable_share: ChartDatum[]
+    spend_share: ChartDatum[]
+    monthly_sales: ChartDatum[]
+    monthly_collections: ChartDatum[]
+    transaction_trend: ChartDatum[]
+  }
+  performance: {
+    by_customer: Array<{
+      customer_id: number
+      customer_name: string
+      phone: string | null
+      segment: string
+      tier: string | null
+      sales_value: number
+      sales_count: number
+      payments_value: number
+      transactions: number
+      average_order_value: number
+      repeat_rate_pct: number
+      outstanding_balance: number
+      credit_limit: number | null
+      utilisation_pct: number
+      last_activity_at: string | null
+    }>
+    monthly: Array<{
+      month: string
+      sales_value: number
+      collections_value: number
+      transactions: number
+      sales_count: number
+      average_order_value: number
+      active_customers: number
+    }>
+    total_sales: number
+    total_collections: number
+    total_transactions: number
+  }
+  filters: { from: string; to: string; branch_id: number | null }
+}
+
 export const customersApi = {
   list: (params?: { page?: number; per_page?: number; search?: string }) =>
     http.get<Paginated<Customer>>('/customers', { params }),
 
   summary: () => http.get<ApiEnvelope<CustomerSummary>>('/customers/summary'),
+
+  dashboard: (params?: { from?: string; to?: string; branch_id?: number }) =>
+    http.get<ApiEnvelope<CustomerDashboard>>('/customers/dashboard', { params }),
 
   get: (id: number) => http.get<ApiEnvelope<Customer>>(`/customers/${id}`),
 

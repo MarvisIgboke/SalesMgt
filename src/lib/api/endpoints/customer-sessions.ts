@@ -5,6 +5,8 @@ export interface CustomerSession {
   id: number
   reference: string
   title: string | null
+  sale_limit?: number | null
+  allowed_department_ids?: number[]
   status: 'open' | 'closed' | 'cancelled'
   customer_id: number
   customer_name?: string | null
@@ -98,7 +100,14 @@ export const customerSessionApi = {
   list: (params?: { customer_id?: number; branch_id?: number; status?: string; from?: string; to?: string; page?: number; per_page?: number }) =>
     http.get<Paginated<CustomerSession>>('/customer-sessions', { params }),
 
-  create: (input: { customer_id: number; branch_id?: number; title?: string; notes?: string }) =>
+  create: (input: {
+    customer_id: number
+    branch_id?: number
+    title?: string
+    sale_limit?: number
+    allowed_department_ids?: number[]
+    notes?: string
+  }) =>
     http.post<ApiEnvelope<CustomerSession>>('/customer-sessions', input),
 
   get: (id: number) => http.get<ApiEnvelope<CustomerSessionDetail>>(`/customer-sessions/${id}`),

@@ -10,6 +10,7 @@ use App\Models\CustomerSession;
 use App\Models\CustomerSessionItem;
 use App\Models\CustomerSessionReport;
 use App\Models\CustomerTransaction;
+use App\Models\Department;
 use App\Models\Notification;
 use App\Models\Sale;
 use App\Models\User;
@@ -35,12 +36,29 @@ class CustomerSessionService
             );
         }
 
+        $saleLimit = isset($data['sale_limit']) && $data['sale_limit'] !== null
+            ? round((float) $data['sale_limit'], 2)
+            : null;
+        if ($saleLimit !== null && $saleLimit < 0) {
+            throw new ApiException('validation_error', 'Sale limit cannot be negative.', 422);
+        }
+
+        $allowedDepartments = array_values(array_unique(array_map('intval', $data['allowed_department_ids'] ?? [])));
+        if ($allowedDepartments !== []) {
+            $found = Department::query()->whereIn('id', $allowedDepartments)->count();
+            if ($found !== count($allowedDepartments)) {
+                throw new ApiException('INVALID_DEPARTMENT', 'One or more selected departments do not exist.', 422);
+            }
+        }
+
         $session = CustomerSession::create([
             'business_id' => TenantContext::businessId(),
             'branch_id' => $branchId,
             'customer_id' => (int) $customer->id,
             'reference' => ReferenceGenerator::make('CSES'),
             'title' => $data['title'] ?? null,
+            'sale_limit' => $saleLimit,
+            'allowed_department_ids' => $allowedDepartments === [] ? null : $allowedDepartments,
             'status' => 'open',
             'opened_by' => $user->id,
             'opened_at' => now(),

@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dialog'
 import { customerInvoiceApi } from '@/lib/api/endpoints/customer-invoices'
 import { downloadInvoiceImage, downloadInvoicePdf } from '@/features/customers/invoice-export'
+import { PremiumInvoiceDocument } from '@/features/customers/invoice-document-card'
 import { customersApi } from '@/lib/api/endpoints/customers'
 import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
@@ -37,7 +38,6 @@ export function CustomerInvoiceDetailPage() {
   const [method, setMethod] = useState('cash')
   const [reference, setReference] = useState('')
   const [reason, setReason] = useState('')
-  const [preview, setPreview] = useState<{ title: string; lines: string[] } | null>(null)
 
   const invoiceQuery = useQuery({
     queryKey: ['customer-invoice', invoiceId],
@@ -46,7 +46,7 @@ export function CustomerInvoiceDetailPage() {
   const documentQuery = useQuery({
     queryKey: ['customer-invoice', invoiceId, 'document'],
     queryFn: () => customerInvoiceApi.document(invoiceId),
-    enabled: preview?.title === 'invoice',
+    enabled: Number.isFinite(invoiceId) && invoiceId > 0,
   })
 
   const pay = useMutation({
@@ -73,7 +73,21 @@ export function CustomerInvoiceDetailPage() {
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not void invoice'),
   })
 
-  const showDocument = () => setPreview({ title: 'invoice', lines: [] })
+  const printDocument = () => {
+    const style = document.createElement('style')
+    style.id = 'invoice-print-style'
+    style.innerHTML = `
+      @media print {
+        body * { visibility: hidden !important; }
+        .invoice-print, .invoice-print * { visibility: visible !important; }
+        .invoice-print { position: absolute !important; left: 0; top: 0; width: 100%; box-shadow: none !important; border: none !important; }
+        @page { margin: 10mm; }
+      }
+    `
+    document.head.appendChild(style)
+    window.print()
+    window.setTimeout(() => document.getElementById('invoice-print-style')?.remove(), 1000)
+  }
 
   if (invoiceQuery.isLoading) return <LoadingState rows={5} />
   if (invoiceQuery.isError || !invoiceQuery.data) return <ErrorState error={invoiceQuery.error} onRetry={() => invoiceQuery.refetch()} />
@@ -130,7 +144,7 @@ export function CustomerInvoiceDetailPage() {
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={invoice.status} />
           <Button variant="outline" size="sm" onClick={() => navigate('/customers/invoices')}><ArrowLeft className="h-4 w-4" /> Back</Button>
-          <Button variant="outline" size="sm" onClick={showDocument}><FileText className="h-4 w-4" /> View document</Button>
+          <Button variant="outline" size="sm" onClick={printDocument}><Printer className="h-4 w-4" /> Print document</Button>
           <Button variant="outline" size="sm" onClick={() => void exportPdf()}><FileText className="h-4 w-4" /> PDF</Button>
           <Button variant="outline" size="sm" onClick={() => void exportImage()}><ImageIcon className="h-4 w-4" /> Image</Button>
           <Button variant="outline" size="sm" onClick={exportInvoice}><Download className="h-4 w-4" /> CSV</Button>
@@ -149,6 +163,9 @@ export function CustomerInvoiceDetailPage() {
         <Stat label="Balance" value={formatCurrency(invoice.balance_due)} tone="text-warning" />
         <Stat label="Due date" value={invoice.due_date ? formatDate(invoice.due_date) : '—'} />
       </div>
+
+      {documentQuery.isLoading && <LoadingState rows={4} />}
+      {documentQuery.data?.data && <PremiumInvoiceDocument doc={documentQuery.data.data} />}
 
       <div className="space-y-2">
         <p className="text-sm font-semibold">Invoice lines</p>
@@ -234,36 +251,6 @@ export function CustomerInvoiceDetailPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={preview !== null} onOpenChange={(open) => !open && setPreview(null)}>
-        <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>{preview?.title ?? 'Document'}</DialogTitle></DialogHeader>
-          {preview?.title === 'invoice' && documentQuery.isLoading && <LoadingState rows={4} />}
-          {preview?.title === 'invoice' && documentQuery.data && (
-            <div className="space-y-1 font-mono text-xs">
-              <p className="font-bold">{documentQuery.data.data.business.name ?? 'SalesMgt'}</p>
-              <p>INVOICE {documentQuery.data.data.reference} · {formatDate(documentQuery.data.data.issue_date)}</p>
-              <p>Customer: {documentQuery.data.data.customer.name ?? ''}</p>
-              <p>Due: {documentQuery.data.data.due_date ?? '—'}</p>
-              <div className="my-3 border-t border-border pt-2">
-                {documentQuery.data.data.items.map((item) => (
-                  <p key={item.id} className="flex justify-between gap-2">
-                    <span className="truncate">{item.description}</span>
-                    <span>{formatCurrency(item.line_total)}</span>
-                  </p>
-                ))}
-              </div>
-              <p className="text-right font-bold">Total {formatCurrency(documentQuery.data.data.total)}</p>
-              <p className="text-right">Balance {formatCurrency(documentQuery.data.data.balance_due)}</p>
-            </div>
-          )}
-          {preview?.title !== 'invoice' && (
-            <div className="space-y-1 font-mono text-xs">
-              {preview?.lines.map((line, index) => <p key={index}>{line || '\u00a0'}</p>)}
-            </div>
-          )}
-          <DialogFooter><Button variant="outline" onClick={() => setPreview(null)}>Close</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }
