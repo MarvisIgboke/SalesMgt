@@ -306,6 +306,8 @@ class InventoryService
         float $quantity,
         ?string $reason,
         int $userId,
+        string $vault = 'pos_sale',
+        ?int $batchId = null,
     ): StockAdjustment {
         if ($quantity === 0.0) {
             throw new ApiException('validation_error', 'Adjustment quantity cannot be zero.', 422);
@@ -319,12 +321,24 @@ class InventoryService
             );
         }
 
-        return DB::transaction(function () use ($branchId, $productId, $variantId, $quantity, $reason, $userId) {
+        $vault = VaultService::assertVault($vault);
+
+        return DB::transaction(function () use ($branchId, $productId, $variantId, $quantity, $reason, $userId, $vault, $batchId) {
+            if ($batchId !== null) {
+                $batch = StockBatch::query()->whereKey($batchId)->firstOrFail();
+                if ((int) $batch->branch_id !== $branchId || (int) $batch->product_id !== $productId
+                    || $batch->vault !== $vault) {
+                    throw new ApiException('INVALID_BATCH', 'The selected batch does not belong to this product and vault.', 422);
+                }
+            }
+
             $adjustment = StockAdjustment::create([
                 'business_id' => TenantContext::businessId(),
                 'branch_id' => $branchId,
+                'vault' => $vault,
                 'product_id' => $productId,
                 'variant_id' => $variantId,
+                'batch_id' => $batchId,
                 'quantity' => $quantity,
                 'reason' => $reason,
                 'status' => 'pending',
@@ -352,29 +366,87 @@ class InventoryService
             $balanceAfter = null;
 
             if ($decision === 'approved') {
-                $balanceBefore = (float) $this->balance(
-                    (int) $adjustment->branch_id,
-                    (int) $adjustment->product_id,
-                    $adjustment->variant_id === null ? null : (int) $adjustment->variant_id,
-                )->quantity;
+                $vault = $adjustment->vault ?: 'pos_sale';
+                $quantity = abs((float) $adjustment->quantity);
+                $reference = 'ADJ-'.$adjustment->id;
+                $reason = $adjustment->reason ?? 'Stock adjustment';
 
-                $this->move(
-                    (int) $adjustment->branch_id,
-                    (int) $adjustment->product_id,
-                    $adjustment->variant_id === null ? null : (int) $adjustment->variant_id,
-                    (float) $adjustment->quantity,
-                    'adjustment',
-                    $adjustment->reason ?? 'Stock adjustment',
-                    'ADJ-'.$adjustment->id,
-                    null,
-                    $userId,
-                );
+                $batchQuery = StockBatch::query()
+                    ->where('business_id', TenantContext::businessId())
+                    ->where('branch_id', (int) $adjustment->branch_id)
+                    ->where('vault', $vault)
+                    ->where('product_id', (int) $adjustment->product_id)
+                    ->where('variant_id', $adjustment->variant_id === null ? null : (int) $adjustment->variant_id)
+                    ->where('quantity_available', '>', 0)
+                    ->orderByRaw('expiry_date IS NULL, expiry_date asc')
+                    ->orderBy('id')
+                    ->lockForUpdate();
 
-                $balanceAfter = (float) $this->balance(
-                    (int) $adjustment->branch_id,
-                    (int) $adjustment->product_id,
-                    $adjustment->variant_id === null ? null : (int) $adjustment->variant_id,
-                )->quantity;
+                if ($adjustment->batch_id !== null) {
+                    $batchQuery->whereKey((int) $adjustment->batch_id);
+                }
+
+                $batches = $batchQuery->get();
+                $balanceBefore = round((float) $batches->sum('quantity_available'), 3);
+                if ($balanceBefore + 0.0001 < $quantity) {
+                    throw new ApiException(
+                        'INSUFFICIENT_VAULT_STOCK',
+                        sprintf('Not enough stock in the %s vault to apply this adjustment.', VaultService::VAULTS[$vault]['label'] ?? $vault),
+                        422,
+                    );
+                }
+
+                $remaining = $quantity;
+                foreach ($batches as $batch) {
+                    if ($remaining <= 0.0001) {
+                        break;
+                    }
+                    $take = round(min((float) $batch->quantity_available, $remaining), 3);
+                    if ($take <= 0) {
+                        continue;
+                    }
+                    $batch->quantity_available = round((float) $batch->quantity_available - $take, 3);
+                    if ($batch->quantity_available <= 0.0001) {
+                        $batch->quantity_available = 0;
+                        $batch->status = 'depleted';
+                    }
+                    $batch->save();
+
+                    InventoryTransaction::create([
+                        'business_id' => TenantContext::businessId(),
+                        'branch_id' => (int) $adjustment->branch_id,
+                        'vault' => $vault,
+                        'product_id' => (int) $adjustment->product_id,
+                        'variant_id' => $adjustment->variant_id === null ? null : (int) $adjustment->variant_id,
+                        'batch_id' => (int) $batch->id,
+                        'type' => 'adjustment',
+                        'quantity' => -$take,
+                        'reason' => $reason,
+                        'reference' => $reference,
+                        'happened_at' => now(),
+                        'created_by' => $userId,
+                    ]);
+                    $remaining = round($remaining - $take, 3);
+                }
+
+                // Only the POS/SALE vault contributes to the branch-level balance.
+                if ($vault === 'pos_sale') {
+                    $this->move(
+                        (int) $adjustment->branch_id,
+                        (int) $adjustment->product_id,
+                        $adjustment->variant_id === null ? null : (int) $adjustment->variant_id,
+                        -$quantity,
+                        'adjustment',
+                        $reason,
+                        $reference,
+                        $adjustment->batch_id === null ? null : (int) $adjustment->batch_id,
+                        $userId,
+                        'pos_sale',
+                        false,
+                    );
+                }
+
+                $balanceAfter = round($balanceBefore - $quantity, 3);
             }
 
             $adjustment->forceFill([

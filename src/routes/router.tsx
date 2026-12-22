@@ -37,9 +37,6 @@ const DepartmentsPage = lazy(() =>
 const VaultDashboardPage = lazy(() =>
   import('@/pages/vaults/vault-dashboard-page').then((m) => ({ default: m.VaultDashboardPage })),
 )
-const StockTracePage = lazy(() =>
-  import('@/pages/inventory/stock-trace-page').then((m) => ({ default: m.StockTracePage })),
-)
 const AdjustmentTrailPage = lazy(() =>
   import('@/pages/inventory/adjustment-trail-page').then((m) => ({
     default: m.AdjustmentTrailPage,
@@ -414,14 +411,7 @@ export const router = createBrowserRouter([
                 ),
               },
               { path: '/stock/inventory', element: <Navigate to="/stock/vaults" replace /> },
-              {
-                path: '/stock/trace',
-                element: (
-                  <Page variant="cards">
-                    <StockTracePage />
-                  </Page>
-                ),
-              },
+              { path: '/stock/trace', element: <Navigate to="/stock/vaults" replace /> },
               {
                 path: '/stock/adjustments',
                 element: (
@@ -848,7 +838,7 @@ export const router = createBrowserRouter([
               { path: '/products', element: <Navigate to="/stock/products" replace /> },
               { path: '/catalog', element: <Navigate to="/stock/catalog" replace /> },
               { path: '/inventory', element: <Navigate to="/stock/vaults" replace /> },
-              { path: '/inventory/trace', element: <Navigate to="/stock/trace" replace /> },
+              { path: '/inventory/trace', element: <Navigate to="/stock/vaults" replace /> },
               { path: '/inventory/adjustments', element: <Navigate to="/stock/adjustments" replace /> },
               { path: '/inventory/expiry', element: <Navigate to="/stock/expiry" replace /> },
               { path: '/printers', element: <Navigate to="/stock/printers" replace /> },

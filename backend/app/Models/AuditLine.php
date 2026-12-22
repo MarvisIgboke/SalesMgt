@@ -8,7 +8,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class AuditLine extends Model
 {
     protected $fillable = [
-        'audit_id', 'product_id', 'variant_id', 'product_name', 'sku', 'category',
+        'audit_id', 'vault', 'product_id', 'variant_id', 'batch_id',
+        'batch_number', 'expiry_date', 'freshness_date',
+        'product_name', 'sku', 'category',
         'system_qty', 'counted_qty', 'variance_qty', 'unit_cost', 'system_value',
         'counted_value', 'variance_value', 'note',
     ];
@@ -23,6 +25,8 @@ class AuditLine extends Model
             'system_value' => 'float',
             'counted_value' => 'float',
             'variance_value' => 'float',
+            'expiry_date' => 'date',
+            'freshness_date' => 'date',
         ];
     }
 
@@ -42,6 +46,11 @@ class AuditLine extends Model
             'id' => (int) $this->id,
             'product_id' => $this->product_id === null ? null : (int) $this->product_id,
             'variant_id' => $this->variant_id === null ? null : (int) $this->variant_id,
+            'vault' => $this->vault,
+            'batch_id' => $this->batch_id === null ? null : (int) $this->batch_id,
+            'batch_number' => $this->batch_number,
+            'expiry_date' => $this->expiry_date?->toDateString(),
+            'freshness_date' => $this->freshness_date?->toDateString(),
             'product_name' => $this->product_name,
             'sku' => $this->sku,
             'category' => $this->category,

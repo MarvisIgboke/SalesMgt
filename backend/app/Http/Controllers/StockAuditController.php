@@ -21,6 +21,7 @@ class StockAuditController extends Controller
         $paginator = Audit::query()
             ->with(['branch', 'auditor', 'executor'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->query('status')))
+            ->when($request->filled('vault'), fn ($q) => $q->where('vault', $request->query('vault')))
             ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', (int) $request->query('branch_id')))
             ->when($request->filled('from'), fn ($q) => $q->where('audit_date', '>=', $request->query('from')))
             ->when($request->filled('to'), fn ($q) => $q->where('audit_date', '<=', $request->query('to')))
@@ -36,6 +37,7 @@ class StockAuditController extends Controller
 
         $data = $request->validate([
             'branch_id' => ['nullable', 'integer'],
+            'vault' => ['nullable', 'in:pos_sale,store,expired_damaged'],
             'audit_date' => ['nullable', 'date'],
         ]);
 
@@ -124,16 +126,17 @@ class StockAuditController extends Controller
 
         $handle = fopen('php://temp', 'w+');
         fputcsv($handle, ['Auditor Report', $data['reference']]);
-        fputcsv($handle, ['Date', $data['audit_date'], 'Branch', $data['branch_name'] ?? '']);
+        fputcsv($handle, ['Date', $data['audit_date'], 'Branch', $data['branch_name'] ?? '', 'Vault', $data['vault_label'] ?? '']);
         fputcsv($handle, ['Auditor', $data['auditor_name'] ?? '', 'Status', $data['status']]);
         fputcsv($handle, ['Findings', $data['general_findings'] ?? '']);
         fputcsv($handle, ['Recommendations', $data['recommendations'] ?? '']);
         fputcsv($handle, []);
-        fputcsv($handle, ['Product', 'SKU', 'Category', 'System Qty', 'Counted Qty', 'Variance', 'Value Variance', 'Note']);
+        fputcsv($handle, ['Product', 'SKU', 'Batch No', 'Expiry', 'Freshness', 'Category', 'System Qty', 'Counted Qty', 'Variance', 'Value Variance', 'Note']);
 
         foreach ($data['lines'] as $line) {
             fputcsv($handle, [
-                $line['product_name'], $line['sku'], $line['category'],
+                $line['product_name'], $line['sku'], $line['batch_number'] ?? '',
+                $line['expiry_date'] ?? '', $line['freshness_date'] ?? '', $line['category'],
                 $line['system_qty'], $line['counted_qty'], $line['variance_qty'],
                 $line['variance_value'], $line['note'],
             ]);

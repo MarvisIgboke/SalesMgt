@@ -8,9 +8,11 @@ use App\Models\AuditExecution;
 use App\Models\AuditLine;
 use App\Models\AuditLog;
 use App\Models\InventoryBalance;
+use App\Models\InventoryTransaction;
 use App\Models\Notification;
 use App\Models\Product;
 use App\Models\StockAdjustment;
+use App\Models\StockBatch;
 use App\Support\ReferenceGenerator;
 use App\Support\TenantContext;
 use App\Models\User;
@@ -22,13 +24,15 @@ class AuditService
     public function create(User $auditor, array $data): Audit
     {
         $branchId = $data['branch_id'] ?? TenantContext::branchId();
+        $vault = VaultService::assertVault((string) ($data['vault'] ?? 'pos_sale'));
         $date = $data['audit_date'] ?? now()->toDateString();
         $snapshotAt = now();
 
-        $audit = DB::transaction(function () use ($auditor, $branchId, $date, $snapshotAt) {
+        $audit = DB::transaction(function () use ($auditor, $branchId, $vault, $date, $snapshotAt) {
             $audit = Audit::create([
                 'business_id' => TenantContext::businessId(),
                 'branch_id' => $branchId,
+                'vault' => $vault,
                 'reference' => ReferenceGenerator::make('AUD'),
                 'auditor_id' => $auditor->id,
                 'audit_date' => $date,
@@ -37,26 +41,36 @@ class AuditService
                 'summary' => $this->summary(collect()),
             ]);
 
-            $balances = InventoryBalance::query()
+            $batches = StockBatch::query()
+                ->with(['product:id,name,sku,cost_price', 'variant:id,sku'])
+                ->where('vault', $vault)
                 ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
-                ->get(['product_id', 'variant_id', 'quantity']);
+                ->where('quantity_available', '>', 0)
+                ->orderBy('product_id')
+                ->orderBy('id')
+                ->get();
 
-            foreach ($balances as $balance) {
-                $product = Product::query()->find($balance->product_id);
+            foreach ($batches as $batch) {
+                $product = $batch->product;
 
                 if ($product === null) {
                     continue;
                 }
 
-                $qty = round((float) $balance->quantity, 3);
-                $cost = (float) $product->cost_price;
+                $qty = round((float) $batch->quantity_available, 3);
+                $cost = (float) ($batch->cost_price ?: $product->cost_price);
 
                 AuditLine::create([
                     'audit_id' => $audit->id,
+                    'vault' => $vault,
                     'product_id' => (int) $product->id,
-                    'variant_id' => $balance->variant_id === null ? null : (int) $balance->variant_id,
+                    'variant_id' => $batch->variant_id === null ? null : (int) $batch->variant_id,
+                    'batch_id' => (int) $batch->id,
+                    'batch_number' => $batch->batch_number,
+                    'expiry_date' => $batch->expiry_date,
+                    'freshness_date' => $batch->freshness_date,
                     'product_name' => $product->name,
-                    'sku' => $product->sku,
+                    'sku' => $batch->variant?->sku ?? $product->sku,
                     'category' => $product->category?->name,
                     'system_qty' => $qty,
                     'counted_qty' => null,
@@ -170,31 +184,111 @@ class AuditService
                     continue;
                 }
 
+                $vault = $line->vault ?: 'pos_sale';
+                $reason = sprintf('Audit %s - %s', $audit->reference, $line->product_name);
                 $adjustment = StockAdjustment::create([
                     'business_id' => (int) $audit->business_id,
                     'branch_id' => (int) $audit->branch_id,
+                    'vault' => $vault,
                     'product_id' => (int) $line->product_id,
                     'variant_id' => $line->variant_id === null ? null : (int) $line->variant_id,
+                    'batch_id' => $line->batch_id === null ? null : (int) $line->batch_id,
                     'quantity' => $variance,
                     'balance_before' => (float) $line->system_qty,
                     'status' => 'approved',
-                    'reason' => sprintf('Audit %s - %s', $audit->reference, $line->product_name),
+                    'reason' => $reason,
                     'created_by' => (int) $audit->auditor_id,
                     'decided_by' => $admin->id,
                     'decided_at' => now(),
                 ]);
+                $reference = 'ADJ-'.$adjustment->id;
 
-                app(InventoryService::class)->move(
-                    (int) $audit->branch_id,
-                    (int) $line->product_id,
-                    $line->variant_id === null ? null : (int) $line->variant_id,
-                    $variance,
-                    'adjustment',
-                    'Audit '.$audit->reference,
-                    'ADJ-'.$adjustment->id,
-                    null,
-                    $admin->id,
-                );
+                if ($variance < 0) {
+                    $source = $line->batch_id === null
+                        ? null
+                        : StockBatch::query()->whereKey((int) $line->batch_id)->lockForUpdate()->first();
+                    if ($source === null || (float) $source->quantity_available + 0.0001 < abs($variance)) {
+                        $source = StockBatch::query()
+                            ->where('business_id', (int) $audit->business_id)
+                            ->where('branch_id', (int) $audit->branch_id)
+                            ->where('vault', $vault)
+                            ->where('product_id', (int) $line->product_id)
+                            ->where('variant_id', $line->variant_id === null ? null : (int) $line->variant_id)
+                            ->where('quantity_available', '>', 0)
+                            ->orderByRaw('expiry_date IS NULL, expiry_date asc')
+                            ->orderBy('id')
+                            ->lockForUpdate()
+                            ->first();
+                    }
+                    if ($source === null || (float) $source->quantity_available + 0.0001 < abs($variance)) {
+                        throw new ApiException('INSUFFICIENT_VAULT_STOCK', 'Not enough stock in the audited vault to apply this variance.', 422);
+                    }
+                    $source->quantity_available = round((float) $source->quantity_available + $variance, 3);
+                    if ($source->quantity_available <= 0.0001) {
+                        $source->quantity_available = 0;
+                        $source->status = 'depleted';
+                    }
+                    $source->save();
+                    $affectedBatchId = (int) $source->id;
+                } else {
+                    $target = $line->batch_id === null
+                        ? null
+                        : StockBatch::query()->whereKey((int) $line->batch_id)->lockForUpdate()->first();
+                    if ($target !== null) {
+                        $target->quantity_received = round((float) $target->quantity_received + $variance, 3);
+                        $target->quantity_available = round((float) $target->quantity_available + $variance, 3);
+                        $target->status = 'available';
+                        $target->save();
+                    } else {
+                        $target = StockBatch::create([
+                            'business_id' => (int) $audit->business_id,
+                            'branch_id' => (int) $audit->branch_id,
+                            'vault' => $vault,
+                            'product_id' => (int) $line->product_id,
+                            'variant_id' => $line->variant_id === null ? null : (int) $line->variant_id,
+                            'batch_number' => $line->batch_number ?: app(BatchNumberGenerator::class)->next(),
+                            'expiry_date' => $line->expiry_date,
+                            'freshness_date' => $line->freshness_date,
+                            'quantity_received' => $variance,
+                            'quantity_available' => $variance,
+                            'cost_price' => (float) $line->unit_cost,
+                            'status' => 'available',
+                        ]);
+                    }
+                    $affectedBatchId = (int) $target->id;
+                }
+
+                InventoryTransaction::create([
+                    'business_id' => (int) $audit->business_id,
+                    'branch_id' => (int) $audit->branch_id,
+                    'vault' => $vault,
+                    'product_id' => (int) $line->product_id,
+                    'variant_id' => $line->variant_id === null ? null : (int) $line->variant_id,
+                    'batch_id' => $affectedBatchId,
+                    'type' => 'adjustment',
+                    'quantity' => $variance,
+                    'reason' => $reason,
+                    'reference' => $reference,
+                    'happened_at' => now(),
+                    'created_by' => $admin->id,
+                ]);
+
+                // Only the POS/SALE vault contributes to the branch-level balance.
+                if ($vault === 'pos_sale') {
+                    app(InventoryService::class)->move(
+                        (int) $audit->branch_id,
+                        (int) $line->product_id,
+                        $line->variant_id === null ? null : (int) $line->variant_id,
+                        $variance,
+                        'adjustment',
+                        $reason,
+                        $reference,
+                        $affectedBatchId,
+                        $admin->id,
+                        'pos_sale',
+                        false,
+                    );
+                }
 
                 $adjustment->forceFill([
                     'balance_after' => round((float) $line->system_qty + $variance, 3),

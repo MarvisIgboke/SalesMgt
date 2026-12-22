@@ -41,6 +41,9 @@ export interface StockMovement {
   product_name: string
   variant_name?: string | null
   type: 'in' | 'out' | 'adjustment' | 'transfer_in' | 'transfer_out' | 'damage' | 'expired'
+  vault?: string | null
+  vault_label?: string | null
+  batch_number?: string | null
   quantity: number
   direction?: 'in' | 'out'
   status?: AdjustmentStatus
@@ -64,6 +67,10 @@ export interface StockAdjustmentTrail {
   sku?: string | null
   branch_id: number
   branch_name?: string | null
+  vault?: string | null
+  vault_label?: string | null
+  batch_id?: number | null
+  batch_number?: string | null
   quantity: number
   current_stock_qty?: number
   balance_before?: number | null
@@ -94,6 +101,8 @@ export interface StockAdjustmentInput {
   product_id: number
   variant_id?: number
   branch_id: number
+  vault?: string
+  batch_id?: number
   quantity: number
   reason?: string
 }
@@ -143,6 +152,18 @@ export interface ProductTrace {
     selling_price: number
   }
   branch: { id: number; name: string } | null
+  vault?: string | null
+  vault_label?: string | null
+  vault_batches?: Array<{
+    batch_id: number
+    vault: string
+    batch_number: string | null
+    expiry_date: string | null
+    freshness_date: string | null
+    quantity_available: number
+    cost_price: number
+  }>
+  vault_movements?: StockMovement[]
   on_hand: number
   on_hand_value: number
   threshold: number | null
@@ -214,7 +235,10 @@ export interface ExpiryBatch {
 }
 
 export interface ExpiryBatchesResponse extends Paginated<ExpiryBatch> {
-  meta: PaginationMeta & { summary: ExpirySummary }
+  meta: PaginationMeta & {
+    summary: ExpirySummary
+    vault_summary?: Record<string, ExpirySummary>
+  }
 }
 
 export const inventoryApi = {
@@ -238,13 +262,14 @@ export const inventoryApi = {
     types?: string
     product_id?: number
     variant_id?: number
+    vault?: string
   }) => http.get<Paginated<StockMovement>>('/inventory/movements', { params }),
 
-  trace: (productId: number, params?: { branch_id?: number }) =>
+  trace: (productId: number, params?: { branch_id?: number; vault?: string }) =>
     http.get<ApiEnvelope<ProductTrace>>(`/inventory/trace/${productId}`, { params }),
 
   adjust: (input: StockAdjustmentInput) =>
-    http.post<ApiEnvelope<StockMovement>>('/inventory/adjustments', input),
+    http.post<ApiEnvelope<StockAdjustmentTrail>>('/inventory/adjustments', input),
 
   transfer: (input: StockTransferInput) =>
     http.post<ApiEnvelope<{ id: number; reference: string; status: string }>>(

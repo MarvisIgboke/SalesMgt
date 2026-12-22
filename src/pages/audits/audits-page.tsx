@@ -44,6 +44,8 @@ export function AuditsPage() {
 
   const [status, setStatus] = useState('all')
   const [branchId, setBranchId] = useState(contextBranch ? String(contextBranch) : 'all')
+  const [vault, setVault] = useState('all')
+  const [createVault, setCreateVault] = useState('pos_sale')
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<number | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
@@ -53,13 +55,14 @@ export function AuditsPage() {
   const [notes, setNotes] = useState<Record<number, string>>({})
 
   const listQuery = useQuery({
-    queryKey: ['audits', status, branchId, page],
+    queryKey: ['audits', status, branchId, vault, page],
     queryFn: () =>
       auditsApi.list({
         page,
         per_page: LIST_PAGE_SIZE,
         status: status === 'all' ? undefined : status,
         branch_id: branchId === 'all' ? undefined : Number(branchId),
+        vault: vault === 'all' ? undefined : vault,
       }),
   })
 
@@ -114,6 +117,7 @@ export function AuditsPage() {
     mutationFn: () =>
       auditsApi.create({
         branch_id: branchId === 'all' ? undefined : Number(branchId),
+        vault: createVault,
         audit_date: new Date().toISOString().slice(0, 10),
       }),
     ...action('Audit draft created'),
@@ -150,7 +154,7 @@ export function AuditsPage() {
     <div className="animate-fade-in space-y-4">
       <PageHeader
         title="Auditor Reports"
-        description="Record physical stock counts, review variances and execute approved adjustments."
+        description="Record vault-based physical stock counts, review batch variances and execute approved adjustments."
       >
         {canRecord && (
           <Button size="sm" onClick={() => setCreateOpen(true)}>
@@ -198,6 +202,24 @@ export function AuditsPage() {
               </SelectContent>
             </Select>
           </div>
+          <div className="grid gap-1.5">
+            <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Vault</span>
+            <Select
+              value={vault}
+              onValueChange={(value) => {
+                setPage(1)
+                setVault(value)
+              }}
+            >
+              <SelectTrigger className="h-9 w-48"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All vaults</SelectItem>
+                <SelectItem value="pos_sale">POS / SALE Vault</SelectItem>
+                <SelectItem value="store">Store Vault</SelectItem>
+                <SelectItem value="expired_damaged">Expired / Damaged / Others Vault</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </CardContent>
       </Card>
 
@@ -215,7 +237,7 @@ export function AuditsPage() {
                 <ListCard
                   key={item.id}
                   title={item.reference}
-                  subtitle={`${formatDate(item.audit_date)} · ${item.branch_name ?? '—'}`}
+                  subtitle={`${formatDate(item.audit_date)} · ${item.vault_label ?? 'POS / SALE Vault'} · ${item.branch_name ?? '—'}`}
                   meta={<StatusBadge status={item.status} />}
                   fields={[
                     { label: 'Auditor', value: item.auditor_name ?? '—' },
@@ -252,13 +274,24 @@ export function AuditsPage() {
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>New stock audit</DialogTitle>
+            <DialogTitle>New vault stock audit</DialogTitle>
             <DialogDescription>
-              The current system stock quantities will be snapshotted for this report.
+              Current batch quantities in the selected vault will be snapshotted for this report.
             </DialogDescription>
           </DialogHeader>
+          <div className="grid gap-1.5 py-2">
+            <Label>Vault</Label>
+            <Select value={createVault} onValueChange={setCreateVault}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="pos_sale">POS / SALE Vault</SelectItem>
+                <SelectItem value="store">Store Vault</SelectItem>
+                <SelectItem value="expired_damaged">Expired / Damaged / Others Vault</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
             <Button
@@ -288,7 +321,7 @@ export function AuditsPage() {
             </DialogTitle>
             <DialogDescription>
               {audit
-                ? `${audit.branch_name ?? 'Branch'} · ${formatDate(audit.audit_date)} · by ${audit.auditor_name ?? '—'}`
+                ? `${audit.vault_label ?? 'POS / SALE Vault'} · ${audit.branch_name ?? 'Branch'} · ${formatDate(audit.audit_date)} · by ${audit.auditor_name ?? '—'}`
                 : 'Loading report…'}
             </DialogDescription>
           </DialogHeader>
@@ -332,7 +365,7 @@ export function AuditsPage() {
                     <ListCard
                       key={line.id}
                       title={line.product_name}
-                      subtitle={line.sku ?? '—'}
+                      subtitle={`${line.sku ?? '—'}${line.batch_number ? ` · Batch ${line.batch_number}` : ''}${line.expiry_date ? ` · Exp ${formatDate(line.expiry_date)}` : ''}${line.freshness_date ? ` · Fresh ${formatDate(line.freshness_date)}` : ''}`}
                       fields={[
                         { label: 'System qty', value: formatNumber(line.system_qty), mono: true },
                         {

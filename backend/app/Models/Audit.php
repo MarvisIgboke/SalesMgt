@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\VaultService;
 use App\Support\BelongsToBusiness;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,7 +13,7 @@ class Audit extends Model
     use BelongsToBusiness;
 
     protected $fillable = [
-        'business_id', 'branch_id', 'reference', 'auditor_id', 'audit_date', 'status',
+        'business_id', 'branch_id', 'vault', 'reference', 'auditor_id', 'audit_date', 'status',
         'system_snapshot_at', 'general_findings', 'recommendations', 'summary',
         'submitted_at', 'executed_by', 'executed_at', 'cancel_reason',
     ];
@@ -60,6 +61,8 @@ class Audit extends Model
             'reference' => $this->reference,
             'branch_id' => $this->branch_id === null ? null : (int) $this->branch_id,
             'branch_name' => $this->branch?->name,
+            'vault' => $this->vault,
+            'vault_label' => $this->vault !== null ? (VaultService::VAULTS[$this->vault]['label'] ?? $this->vault) : null,
             'auditor_id' => $this->auditor_id === null ? null : (int) $this->auditor_id,
             'auditor_name' => $this->auditor?->name,
             'audit_date' => $this->audit_date?->toDateString(),

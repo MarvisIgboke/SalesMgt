@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
 import {
   AlertTriangle,
   Barcode,
@@ -18,6 +17,7 @@ import {
   Plus,
   ScanLine,
   Search,
+  SlidersHorizontal,
   Snowflake,
   Square,
   Trash2,
@@ -36,9 +36,11 @@ import { departmentsApi } from '@/lib/api/endpoints/departments'
 import {
   vaultApi,
   type VaultAllProductRow,
+  type VaultBatchRow,
   type VaultKey,
   type VaultStat,
 } from '@/lib/api/endpoints/vaults'
+import { inventoryApi } from '@/lib/api/endpoints/inventory'
 import { ScannerDialog } from '@/features/pos/scanner-dialog'
 import { useAppStore } from '@/stores/app'
 import { Pagination } from '@/components/common/pagination'
@@ -61,6 +63,9 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import {
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+} from '@/components/ui/table'
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -75,7 +80,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { formatCurrency, formatDate, formatNumber, cn, debounce } from '@/lib/utils'
+import { formatCurrency, formatDate, formatDateTime, formatNumber, cn, debounce } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
 import { usePermissions } from '@/lib/use-permissions'
@@ -216,13 +221,13 @@ function downloadCsv(rows: Product[]) {
 
 export function ProductsPage() {
   const queryClient = useQueryClient()
-  const navigate = useNavigate()
   const branchId = useAppStore((s) => s.context?.branch?.id)
   const branchName = useAppStore((s) => s.context?.branch?.name)
   const { can } = usePermissions()
   const canCreate = can('products.create')
   const canEdit = can('products.edit')
   const canDelete = can('products.delete')
+  const canAdjust = can('inventory.adjust')
 
   const [view, setView] = useState<CatalogView>('catalog')
   const [search, setSearch] = useState('')
@@ -237,6 +242,8 @@ export function ProductsPage() {
   const [form, setForm] = useState<ProductFormState>(EMPTY_FORM)
   const [deleting, setDeleting] = useState<Product | null>(null)
   const [barcoding, setBarcoding] = useState<Product | null>(null)
+  const [traceProduct, setTraceProduct] = useState<Product | null>(null)
+  const [adjustProduct, setAdjustProduct] = useState<Product | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [importFile, setImportFile] = useState<File | null>(null)
   const [importDepartment, setImportDepartment] = useState('')
@@ -535,9 +542,11 @@ export function ProductsPage() {
                     selected={selected.has(product.id)}
                     canEdit={canEdit}
                     canDelete={canDelete}
+                    canAdjust={canAdjust}
                     onToggle={() => toggle(product.id)}
                     onEdit={() => openEdit(product)}
-                    onStock={() => navigate('/stock/inventory')}
+                    onTrace={() => setTraceProduct(product)}
+                    onAdjust={() => setAdjustProduct(product)}
                     onBarcodes={() => setBarcoding(product)}
                     onDelete={() => setDeleting(product)}
                   />
@@ -649,6 +658,25 @@ export function ProductsPage() {
       )}
 
       {barcoding && <BarcodesDialog product={barcoding} onClose={closeDialogs} />}
+
+      {traceProduct && (
+        <ProductQtyTraceDialog
+          product={traceProduct}
+          vaultQtys={vaultQtysByProduct.get(traceProduct.id)}
+          branchId={branchId}
+          onClose={() => setTraceProduct(null)}
+        />
+      )}
+
+      {adjustProduct && (
+        <AdjustProductQtyDialog
+          product={adjustProduct}
+          vaultQtys={vaultQtysByProduct.get(adjustProduct.id)}
+          vaultBatches={vaultDashboard.data?.data.vault_lists}
+          branchId={branchId}
+          onClose={() => setAdjustProduct(null)}
+        />
+      )}
 
       {deleting && (
         <Dialog open onOpenChange={closeDialogs}>
@@ -1044,9 +1072,11 @@ function ProductCard({
   selected,
   canEdit,
   canDelete,
+  canAdjust,
   onToggle,
   onEdit,
-  onStock,
+  onTrace,
+  onAdjust,
   onBarcodes,
   onDelete,
 }: {
@@ -1055,9 +1085,11 @@ function ProductCard({
   selected: boolean
   canEdit: boolean
   canDelete: boolean
+  canAdjust: boolean
   onToggle: () => void
   onEdit: () => void
-  onStock: () => void
+  onTrace: () => void
+  onAdjust: () => void
   onBarcodes: () => void
   onDelete: () => void
 }) {
@@ -1214,9 +1246,9 @@ function ProductCard({
             variant="secondary"
             size="sm"
             className="col-span-3 h-9 gap-1 px-1 text-[11px]"
-            onClick={onStock}
+            onClick={onTrace}
           >
-            <History /> Stock movements
+            <History /> Qty trace
           </Button>
         )}
         <DropdownMenu>
@@ -1226,10 +1258,16 @@ function ProductCard({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={onStock}>
+            <DropdownMenuItem onClick={onTrace}>
               <History className="h-4 w-4" />
-              Stock movements
+              Product qty trace
             </DropdownMenuItem>
+            {canAdjust && (
+              <DropdownMenuItem onClick={onAdjust}>
+                <SlidersHorizontal className="h-4 w-4" />
+                Adjust product qty
+              </DropdownMenuItem>
+            )}
             {barcode && (
               <DropdownMenuItem
                 onClick={() => {
@@ -1717,4 +1755,258 @@ function uniqueOptions(current: string, options: Array<{ id: number; name: strin
   if (current && current !== '__none') push(current)
   for (const option of options) push(option.name)
   return result
+}
+
+function VaultPicker({
+  value,
+  onChange,
+  qtys,
+}: {
+  value: VaultKey
+  onChange: (vault: VaultKey) => void
+  qtys?: Record<VaultKey, number>
+}) {
+  return (
+    <div className="visible-x-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1">
+      {VAULT_TABS.map((tab) => (
+        <button
+          key={tab.key}
+          type="button"
+          onClick={() => onChange(tab.key)}
+          className={cn(
+            'flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-[10px] transition-colors',
+            value === tab.key
+              ? 'bg-primary text-primary-foreground'
+              : 'bg-surface-sunken text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {tab.short}
+          {qtys && <span className="rounded-full bg-background/20 px-1.5 py-0.5">{formatNumber(qtys[tab.key] ?? 0)}</span>}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function ProductQtyTraceDialog({
+  product,
+  vaultQtys,
+  branchId,
+  onClose,
+}: {
+  product: Product
+  vaultQtys?: Record<VaultKey, number>
+  branchId?: number
+  onClose: () => void
+}) {
+  const [vault, setVault] = useState<VaultKey>('pos_sale')
+  const trace = useQuery({
+    queryKey: ['product-vault-trace', product.id, vault, branchId],
+    queryFn: () => inventoryApi.trace(product.id, { branch_id: branchId, vault }),
+  })
+  const data = trace.data?.data
+  const batches = data?.vault_batches ?? []
+  const movements = data?.vault_movements ?? []
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Product qty trace — {product.name}</DialogTitle>
+          <DialogDescription>Vault-based batch quantities and movement history for {product.sku || `#${product.id}`}.</DialogDescription>
+        </DialogHeader>
+
+        <VaultPicker value={vault} onChange={setVault} qtys={vaultQtys} />
+
+        <div className="rounded-xl border border-border bg-surface-sunken p-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-mono uppercase tracking-wider text-muted-foreground">{data?.vault_label ?? VAULT_TABS.find((t) => t.key === vault)?.short} on hand</span>
+            <span className="font-mono text-base font-bold text-primary">
+              {trace.isLoading ? '—' : `${formatNumber(data?.on_hand ?? 0)} ${product.unit ?? 'units'}`}
+            </span>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Batches in vault</p>
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Batch No</TableHead>
+                  <TableHead>Expiry / Freshness</TableHead>
+                  <TableHead className="text-right">Qty</TableHead>
+                  <TableHead className="text-right">Cost</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {batches.length === 0 ? (
+                  <TableRow><TableCell colSpan={4} className="py-4 text-center text-xs text-muted-foreground">No batches in this vault.</TableCell></TableRow>
+                ) : batches.map((batch) => (
+                  <TableRow key={batch.batch_id}>
+                    <TableCell className="font-mono text-[11px]">{batch.batch_number ?? '—'}</TableCell>
+                    <TableCell className="font-mono text-[10px] text-muted-foreground">
+                      {batch.expiry_date ? `Exp ${formatDate(batch.expiry_date)}` : batch.freshness_date ? `Fresh ${formatDate(batch.freshness_date)}` : '—'}
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-xs">{formatNumber(batch.quantity_available)}</TableCell>
+                    <TableCell className="text-right font-mono text-xs">{formatCurrency(batch.cost_price)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Vault movements</p>
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>When</TableHead>
+                  <TableHead>Type</TableHead>
+                  <TableHead>Batch / Reference</TableHead>
+                  <TableHead>By</TableHead>
+                  <TableHead className="text-right">Qty</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {movements.length === 0 ? (
+                  <TableRow><TableCell colSpan={5} className="py-4 text-center text-xs text-muted-foreground">No movements in this vault.</TableCell></TableRow>
+                ) : movements.map((movement) => (
+                  <TableRow key={movement.id}>
+                    <TableCell className="font-mono text-[10px] text-muted-foreground">{formatDateTime(movement.happened_at)}</TableCell>
+                    <TableCell className="font-mono text-[10px]">{movement.type}</TableCell>
+                    <TableCell className="font-mono text-[10px] text-muted-foreground">
+                      {movement.batch_number ? `${movement.batch_number} · ` : ''}{movement.reference ?? '—'}
+                    </TableCell>
+                    <TableCell className="text-xs">{movement.staff_name ?? '—'}</TableCell>
+                    <TableCell className={cn('text-right font-mono text-xs', movement.quantity >= 0 ? 'text-success' : 'text-destructive')}>
+                      {movement.quantity >= 0 ? '+' : ''}{formatNumber(movement.quantity)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Close</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function AdjustProductQtyDialog({
+  product,
+  vaultQtys,
+  vaultBatches,
+  branchId,
+  onClose,
+}: {
+  product: Product
+  vaultQtys?: Record<VaultKey, number>
+  vaultBatches?: Record<VaultKey, VaultBatchRow[]>
+  branchId?: number
+  onClose: () => void
+}) {
+  const queryClient = useQueryClient()
+  const [vault, setVault] = useState<VaultKey>('pos_sale')
+  const [batchId, setBatchId] = useState('auto')
+  const [quantity, setQuantity] = useState('')
+  const [reason, setReason] = useState('')
+
+  const available = vaultQtys?.[vault] ?? 0
+  const batches = (vaultBatches?.[vault] ?? []).filter((row) => row.product_id === product.id)
+  const selectedBatch = batchId === 'auto' ? null : batches.find((row) => String(row.batch_id) === batchId)
+  const maxQty = selectedBatch ? selectedBatch.quantity : available
+  const qty = Number(quantity)
+
+  const adjust = useMutation({
+    mutationFn: () => inventoryApi.adjust({
+      product_id: product.id,
+      branch_id: branchId ?? 0,
+      vault,
+      batch_id: selectedBatch?.batch_id,
+      quantity: -qty,
+      reason: reason.trim() || undefined,
+    }),
+    onSuccess: () => {
+      toast.success('Adjustment submitted for Business Admin approval.')
+      queryClient.invalidateQueries({ queryKey: ['vaults'] })
+      queryClient.invalidateQueries({ queryKey: ['inventory'] })
+      onClose()
+    },
+    onError: (error: Error) => toast.error(error.message),
+  })
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>Adjust product qty — {product.name}</DialogTitle>
+          <DialogDescription>
+            Vault-based stock reductions are submitted for Business Admin approval before they take effect.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="grid gap-4">
+          <VaultPicker
+            value={vault}
+            onChange={(next) => { setVault(next); setBatchId('auto'); setQuantity('') }}
+            qtys={vaultQtys}
+          />
+
+          <div className="grid gap-1.5">
+            <Label>Batch</Label>
+            <Select value={batchId} onValueChange={setBatchId}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">Auto (FEFO across vault)</SelectItem>
+                {batches.map((batch) => (
+                  <SelectItem key={batch.batch_id} value={String(batch.batch_id)}>
+                    {batch.batch_number ?? '—'} · {formatNumber(batch.quantity)} qty
+                    {batch.expiry_date ? ` · Exp ${formatDate(batch.expiry_date)}` : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-1.5">
+              <Label>Reduction qty ({product.unit ?? 'units'})</Label>
+              <Input
+                type="number"
+                min="0.001"
+                max={maxQty}
+                step="0.001"
+                value={quantity}
+                onChange={(event) => setQuantity(event.target.value)}
+                placeholder={`Max ${formatNumber(maxQty)}`}
+              />
+              <p className="text-[10px] text-muted-foreground">Available in selection: {formatNumber(maxQty)}</p>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Reason</Label>
+              <Input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="e.g. Damaged, expired, count variance" />
+            </div>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button
+            loading={adjust.isPending}
+            disabled={!Number.isFinite(qty) || qty <= 0 || qty > maxQty + 0.0001 || !branchId}
+            onClick={() => adjust.mutate()}
+          >
+            Submit adjustment
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
 }

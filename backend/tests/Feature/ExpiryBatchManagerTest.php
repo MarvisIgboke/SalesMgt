@@ -113,11 +113,16 @@ class ExpiryBatchManagerTest extends TestCase
         $this->assertSame($order['reference'], $byBatch[0]['po_reference']);
         $this->assertSame(1, PurchaseItem::query()->where('batch_number', $row['batch_number'])->count());
 
-        $freshnessSummary = $this->actingAs($owner, 'sanctum')->withHeaders($headers)
+        $response = $this->actingAs($owner, 'sanctum')->withHeaders($headers)
             ->getJson('/api/v1/inventory/batches?vault=store')
-            ->assertOk()->json('meta.summary.overdue_freshness');
+            ->assertOk();
+        $freshnessSummary = $response->json('meta.summary.overdue_freshness');
         $this->assertSame(1, $freshnessSummary['count']);
         $this->assertEquals(12, $freshnessSummary['quantity']);
+        $this->assertSame(1, $response->json('meta.summary.all.count'));
+        $this->assertSame(1, $response->json('meta.vault_summary.store.overdue_freshness.count'));
+        $this->assertSame(0, $response->json('meta.vault_summary.pos_sale.overdue_freshness.count'));
+        $this->assertArrayHasKey('expired_damaged', $response->json('meta.vault_summary'));
     }
 
     /** @return array{0: User, 1: array<string, string>, 2: Branch, 3: Product} */

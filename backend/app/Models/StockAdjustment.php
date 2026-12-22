@@ -11,7 +11,7 @@ class StockAdjustment extends Model
     use BelongsToBusiness;
 
     protected $fillable = [
-        'business_id', 'branch_id', 'product_id', 'variant_id', 'quantity',
+        'business_id', 'branch_id', 'vault', 'product_id', 'variant_id', 'batch_id', 'quantity',
         'balance_before', 'balance_after', 'reason', 'status', 'created_by',
         'decided_by', 'decided_at', 'decision_notes',
     ];
@@ -39,6 +39,11 @@ class StockAdjustment extends Model
     public function branch(): BelongsTo
     {
         return $this->belongsTo(Branch::class);
+    }
+
+    public function batch(): BelongsTo
+    {
+        return $this->belongsTo(StockBatch::class, 'batch_id');
     }
 
     public function creator(): BelongsTo

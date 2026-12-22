@@ -1,13 +1,11 @@
 import { useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
 import {
   AlertTriangle,
   Boxes,
   Clock,
   Copy,
   FileDown,
-  History,
   Hourglass,
   RefreshCw,
   ScanLine,
@@ -100,7 +98,6 @@ function daysLabel(batch: ExpiryBatch): string {
 }
 
 export function ExpiryPage() {
-  const navigate = useNavigate()
   const branchId = useAppStore((s) => s.context?.branch?.id)
 
   const [bucket, setBucket] = useState<BucketFilter>('all')
@@ -195,7 +192,20 @@ export function ExpiryPage() {
         onSync={() => batches.refetch()}
       />
 
-      <MetricGrid summary={summary} loading={batches.isLoading} errored={batches.isError} />
+      <VaultStatCards
+        vaults={batches.data?.meta.vault_summary}
+        active={vault}
+        onSelect={(next) => { setPage(1); setVault(next) }}
+        loading={batches.isLoading}
+        errored={batches.isError}
+      />
+
+      <MetricGrid
+        summary={summary}
+        vaultLabel={VAULT_CARDS.find((v) => v.key === vault)?.label ?? 'All vaults'}
+        loading={batches.isLoading}
+        errored={batches.isError}
+      />
 
       <PolicyBanner />
 
@@ -279,7 +289,6 @@ export function ExpiryPage() {
                 row={row}
                 selected={selected.has(row.id)}
                 onToggle={() => toggle(row.id)}
-                onTrace={() => navigate(`/stock/trace?product=${row.product_id}`)}
               />
             ))}
           </div>
@@ -345,12 +354,88 @@ function TelemetryBar({
   )
 }
 
+const VAULT_CARDS = [
+  { key: 'pos_sale', label: 'POS / SALE Vault', owner: 'Sales Rep', color: 'border-l-primary' },
+  { key: 'store', label: 'Store Vault', owner: 'Store Staff', color: 'border-l-success' },
+  { key: 'expired_damaged', label: 'Expired / Damaged / Others', owner: 'Branch Manager', color: 'border-l-warning' },
+] as const
+
+function VaultStatCards({
+  vaults,
+  active,
+  onSelect,
+  loading,
+  errored,
+}: {
+  vaults?: Record<string, ExpirySummary>
+  active: string
+  onSelect: (vault: 'all' | 'pos_sale' | 'store' | 'expired_damaged') => void
+  loading: boolean
+  errored: boolean
+}) {
+  const dim = loading ? '—' : errored ? 'n/a' : undefined
+
+  return (
+    <div className="grid gap-2.5 md:grid-cols-3">
+      {VAULT_CARDS.map((vault) => {
+        const stat = vaults?.[vault.key]
+        const riskValue =
+          (stat?.expired.value ?? 0) + (stat?.critical.value ?? 0)
+          + (stat?.near.value ?? 0) + (stat?.at_risk.value ?? 0)
+        const isActive = active === vault.key
+        return (
+          <button
+            key={vault.key}
+            type="button"
+            onClick={() => onSelect(isActive ? 'all' : vault.key)}
+            className={cn(
+              'rounded-2xl border border-l-4 bg-surface-elevated p-3.5 text-left transition-all',
+              vault.color,
+              isActive ? 'ring-2 ring-primary/60' : 'hover:bg-accent/40',
+            )}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold text-foreground">{vault.label}</p>
+                <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{vault.owner}</p>
+              </div>
+              <span className="shrink-0 rounded-md bg-surface-sunken px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
+                {dim ?? `${formatNumber(stat?.all.count ?? 0)} batches`}
+              </span>
+            </div>
+            <div className="mt-3 grid grid-cols-3 gap-1.5">
+              <div className="rounded-lg bg-surface-sunken p-2 text-center">
+                <span className="block font-mono text-[9px] uppercase text-destructive">Expired</span>
+                <span className="block font-mono text-sm font-bold text-foreground">{dim ?? formatNumber(stat?.expired.count ?? 0)}</span>
+              </div>
+              <div className="rounded-lg bg-surface-sunken p-2 text-center">
+                <span className="block font-mono text-[9px] uppercase text-warning">&lt;7d</span>
+                <span className="block font-mono text-sm font-bold text-foreground">{dim ?? formatNumber(stat?.critical.count ?? 0)}</span>
+              </div>
+              <div className="rounded-lg bg-surface-sunken p-2 text-center">
+                <span className="block font-mono text-[9px] uppercase text-warning">&lt;30d</span>
+                <span className="block font-mono text-sm font-bold text-foreground">{dim ?? formatNumber(stat?.near.count ?? 0)}</span>
+              </div>
+            </div>
+            <div className="mt-2 flex items-center justify-between font-mono text-[10px] text-muted-foreground">
+              <span>Freshness overdue: {dim ?? formatNumber(stat?.overdue_freshness.count ?? 0)}</span>
+              <span className="font-semibold text-foreground">{dim ?? formatCurrency(riskValue)}</span>
+            </div>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 function MetricGrid({
   summary,
+  vaultLabel,
   loading,
   errored,
 }: {
   summary?: ExpirySummary
+  vaultLabel: string
   loading: boolean
   errored: boolean
 }) {
@@ -363,7 +448,9 @@ function MetricGrid({
   const dim = loading ? '—' : errored ? 'n/a' : undefined
 
   return (
-    <div className="grid grid-cols-2 gap-2.5">
+    <div className="space-y-2">
+      <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Risk buckets · {vaultLabel}</p>
+      <div className="grid grid-cols-2 gap-2.5">
       <div className="relative overflow-hidden rounded-2xl border border-warning/30 bg-warning/5 p-3.5">
         <div className="pointer-events-none absolute -bottom-4 -right-4 h-16 w-16 rounded-full bg-warning/10 blur-lg" />
         <div className="flex items-center justify-between">
@@ -511,12 +598,10 @@ function BatchCard({
   row,
   selected,
   onToggle,
-  onTrace,
 }: {
   row: ExpiryBatch
   selected: boolean
   onToggle: () => void
-  onTrace: () => void
 }) {
   const meta = BUCKET_META[row.bucket]
   const expired = row.bucket === 'expired'
@@ -611,19 +696,16 @@ function BatchCard({
         </div>
       )}
 
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <Button variant="secondary" className="h-9" onClick={onTrace}>
-          <History className="h-4 w-4" /> Stock Trace
-        </Button>
+      <div className="mt-3">
         <Button
           variant="secondary"
-          className="h-9"
+          className="h-9 w-full"
           onClick={() => {
             void navigator.clipboard?.writeText(row.batch_number ?? row.sku ?? '')
             toast.success('Batch reference copied')
           }}
         >
-          <Copy className="h-4 w-4" /> Copy Lot
+          <Copy className="h-4 w-4" /> Copy Batch No
         </Button>
       </div>
     </div>

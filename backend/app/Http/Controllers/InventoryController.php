@@ -123,8 +123,9 @@ class InventoryController extends Controller
         $branchId = $this->branchId($request);
 
         $paginator = InventoryTransaction::query()
-            ->with(['product', 'variant', 'user'])
+            ->with(['product', 'variant', 'user', 'batch:id,batch_number'])
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->when(in_array($request->query('vault'), array_keys(VaultService::VAULTS), true), fn ($q) => $q->where('vault', $request->query('vault')))
             ->when($request->filled('type'), fn ($q) => $q->where('type', $request->query('type')))
             ->when($request->filled('types'), function ($q) use ($request) {
                 $types = array_values(array_filter(explode(',', (string) $request->query('types'))));
@@ -146,19 +147,28 @@ class InventoryController extends Controller
         $this->authorize($request, ['inventory.view']);
 
         $branchId = $this->branchId($request);
+        $vault = $request->query('vault');
+        $vault = in_array($vault, array_keys(VaultService::VAULTS), true) ? (string) $vault : null;
 
         $record = Product::query()
             ->with(['category', 'brand', 'unit', 'barcodes'])
             ->findOrFail($product);
 
-        $onHand = (float) InventoryBalance::query()
-            ->where('product_id', $record->id)
-            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
-            ->sum('quantity');
+        $onHand = $vault !== null
+            ? (float) StockBatch::query()
+                ->where('product_id', $record->id)
+                ->where('vault', $vault)
+                ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+                ->sum('quantity_available')
+            : (float) InventoryBalance::query()
+                ->where('product_id', $record->id)
+                ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+                ->sum('quantity');
 
         $aggregate = InventoryTransaction::query()
             ->where('product_id', $record->id)
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->when($vault !== null, fn ($q) => $q->where('vault', $vault))
             ->selectRaw("
                 COALESCE(SUM(CASE WHEN quantity > 0 THEN quantity ELSE 0 END), 0) AS intake,
                 COALESCE(SUM(CASE WHEN quantity < 0 AND type IN ('out', 'transfer_out') THEN -quantity ELSE 0 END), 0) AS dispensed,
@@ -174,13 +184,23 @@ class InventoryController extends Controller
         $intake = (float) ($aggregate->intake ?? 0);
         $dispensed = (float) ($aggregate->dispensed ?? 0);
 
-        $activeBatch = StockBatch::query()
+        $vaultBatchQuery = StockBatch::query()
             ->where('product_id', $record->id)
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->when($vault !== null, fn ($q) => $q->where('vault', $vault))
             ->where('quantity_available', '>', 0)
             ->orderByRaw('expiry_date IS NULL, expiry_date asc')
-            ->orderBy('id')
-            ->first();
+            ->orderBy('id');
+        $activeBatch = (clone $vaultBatchQuery)->first();
+        $vaultBatches = (clone $vaultBatchQuery)->limit(30)->get()->map(fn (StockBatch $batch) => [
+            'batch_id' => (int) $batch->id,
+            'vault' => $batch->vault,
+            'batch_number' => $batch->batch_number,
+            'expiry_date' => $batch->expiry_date?->toDateString(),
+            'freshness_date' => $batch->freshness_date?->toDateString(),
+            'quantity_available' => (float) $batch->quantity_available,
+            'cost_price' => (float) $batch->cost_price,
+        ])->values()->all();
 
         $zones = InventoryBalance::query()
             ->selectRaw('branch_id, SUM(quantity) AS quantity')
@@ -226,6 +246,20 @@ class InventoryController extends Controller
                 'selling_price' => (float) ($record->selling_price ?? 0),
             ],
             'branch' => null,
+            'vault' => $vault,
+            'vault_label' => $vault !== null ? VaultService::VAULTS[$vault]['label'] : null,
+            'vault_batches' => $vaultBatches,
+            'vault_movements' => InventoryTransaction::query()
+                ->with(['user', 'batch:id,batch_number'])
+                ->where('product_id', $record->id)
+                ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+                ->when($vault !== null, fn ($q) => $q->where('vault', $vault))
+                ->orderByDesc('happened_at')
+                ->orderByDesc('id')
+                ->limit(20)
+                ->get()
+                ->map(fn (InventoryTransaction $tx) => $this->presentMovement($tx))
+                ->all(),
             'on_hand' => round($onHand, 3),
             'on_hand_value' => round($onHand * $unitCost, 2),
             'threshold' => $record->low_stock_threshold === null ? null : (float) $record->low_stock_threshold,
@@ -263,6 +297,8 @@ class InventoryController extends Controller
             'product_id' => ['required', 'integer'],
             'variant_id' => ['nullable', 'integer'],
             'branch_id' => ['required', 'integer'],
+            'vault' => ['nullable', 'in:pos_sale,store,expired_damaged'],
+            'batch_id' => ['nullable', 'integer'],
             'quantity' => ['required', 'numeric'],
             'reason' => ['nullable', 'string', 'max:255'],
         ]);
@@ -274,10 +310,13 @@ class InventoryController extends Controller
             (float) $data['quantity'],
             $data['reason'] ?? null,
             $request->user()->id,
+            (string) ($data['vault'] ?? 'pos_sale'),
+            isset($data['batch_id']) ? (int) $data['batch_id'] : null,
         );
 
         AuditLog::record('inventory.adjusted', 'stock_adjustment', $adjustment->id, [
             'product_id' => $adjustment->product_id,
+            'vault' => $adjustment->vault,
             'quantity' => (float) $adjustment->quantity,
             'status' => $adjustment->status,
         ]);
@@ -482,7 +521,9 @@ class InventoryController extends Controller
 
         $branchId = $this->branchId($request);
         $today = now()->startOfDay();
-        $vault = $request->query('vault');
+        $vault = in_array($request->query('vault'), array_keys(VaultService::VAULTS), true)
+            ? (string) $request->query('vault')
+            : null;
 
         $batches = StockBatch::query()
             ->with([
@@ -494,7 +535,6 @@ class InventoryController extends Controller
             ])
             ->where('quantity_available', '>', 0)
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
-            ->when(in_array($vault, array_keys(VaultService::VAULTS), true), fn ($q) => $q->where('vault', $vault))
             ->orderBy('expiry_date')
             ->orderBy('id')
             ->get();
@@ -505,7 +545,7 @@ class InventoryController extends Controller
             ->get()
             ->keyBy('batch_number');
 
-        $summary = [
+        $emptySummary = fn () => [
             'expired' => ['count' => 0, 'quantity' => 0.0, 'value' => 0.0],
             'critical' => ['count' => 0, 'quantity' => 0.0, 'value' => 0.0],
             'near' => ['count' => 0, 'quantity' => 0.0, 'value' => 0.0],
@@ -513,43 +553,70 @@ class InventoryController extends Controller
             'stable' => ['count' => 0, 'quantity' => 0.0, 'value' => 0.0],
             'overdue_freshness' => ['count' => 0, 'quantity' => 0.0, 'value' => 0.0],
         ];
+        $summary = $emptySummary();
+        $vaultSummary = array_map(fn ($meta) => $emptySummary(), VaultService::VAULTS);
         $totalQuantity = 0.0;
         $totalValue = 0.0;
+        $vaultTotals = array_fill_keys(array_keys(VaultService::VAULTS), ['quantity' => 0.0, 'value' => 0.0]);
         $rows = [];
 
         foreach ($batches as $batch) {
             $poItem = $poItems->get((string) $batch->batch_number);
             $row = $this->presentBatchExpiry($batch, $today, $poItem);
-
-            $summary[$row['bucket']]['count']++;
-            $summary[$row['bucket']]['quantity'] += $row['quantity_available'];
-            $summary[$row['bucket']]['value'] += $row['value'];
-            if ($row['freshness_expired']) {
-                $summary['overdue_freshness']['count']++;
-                $summary['overdue_freshness']['quantity'] += $row['quantity_available'];
-                $summary['overdue_freshness']['value'] += $row['value'];
-            }
-            $totalQuantity += $row['quantity_available'];
-            $totalValue += $row['value'];
+            $rowVault = $row['vault'];
             $rows[] = $row;
+
+            $targets = [&$vaultSummary[$rowVault]];
+            if ($vault === null || $vault === $rowVault) {
+                $targets[] = &$summary;
+            }
+            foreach ($targets as &$bucketSummary) {
+                $bucketSummary[$row['bucket']]['count']++;
+                $bucketSummary[$row['bucket']]['quantity'] += $row['quantity_available'];
+                $bucketSummary[$row['bucket']]['value'] += $row['value'];
+                if ($row['freshness_expired']) {
+                    $bucketSummary['overdue_freshness']['count']++;
+                    $bucketSummary['overdue_freshness']['quantity'] += $row['quantity_available'];
+                    $bucketSummary['overdue_freshness']['value'] += $row['value'];
+                }
+            }
+            unset($bucketSummary);
+
+            $vaultTotals[$rowVault]['quantity'] += $row['quantity_available'];
+            $vaultTotals[$rowVault]['value'] += $row['value'];
+            if ($vault === null || $vault === $rowVault) {
+                $totalQuantity += $row['quantity_available'];
+                $totalValue += $row['value'];
+            }
         }
 
         $this->alerts->sync($rows, $branchId);
 
-        foreach ($summary as &$bucket) {
-            $bucket['quantity'] = round($bucket['quantity'], 3);
-            $bucket['value'] = round($bucket['value'], 2);
+        $finalize = function (array $data, float $quantity, float $value): array {
+            foreach ($data as &$bucket) {
+                $bucket['quantity'] = round($bucket['quantity'], 3);
+                $bucket['value'] = round($bucket['value'], 2);
+            }
+            unset($bucket);
+            $data['all'] = [
+                'count' => $data['expired']['count'] + $data['critical']['count'] + $data['near']['count']
+                    + $data['at_risk']['count'] + $data['stable']['count'],
+                'quantity' => round($quantity, 3),
+                'value' => round($value, 2),
+            ];
+
+            return $data;
+        };
+
+        $summary = $finalize($summary, $totalQuantity, $totalValue);
+        foreach ($vaultSummary as $key => $data) {
+            $vaultSummary[$key] = $finalize($data, $vaultTotals[$key]['quantity'], $vaultTotals[$key]['value']);
         }
-        unset($bucket);
 
-        $summary['all'] = [
-            'count' => $summary['expired']['count'] + $summary['critical']['count'] + $summary['near']['count']
-                + $summary['at_risk']['count'] + $summary['stable']['count'],
-            'quantity' => round($totalQuantity, 3),
-            'value' => round($totalValue, 2),
-        ];
-
-        $items = collect($rows)->sortBy('days_remaining')->values();
+        $items = collect($rows)
+            ->when($vault !== null, fn ($collection) => $collection->where('vault', $vault))
+            ->sortBy('days_remaining')
+            ->values();
 
         if ($request->filled('search')) {
             $term = Str::lower((string) $request->string('search'));
@@ -579,7 +646,7 @@ class InventoryController extends Controller
 
         return ApiResponse::paginator(
             $paginator,
-            extra: ['summary' => $summary],
+            extra: ['summary' => $summary, 'vault_summary' => $vaultSummary],
         );
     }
 
@@ -590,7 +657,7 @@ class InventoryController extends Controller
         $status = $request->query('status', 'pending');
 
         $paginator = StockAdjustment::query()
-            ->with(['product', 'variant', 'branch', 'creator', 'decider'])
+            ->with(['product', 'variant', 'branch', 'creator', 'decider', 'batch:id,batch_number'])
             ->when($status !== 'all', fn ($q) => $q->where('status', $status))
             ->orderByDesc('id')
             ->paginate($this->perPage($request));
@@ -619,7 +686,7 @@ class InventoryController extends Controller
             ->when($request->filled('date_to'), fn ($q) => $q->whereDate('created_at', '<=', $request->query('date_to')));
 
         $paginator = $base()
-            ->with(['product', 'variant', 'branch', 'creator', 'decider'])
+            ->with(['product', 'variant', 'branch', 'creator', 'decider', 'batch:id,batch_number'])
             ->when($status !== 'all', fn ($q) => $q->where('status', $status))
             ->orderByDesc('created_at')
             ->orderByDesc('id')
@@ -721,6 +788,9 @@ class InventoryController extends Controller
             'product_name' => $tx->product?->name,
             'variant_name' => $tx->variant?->name,
             'type' => $tx->type,
+            'vault' => $tx->vault,
+            'vault_label' => $tx->vault !== null ? (VaultService::VAULTS[$tx->vault]['label'] ?? $tx->vault) : null,
+            'batch_number' => $tx->batch?->batch_number,
             'quantity' => (float) $tx->quantity,
             'direction' => (float) $tx->quantity < 0 ? 'out' : 'in',
             'reason' => $tx->reason,
@@ -837,6 +907,10 @@ class InventoryController extends Controller
             'sku' => $adjustment->variant?->sku ?? $adjustment->product?->sku,
             'branch_id' => $adjustment->branch_id,
             'branch_name' => $adjustment->branch?->name,
+            'vault' => $adjustment->vault,
+            'vault_label' => $adjustment->vault !== null ? (VaultService::VAULTS[$adjustment->vault]['label'] ?? $adjustment->vault) : null,
+            'batch_id' => $adjustment->batch_id,
+            'batch_number' => $adjustment->batch?->batch_number,
             'quantity' => (float) $adjustment->quantity,
             'current_stock_qty' => round((float) (InventoryBalance::query()
                 ->where('branch_id', $adjustment->branch_id)

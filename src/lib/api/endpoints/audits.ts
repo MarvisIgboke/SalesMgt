@@ -5,6 +5,11 @@ export interface AuditLine {
   id: number
   product_id: number | null
   variant_id: number | null
+  vault?: string | null
+  batch_id?: number | null
+  batch_number?: string | null
+  expiry_date?: string | null
+  freshness_date?: string | null
   product_name: string
   sku: string | null
   category: string | null
@@ -33,6 +38,8 @@ export interface Audit {
   reference: string
   branch_id: number | null
   branch_name?: string | null
+  vault?: string | null
+  vault_label?: string | null
   auditor_id: number | null
   auditor_name?: string | null
   audit_date: string
@@ -66,13 +73,14 @@ export const auditsApi = {
     per_page?: number
     status?: string
     branch_id?: number
+    vault?: string
     from?: string
     to?: string
   }) => http.get<Paginated<Audit>>('/audits', { params }),
 
   get: (id: number | string) => http.get<ApiEnvelope<Audit>>(`/audits/${id}`),
 
-  create: (input: { branch_id?: number; audit_date?: string }) =>
+  create: (input: { branch_id?: number; vault?: string; audit_date?: string }) =>
     http.post<ApiEnvelope<Audit>>('/audits', input),
 
   update: (
