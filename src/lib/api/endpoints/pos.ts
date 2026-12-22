@@ -98,6 +98,7 @@ export type PaymentMethod =
   | 'online'
   | 'credit'
   | 'split'
+  | 'deposit'
 
 export interface PaymentInput {
   method: PaymentMethod
@@ -105,6 +106,7 @@ export interface PaymentInput {
   split?: Array<{ method: PaymentMethod; amount: number }>
   bank_reference?: string
   cash_received?: number
+  customer_deposit_id?: number
   customer_id?: number | null
   notes?: string
 }

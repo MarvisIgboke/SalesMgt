@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   Banknote,
   Landmark,
@@ -28,6 +28,10 @@ import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { cn, formatCurrency, formatDateTime } from '@/lib/utils'
 import { posApi, type PaymentMethod, type Receipt, type SaleResult } from '@/lib/api/endpoints/pos'
+import { customerDepositApi } from '@/lib/api/endpoints/customer-deposits'
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select'
 import { ApiError } from '@/lib/api/errors'
 import { toast } from '@/components/ui/sonner'
 import { usePosCart } from './use-pos-cart'
@@ -49,6 +53,7 @@ const methods: Array<{
   { value: 'card', label: 'Card', icon: CreditCard },
   { value: 'online', label: 'Online', icon: Globe },
   { value: 'credit', label: 'Credit', icon: Wallet },
+  { value: 'deposit', label: 'Deposit', icon: Landmark },
 ]
 
 interface PaymentDialogProps {
@@ -62,6 +67,13 @@ export function PaymentDialog({ open, onOpenChange }: PaymentDialogProps) {
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [cashReceived, setCashReceived] = useState('')
   const [bankReference, setBankReference] = useState('')
+  const [selectedDeposit, setSelectedDeposit] = useState('')
+
+  const deposits = useQuery({
+    queryKey: ['customer-deposits', 'pos', cart?.customer_id],
+    queryFn: () => customerDepositApi.list({ customer_id: cart!.customer_id!, status: 'active', per_page: 20 }),
+    enabled: open && !!cart?.customer_id && method === 'deposit',
+  })
   const [result, setResult] = useState<SaleResult | null>(null)
   const [receiptFile, setReceiptFile] = useState<File | null>(null)
 
@@ -87,6 +99,7 @@ export function PaymentDialog({ open, onOpenChange }: PaymentDialogProps) {
         method,
         cash_received: cashReceived ? Number(cashReceived) : undefined,
         bank_reference: bankReference || undefined,
+        customer_deposit_id: method === 'deposit' && selectedDeposit ? Number(selectedDeposit) : undefined,
       }),
     onSuccess: ({ data }) => {
       setResult(data)
@@ -102,6 +115,7 @@ export function PaymentDialog({ open, onOpenChange }: PaymentDialogProps) {
     setMethod('cash')
     setCashReceived('')
     setBankReference('')
+    setSelectedDeposit('')
     setReceiptFile(null)
   }
 
@@ -356,7 +370,7 @@ export function PaymentDialog({ open, onOpenChange }: PaymentDialogProps) {
               Payment method
             </p>
             <div className="grid grid-cols-3 gap-2">
-              {methods.map((m) => {
+              {methods.filter((m) => m.value !== 'deposit' || !!cart?.customer_id).map((m) => {
                 const Icon = m.icon
                 const active = method === m.value
                 return (
@@ -418,10 +432,30 @@ export function PaymentDialog({ open, onOpenChange }: PaymentDialogProps) {
             </p>
           )}
 
+          {method === 'deposit' && (
+            <div className="space-y-2">
+              <Label>Customer deposit</Label>
+              <Select value={selectedDeposit} onValueChange={setSelectedDeposit}>
+                <SelectTrigger><SelectValue placeholder="Select a deposit" /></SelectTrigger>
+                <SelectContent>
+                  {(deposits.data?.data ?? []).map((deposit) => (
+                    <SelectItem key={deposit.id} value={String(deposit.id)}>
+                      {deposit.reference} · {formatCurrency(deposit.available_balance)} available
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {(deposits.data?.data ?? []).length === 0 && !deposits.isLoading && (
+                <p className="text-xs text-warning">No active deposits for this customer. Record a deposit while their session is open.</p>
+              )}
+            </div>
+          )}
+
           <Button
             size="xl"
             className="w-full"
             loading={charge.isPending}
+            disabled={method === 'deposit' && !selectedDeposit}
             onClick={() => charge.mutate()}
           >
             Confirm payment

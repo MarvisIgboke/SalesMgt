@@ -48,6 +48,9 @@ const ExpiryPage = lazy(() =>
 const CustomersPage = lazy(() =>
   import('@/pages/customers/customers-page').then((m) => ({ default: m.CustomersPage })),
 )
+const CustomerDepositsPage = lazy(() =>
+  import('@/pages/customers/deposits-page').then((m) => ({ default: m.CustomerDepositsPage })),
+)
 const PurchasingPage = lazy(() =>
   import('@/pages/purchasing/purchasing-page').then((m) => ({ default: m.PurchasingPage })),
 )
@@ -433,6 +436,14 @@ export const router = createBrowserRouter([
                 element: (
                   <Page variant="cards">
                     <CustomersPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/customers/deposits',
+                element: (
+                  <Page variant="cards">
+                    <CustomerDepositsPage />
                   </Page>
                 ),
               },

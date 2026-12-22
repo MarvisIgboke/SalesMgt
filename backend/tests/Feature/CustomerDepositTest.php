@@ -1,0 +1,185 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AccountingEntry;
+use App\Models\Branch;
+use App\Models\Customer;
+use App\Models\CustomerAccount;
+use App\Models\CustomerDeposit;
+use App\Models\CustomerDepositLedgerEntry;
+use App\Models\CustomerReceipt;
+use App\Models\CustomerTransaction;
+use App\Models\Department;
+use App\Models\InventoryBalance;
+use App\Models\Product;
+use App\Models\StockBatch;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class CustomerDepositTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->setFinanceMode('verification_only');
+    }
+
+    public function test_deposit_requires_open_session_issues_receipt_and_has_dedicated_ledger(): void
+    {
+        [$admin, $branch, $customer, $headers] = $this->boot();
+        CustomerAccount::query()->where('customer_id', $customer->id)->update(['balance' => 2000]);
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-deposits', [
+                'customer_id' => $customer->id, 'amount' => 5000, 'method' => 'cash',
+            ])->assertStatus(422)->assertJsonPath('code', 'NO_OPEN_SESSION');
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-sessions', ['customer_id' => $customer->id, 'branch_id' => $branch->id])
+            ->assertOk();
+
+        $created = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-deposits', [
+                'customer_id' => $customer->id, 'amount' => 5000, 'method' => 'cash', 'notes' => 'Advance for restock',
+            ])->assertOk()->json('data');
+
+        $this->assertEquals(5000, $created['amount']);
+        $this->assertEquals(5000, $created['available_balance']);
+        $this->assertSame('active', $created['status']);
+        $this->assertCount(1, $created['ledger']);
+        $this->assertSame('deposit', $created['ledger'][0]['type']);
+        $this->assertEquals(5000, $created['ledger'][0]['balance_after']);
+        $this->assertCount(1, $created['receipts']);
+        $this->assertSame('deposit', $created['receipts'][0]['type']);
+
+        // AR balance is untouched by receiving a deposit.
+        $this->assertEquals(2000, (float) CustomerAccount::query()->where('customer_id', $customer->id)->value('balance'));
+        $this->assertSame(1, AccountingEntry::query()->where('source_type', 'customer_deposit')->where('direction', 'debit')->count());
+        $this->assertSame(1, AccountingEntry::query()->where('source_type', 'customer_deposit_liability')->where('direction', 'credit')->count());
+
+        // Deduct in a different open session for the same customer.
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/customer-sessions/{$created['opened_session_id']}/close", ['notes' => 'First session'])
+            ->assertOk();
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-sessions', ['customer_id' => $customer->id, 'branch_id' => $branch->id])
+            ->assertOk();
+
+        $entry = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/customer-deposits/{$created['id']}/deduct", ['amount' => 1500, 'description' => 'Draw down'])
+            ->assertOk()->json('data');
+
+        $this->assertSame('deduction', $entry['type']);
+        $this->assertEquals(-1500, $entry['amount']);
+        $this->assertEquals(3500, $entry['balance_after']);
+        $this->assertEquals(3500, (float) CustomerDeposit::findOrFail($created['id'])->available_balance);
+        $this->assertSame(1, CustomerTransaction::query()->where('type', 'deposit_deduction')->count());
+        $this->assertSame(2, CustomerDepositLedgerEntry::query()->where('customer_deposit_id', $created['id'])->count());
+
+        $ledger = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/customer-deposits/ledger?customer_deposit_id={$created['id']}")
+            ->assertOk()->json('data');
+        $this->assertCount(2, $ledger);
+
+        $refund = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/customer-deposits/{$created['id']}/refund", ['amount' => 3500])
+            ->assertOk()->json('data');
+        $this->assertSame('refund', $refund['entry']['type']);
+        $this->assertEquals(0, (float) CustomerDeposit::findOrFail($created['id'])->available_balance);
+        $this->assertSame('closed', CustomerDeposit::findOrFail($created['id'])->status);
+        $this->assertSame('refund', CustomerReceipt::query()->findOrFail($refund['receipt_id'])->type);
+    }
+
+    public function test_pos_checkout_can_pay_sale_from_customer_deposit(): void
+    {
+        [$admin, $branch, $customer, $headers] = $this->boot();
+        $department = Department::query()->where('code', 'BEV')->firstOrFail();
+        $product = Product::query()->where('sku', 'WTR-75')->firstOrFail();
+        $headers['X-Branch-Id'] = (string) $branch->id;
+
+        StockBatch::create([
+            'business_id' => (int) $branch->business_id, 'branch_id' => $branch->id,
+            'product_id' => $product->id, 'vault' => 'pos_sale', 'batch_number' => 'DEP-POS-TEST',
+            'quantity_received' => 20, 'quantity_available' => 20,
+            'cost_price' => (float) $product->cost_price, 'status' => 'available',
+        ]);
+        InventoryBalance::create([
+            'business_id' => (int) $branch->business_id, 'branch_id' => $branch->id,
+            'product_id' => $product->id, 'quantity' => 20, 'low_stock_threshold' => 0,
+        ]);
+
+        $rep = User::create([
+            'name' => 'Deposit Rep', 'email' => 'deposit-rep@demo.local', 'password' => 'password',
+            'business_id' => (int) $branch->business_id, 'department_id' => $department->id,
+            'branch_ids' => [$branch->id], 'is_active' => true,
+        ]);
+        $rep->assignRole('Sales Representative');
+
+        $shift = \App\Models\Shift::query()->create([
+            'business_id' => (int) $branch->business_id, 'branch_id' => $branch->id,
+            'reference' => 'SHF-DEP-TEST', 'user_id' => $rep->id, 'status' => 'open',
+            'assigned_user_ids' => [$rep->id], 'opened_at' => now(),
+            'opening_cash' => 0, 'expected_cash' => 0, 'approval_status' => 'approved',
+        ]);
+        \App\Models\SaleSession::query()->create([
+            'business_id' => (int) $branch->business_id, 'branch_id' => $branch->id,
+            'shift_id' => $shift->id, 'user_id' => $rep->id, 'reference' => 'SES-DEP-TEST',
+            'status' => 'open', 'opened_at' => now(), 'opening_balance' => 0,
+            'expected_cash' => 0, 'opening_stock_qty' => 20, 'opening_stock_value' => 2400,
+            'approval_status' => 'approved',
+        ]);
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-sessions', ['customer_id' => $customer->id, 'branch_id' => $branch->id])
+            ->assertOk();
+        $depositId = (int) $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-deposits', [
+                'customer_id' => $customer->id, 'amount' => 10000, 'method' => 'bank_transfer',
+            ])->assertOk()->json('data.id');
+
+        $cartRef = $this->actingAs($rep, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/pos/cart/items', ['product_id' => $product->id, 'quantity' => 1])
+            ->assertOk()->json('data.reference');
+        $cart = \App\Models\PosCart::query()->where('reference', $cartRef)->firstOrFail();
+        $saleTotal = (float) $cart->total;
+
+        $this->actingAs($rep, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/pos/sales/charge', [
+                'reference' => $cartRef,
+                'customer_id' => $customer->id,
+                'method' => 'deposit',
+                'customer_deposit_id' => $depositId,
+            ])->assertOk();
+
+        $saleId = (int) \App\Models\Sale::query()->where('customer_id', $customer->id)->latest('id')->value('id');
+        $this->assertSame('paid', \App\Models\Sale::query()->findOrFail($saleId)->payment_status);
+        $this->assertEquals(10000 - $saleTotal, (float) CustomerDeposit::findOrFail($depositId)->available_balance);
+        $deduction = CustomerDepositLedgerEntry::query()->where('customer_deposit_id', $depositId)->where('type', 'deduction')->firstOrFail();
+        $this->assertEquals(-$saleTotal, (float) $deduction->amount);
+        $this->assertNotNull($deduction->sale_id);
+    }
+
+    /** @return array{0: User, 1: Branch, 2: Customer, 3: array<string, string>} */
+    private function boot(): array
+    {
+        $admin = User::query()->where('email', 'owner@demo.local')->firstOrFail();
+        $branch = Branch::query()->where('code', 'HQ')->firstOrFail();
+        $customer = Customer::create([
+            'business_id' => (int) $branch->business_id,
+            'name' => 'Deposit Customer',
+            'credit_limit' => 50000,
+        ]);
+        CustomerAccount::create([
+            'business_id' => (int) $branch->business_id,
+            'customer_id' => $customer->id,
+            'balance' => 0,
+        ]);
+
+        return [$admin, $branch, $customer, ['Accept' => 'application/json', 'X-Branch-Id' => (string) $branch->id]];
+    }
+}

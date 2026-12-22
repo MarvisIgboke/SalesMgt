@@ -153,7 +153,14 @@ export function PremiumInvoiceDocument({ doc }: { doc: CustomerInvoiceDocument }
 export function PremiumReceiptDocument({ doc }: { doc: CustomerReceiptDocument }) {
   const business = (doc.snapshot?.business ?? {}) as { name?: string; address?: string; phone?: string; email?: string }
   const payment = (doc.snapshot?.payment ?? {}) as { reference?: string; notes?: string; confirmed_at?: string }
+  const deposit = (doc.snapshot?.deposit ?? {}) as {
+    reference?: string; type?: string; available_balance?: number; session_reference?: string
+  }
   const currency = doc.currency ?? 'NGN'
+  const isDeposit = doc.type === 'deposit' || doc.type === 'refund'
+  const isRefund = doc.type === 'refund'
+  const title = isRefund ? 'Deposit Refund Receipt' : isDeposit ? 'Customer Deposit Receipt' : 'Official Receipt'
+  const amountLabel = isRefund ? 'Amount refunded' : isDeposit ? 'Deposit received' : 'Amount received'
 
   return (
     <article className="receipt-print mx-auto max-w-xl overflow-hidden rounded-2xl border border-border bg-surface-elevated shadow-[0_18px_50px_-24px_rgba(0,0,0,0.35)]">
@@ -173,13 +180,13 @@ export function PremiumReceiptDocument({ doc }: { doc: CustomerReceiptDocument }
             </div>
           </div>
           <div className="text-right">
-            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-success">Official Receipt</p>
+            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-success">{title}</p>
             <p className="mt-1 font-mono text-sm font-extrabold text-foreground">{doc.reference}</p>
           </div>
         </header>
 
         <div className="py-6 text-center">
-          <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">Amount received</p>
+          <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">{amountLabel}</p>
           <p className="mt-1 font-mono text-3xl font-extrabold tracking-tight text-success">
             {formatCurrency(doc.amount, currency)}
           </p>
@@ -191,6 +198,13 @@ export function PremiumReceiptDocument({ doc }: { doc: CustomerReceiptDocument }
           <Row label="Customer" value={doc.customer.name ?? '—'} />
           {doc.customer.account_code && <Row label="Account" value={doc.customer.account_code} />}
           {doc.invoice_reference && <Row label="Invoice" value={doc.invoice_reference} />}
+          {(deposit.reference || doc.deposit_reference) && (
+            <Row label="Deposit" value={deposit.reference ?? doc.deposit_reference ?? '—'} />
+          )}
+          {deposit.session_reference && <Row label="Opened session" value={deposit.session_reference} />}
+          {isDeposit && deposit.available_balance != null && (
+            <Row label="Deposit balance" value={formatCurrency(deposit.available_balance, currency)} />
+          )}
           {payment.reference && <Row label="Payment ref" value={payment.reference} />}
           {payment.confirmed_at && <Row label="Confirmed" value={formatDateTime(payment.confirmed_at)} />}
         </dl>
@@ -200,7 +214,7 @@ export function PremiumReceiptDocument({ doc }: { doc: CustomerReceiptDocument }
         )}
 
         <footer className="mt-7 flex items-center justify-between border-t border-border pt-4 font-mono text-[9px] text-muted-foreground">
-          <span>Thank you for your payment</span>
+          <span>{isDeposit ? 'Prepaid deposit credit — usable in open customer sessions' : 'Thank you for your payment'}</span>
           <span>{doc.reference}</span>
         </footer>
       </div>

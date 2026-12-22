@@ -162,8 +162,9 @@ class PosController extends Controller
 
         $data = $request->validate([
             'reference' => ['nullable', 'string'],
-            'method' => ['required', 'in:cash,bank_transfer,card,online,credit,split'],
+            'method' => ['required', 'in:cash,bank_transfer,card,online,credit,split,deposit'],
             'amount' => ['nullable', 'numeric', 'min:0'],
+            'customer_deposit_id' => ['nullable', 'integer'],
             'split' => ['nullable', 'array'],
             'split.*.method' => ['required_with:split', 'string'],
             'split.*.amount' => ['required_with:split', 'numeric', 'min:0'],

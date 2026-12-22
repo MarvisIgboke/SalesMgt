@@ -12,7 +12,7 @@ class CustomerReceipt extends Model
 
     protected $fillable = [
         'business_id', 'branch_id', 'customer_id', 'customer_invoice_id',
-        'customer_payment_id', 'sale_id', 'reference', 'receipt_date', 'amount',
+        'customer_payment_id', 'customer_deposit_id', 'sale_id', 'reference', 'type', 'receipt_date', 'amount',
         'method', 'currency', 'payee_name', 'snapshot', 'issued_by',
     ];
 
@@ -36,11 +36,19 @@ class CustomerReceipt extends Model
         return $this->belongsTo(CustomerPayment::class, 'customer_payment_id');
     }
 
+    public function deposit(): BelongsTo
+    {
+        return $this->belongsTo(CustomerDeposit::class, 'customer_deposit_id');
+    }
+
     public function present(): array
     {
         return [
             'id' => (int) $this->id,
             'reference' => $this->reference,
+            'type' => $this->type ?? 'payment',
+            'customer_deposit_id' => $this->customer_deposit_id === null ? null : (int) $this->customer_deposit_id,
+            'deposit_reference' => $this->deposit?->reference,
             'receipt_date' => $this->receipt_date?->toDateString(),
             'customer_id' => (int) $this->customer_id,
             'customer_name' => $this->customer?->name,

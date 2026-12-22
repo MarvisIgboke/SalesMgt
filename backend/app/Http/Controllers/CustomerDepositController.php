@@ -1,0 +1,108 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\CustomerDeposit;
+use App\Models\CustomerDepositLedgerEntry;
+use App\Services\CustomerDepositService;
+use App\Support\ApiResponse;
+use Illuminate\Http\Request;
+
+class CustomerDepositController extends Controller
+{
+    public function __construct(private readonly CustomerDepositService $deposits)
+    {
+    }
+
+    public function summary(Request $request)
+    {
+        $this->authorize($request, 'customer_deposit.view');
+
+        return ApiResponse::success($this->deposits->summary($request->only(['customer_id', 'branch_id'])));
+    }
+
+    public function index(Request $request)
+    {
+        $this->authorize($request, 'customer_deposit.view');
+
+        return ApiResponse::paginator(
+            $this->deposits->list($request->only(['customer_id', 'branch_id', 'status', 'search', 'from', 'to']), (int) $request->query('per_page', 15)),
+            map: fn (CustomerDeposit $deposit) => $deposit->present(),
+        );
+    }
+
+    public function show(Request $request, int $deposit)
+    {
+        $this->authorize($request, 'customer_deposit.view');
+
+        $model = CustomerDeposit::query()->with(['customer', 'branch', 'openedSession', 'creator'])->findOrFail($deposit);
+
+        return ApiResponse::success($model->present(true));
+    }
+
+    public function store(Request $request)
+    {
+        $this->authorize($request, 'customer_deposit.create');
+        $data = $request->validate([
+            'customer_id' => ['required', 'integer', 'exists:customers,id'],
+            'branch_id' => ['nullable', 'integer'],
+            'amount' => ['required', 'numeric', 'min:0.01'],
+            'method' => ['nullable', 'string', 'max:30'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        return ApiResponse::success(
+            $this->deposits->create($request->user(), $data)->present(true),
+            'Deposit recorded and receipt issued.',
+        );
+    }
+
+    public function deduct(Request $request, int $deposit)
+    {
+        $this->authorize($request, 'customer_deposit.deduct');
+        $data = $request->validate([
+            'amount' => ['required', 'numeric', 'min:0.01'],
+            'sale_id' => ['nullable', 'integer', 'exists:sales,id'],
+            'description' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $model = CustomerDeposit::query()->findOrFail($deposit);
+        $entry = $this->deposits->deduct($request->user(), $model, $data);
+
+        return ApiResponse::success($entry->present(), 'Deposit deduction applied.');
+    }
+
+    public function refund(Request $request, int $deposit)
+    {
+        $this->authorize($request, 'customer_deposit.refund');
+        $data = $request->validate([
+            'amount' => ['required', 'numeric', 'min:0.01'],
+            'description' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $model = CustomerDeposit::query()->findOrFail($deposit);
+        [$entry, $receipt] = $this->deposits->refund($request->user(), $model, $data);
+
+        return ApiResponse::success([
+            'entry' => $entry->present(),
+            'receipt_id' => (int) $receipt->id,
+            'receipt_reference' => $receipt->reference,
+        ], 'Deposit refunded and receipt issued.');
+    }
+
+    public function ledger(Request $request)
+    {
+        $this->authorize($request, 'customer_deposit.view');
+
+        return ApiResponse::paginator(
+            $this->deposits->ledger($request->only(['customer_deposit_id', 'customer_id', 'customer_session_id', 'type', 'from', 'to']), (int) $request->query('per_page', 20)),
+            map: fn (CustomerDepositLedgerEntry $entry) => $entry->present(),
+        );
+    }
+
+    private function authorize(Request $request, string ...$permissions): void
+    {
+        $user = $request->user();
+        abort_unless(collect($permissions)->contains(fn (string $permission) => $user->can($permission)), 403);
+    }
+}

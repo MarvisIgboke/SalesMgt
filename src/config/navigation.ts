@@ -85,6 +85,7 @@ export const navSections: NavSection[] = [
     items: [
       { label: 'Customers', path: '/customers', icon: Users, section: 'customers', permissions: ['customers.view', 'sales.create'] },
       { label: 'Customer Sessions', path: '/customers/sessions', icon: Layers, section: 'customers', permissions: ['customer_session.view'] },
+      { label: 'Customer Deposits', path: '/customers/deposits', icon: Wallet, section: 'customers', permissions: ['customer_deposit.view'] },
       { label: 'Customer Invoices', path: '/customers/invoices', icon: FileText, section: 'customers', permissions: ['customer_invoice.view'] },
       { label: 'Customer Ledger', path: '/customers/ledger', icon: BookOpen, section: 'customers', permissions: ['customer_ledger.view'] },
     ],

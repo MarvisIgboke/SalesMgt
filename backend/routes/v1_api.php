@@ -4,6 +4,7 @@ use App\Http\Controllers\AuditController;
 use App\Http\Controllers\BusinessController;
 use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\CustomerController;
+use App\Http\Controllers\CustomerDepositController;
 use App\Http\Controllers\CustomerInvoiceController;
 use App\Http\Controllers\CustomerPaymentController;
 use App\Http\Controllers\CustomerReceiptController;
@@ -198,6 +199,15 @@ Route::get('/customers/{customer}', [CustomerController::class, 'show'])->whereN
 Route::put('/customers/{customer}', [CustomerController::class, 'update'])->whereNumber('customer');
 Route::post('/customer-payments', [CustomerPaymentController::class, 'store'])->middleware('idempotent');
 Route::post('/customer-payments/{payment}/confirm', [CustomerPaymentController::class, 'confirm'])->whereNumber('payment');
+
+// Customer deposits (prepaid funds with dedicated ledger, requires an open session).
+Route::get('/customer-deposits/summary', [CustomerDepositController::class, 'summary']);
+Route::get('/customer-deposits/ledger', [CustomerDepositController::class, 'ledger']);
+Route::get('/customer-deposits', [CustomerDepositController::class, 'index']);
+Route::post('/customer-deposits', [CustomerDepositController::class, 'store'])->middleware('idempotent');
+Route::get('/customer-deposits/{deposit}', [CustomerDepositController::class, 'show'])->whereNumber('deposit');
+Route::post('/customer-deposits/{deposit}/deduct', [CustomerDepositController::class, 'deduct'])->middleware('idempotent')->whereNumber('deposit');
+Route::post('/customer-deposits/{deposit}/refund', [CustomerDepositController::class, 'refund'])->middleware('idempotent')->whereNumber('deposit');
 
 // Customer sessions, invoices and receipts.
 Route::get('/customer-sessions', [CustomerSessionController::class, 'index']);

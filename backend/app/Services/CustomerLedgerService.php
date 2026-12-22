@@ -158,6 +158,48 @@ class CustomerLedgerService
         });
     }
 
+    /** Apply a deposit deduction against the customer's receivable / sale. */
+    public function applyDepositDeduction(
+        Customer $customer,
+        float $amount,
+        ?int $saleId,
+        ?int $sessionId,
+        string $reference,
+        string $description,
+    ): CustomerTransaction {
+        $amount = round($amount, 2);
+        $account = $this->lockAccount($customer);
+        $account->balance = round((float) $account->balance - $amount, 2);
+        $account->save();
+
+        $transaction = CustomerTransaction::create([
+            'customer_id' => $customer->id,
+            'business_id' => TenantContext::businessId() ?? (int) $customer->business_id,
+            'customer_session_id' => $sessionId,
+            'sale_id' => $saleId,
+            'type' => 'deposit_deduction',
+            'description' => $description,
+            'debit' => 0,
+            'credit' => $amount,
+            'balance_after' => $account->balance,
+            'reference' => $reference,
+            'created_by' => auth()->id(),
+        ]);
+
+        if ($saleId !== null) {
+            $sale = Sale::query()->whereKey($saleId)->first();
+            if ($sale !== null && (int) $sale->customer_id === (int) $customer->id) {
+                $paid = round((float) $sale->paid_amount + $amount, 2);
+                $sale->forceFill([
+                    'paid_amount' => min($paid, (float) $sale->total),
+                    'payment_status' => $paid + 0.001 >= (float) $sale->total ? 'paid' : 'partially_paid',
+                ])->save();
+            }
+        }
+
+        return $transaction;
+    }
+
     private function postPayment(CustomerPayment $payment, ?int $sessionId = null): CustomerTransaction
     {
         $customer = Customer::query()->findOrFail($payment->customer_id);

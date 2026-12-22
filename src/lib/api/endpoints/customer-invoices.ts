@@ -77,6 +77,8 @@ export interface CustomerInvoiceDocument {
 
 export interface CustomerReceiptDocument {
   reference: string
+  type?: string
+  deposit_reference?: string | null
   receipt_date: string
   amount: number
   method?: string | null

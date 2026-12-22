@@ -26,8 +26,14 @@ export function customerReceiptLines(doc: CustomerReceiptDocument): string[] {
   if (business.phone) lines.push(center(`Tel: ${business.phone}`))
   if (business.email) lines.push(center(business.email))
   lines.push('-'.repeat(WIDTH))
-  lines.push(center('PAYMENT RECEIPT'))
+  const title = doc.type === 'refund'
+    ? 'DEPOSIT REFUND RECEIPT'
+    : doc.type === 'deposit'
+      ? 'CUSTOMER DEPOSIT RECEIPT'
+      : 'PAYMENT RECEIPT'
+  lines.push(center(title))
   lines.push('-'.repeat(WIDTH))
+  if (doc.deposit_reference) lines.push(row('Deposit', doc.deposit_reference))
   lines.push(row('Receipt', doc.reference))
   lines.push(row('Date', formatDate(doc.receipt_date)))
   lines.push(row('Customer', customer.name ?? '—'))

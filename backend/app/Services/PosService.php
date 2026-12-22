@@ -31,6 +31,7 @@ class PosService
         private readonly SaleSessionService $saleSessions,
         private readonly ShiftService $shifts,
         private readonly FinanceApprovalService $finance,
+        private readonly CustomerDepositService $deposits,
     ) {
     }
 
@@ -805,6 +806,18 @@ class PosService
 
     private function settle(Sale $sale, string $method, array $input, float $total, User $user, ?Customer $customer): string
     {
+        if ($method === 'deposit') {
+            $deposit = isset($input['customer_deposit_id'])
+                ? \App\Models\CustomerDeposit::query()->find((int) $input['customer_deposit_id'])
+                : null;
+            if ($deposit === null || (int) $deposit->customer_id !== (int) $sale->customer_id) {
+                throw new ApiException('INVALID_DEPOSIT', 'Select a deposit belonging to this customer.', 422);
+            }
+            $this->deposits->applyToSale($user, $deposit, $sale);
+
+            return 'paid';
+        }
+
         if ($method === 'credit') {
             $this->ledger->charge($customer, $total, 'Credit sale '.$sale->reference, $sale->reference, 'charge');
 

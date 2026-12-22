@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\AuditLog;
+use App\Models\CustomerDeposit;
 use App\Models\CustomerPayment;
 use App\Models\CustomerReceipt;
 use App\Models\User;
@@ -48,12 +49,61 @@ class CustomerReceiptService
         return $receipt;
     }
 
+    /** Generate a premium receipt for a customer deposit or refund. */
+    public function forDeposit(CustomerDeposit $deposit, float $amount, string $type, ?User $user = null): CustomerReceipt
+    {
+        $deposit->loadMissing(['customer', 'openedSession']);
+
+        $receipt = CustomerReceipt::create([
+            'business_id' => TenantContext::businessId() ?? (int) $deposit->business_id,
+            'branch_id' => TenantContext::branchId() ?? $deposit->branch_id,
+            'customer_id' => $deposit->customer_id,
+            'customer_deposit_id' => $deposit->id,
+            'reference' => ReferenceGenerator::make($type === 'refund' ? 'RREF' : 'RDEP'),
+            'type' => $type,
+            'receipt_date' => now()->toDateString(),
+            'amount' => round($amount, 2),
+            'method' => $deposit->method,
+            'currency' => $deposit->customer?->account?->currency ?? null,
+            'payee_name' => $deposit->customer?->name,
+            'issued_by' => $user?->id ?? $deposit->created_by,
+            'snapshot' => [
+                'business' => $this->businessSnapshot(),
+                'customer' => [
+                    'name' => $deposit->customer?->name,
+                    'account_code' => $deposit->customer?->account_code,
+                    'address' => $deposit->customer?->address,
+                ],
+                'deposit' => [
+                    'reference' => $deposit->reference,
+                    'type' => $type,
+                    'amount' => round($amount, 2),
+                    'available_balance' => (float) $deposit->available_balance,
+                    'session_reference' => $deposit->openedSession?->reference,
+                    'method' => $deposit->method,
+                ],
+                'cashier' => $user?->name,
+            ],
+        ]);
+
+        AuditLog::record('customer.deposit_receipt_generated', 'customer_receipt', $receipt->id, [
+            'reference' => $receipt->reference,
+            'deposit' => $deposit->reference,
+            'type' => $type,
+            'amount' => $receipt->amount,
+        ]);
+
+        return $receipt;
+    }
+
     public function document(CustomerReceipt $receipt): array
     {
-        $receipt->loadMissing(['customer', 'invoice']);
+        $receipt->loadMissing(['customer', 'invoice', 'deposit']);
 
         return [
             'reference' => $receipt->reference,
+            'type' => $receipt->type ?? 'payment',
+            'deposit_reference' => $receipt->deposit?->reference,
             'receipt_date' => $receipt->receipt_date?->toDateString(),
             'amount' => (float) $receipt->amount,
             'method' => $receipt->method,
@@ -65,6 +115,21 @@ class CustomerReceiptService
             ],
             'invoice_reference' => $receipt->invoice?->reference,
             'snapshot' => $receipt->snapshot ?? [],
+        ];
+    }
+
+    /** @return array<string, string|null> */
+    private function businessSnapshot(): array
+    {
+        $business = TenantContext::businessId() !== null
+            ? \App\Models\Business::query()->find(TenantContext::businessId())
+            : null;
+
+        return [
+            'name' => $business?->name,
+            'address' => $business?->address,
+            'email' => $business?->email,
+            'phone' => $business?->phone,
         ];
     }
 
