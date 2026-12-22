@@ -8,11 +8,13 @@ use App\Models\GoodsReceipt;
 use App\Models\InventoryBalance;
 use App\Models\InventoryTransaction;
 use App\Models\Product;
+use App\Models\PurchaseItem;
 use App\Models\StockAdjustment;
 use App\Models\StockBatch;
 use App\Models\StockTransfer;
 use App\Services\InventoryService;
 use App\Services\StockAlertService;
+use App\Services\VaultService;
 use App\Support\ApiResponse;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
@@ -470,29 +472,38 @@ class InventoryController extends Controller
         ]);
     }
 
+    /**
+     * Batch-level expiry manager driven by PO item batches (batch number,
+     * expiry date and freshness date), with legacy product-level fallback.
+     */
     public function batches(Request $request)
     {
         $this->authorize($request, ['inventory.view']);
 
         $branchId = $this->branchId($request);
         $today = now()->startOfDay();
+        $vault = $request->query('vault');
 
-        $quantities = InventoryBalance::query()
-            ->selectRaw('product_id, SUM(quantity) as qty')
-            ->groupBy('product_id')
-            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
-            ->pluck('qty', 'product_id');
-
-        $branchName = $branchId !== null
-            ? Branch::query()->whereKey($branchId)->value('name')
-            : null;
-
-        $stockedAt = StockBatch::query()
+        $batches = StockBatch::query()
+            ->with([
+                'product:id,name,sku,cost_price,expiry_date,freshness_days,low_stock_threshold',
+                'product.barcodes:id,product_id,barcode',
+                'variant:id,name,sku,cost_price',
+                'branch:id,name',
+                'supplier:id,name',
+            ])
             ->where('quantity_available', '>', 0)
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
-            ->selectRaw('product_id, MIN(created_at) AS first_at')
-            ->groupBy('product_id')
-            ->pluck('first_at', 'product_id');
+            ->when(in_array($vault, array_keys(VaultService::VAULTS), true), fn ($q) => $q->where('vault', $vault))
+            ->orderBy('expiry_date')
+            ->orderBy('id')
+            ->get();
+
+        $poItems = PurchaseItem::query()
+            ->whereIn('batch_number', $batches->pluck('batch_number')->filter()->unique()->all())
+            ->with('purchaseOrder:id,reference')
+            ->get()
+            ->keyBy('batch_number');
 
         $summary = [
             'expired' => ['count' => 0, 'quantity' => 0.0, 'value' => 0.0],
@@ -506,22 +517,9 @@ class InventoryController extends Controller
         $totalValue = 0.0;
         $rows = [];
 
-        $products = Product::query()
-            ->with(['barcodes:id,product_id,barcode'])
-            ->where(fn ($q) => $q->whereNotNull('expiry_date')->orWhereNotNull('freshness_days'))
-            ->get();
-
-        foreach ($products as $product) {
-            $quantity = (float) ($quantities[$product->id] ?? 0);
-
-            if ($quantity <= 0) {
-                continue;
-            }
-
-            $firstStockedAt = $stockedAt->has($product->id)
-                ? Carbon::parse((string) $stockedAt[$product->id])
-                : null;
-            $row = $this->presentProductExpiry($product, $quantity, $branchId, $branchName, $today, $firstStockedAt);
+        foreach ($batches as $batch) {
+            $poItem = $poItems->get((string) $batch->batch_number);
+            $row = $this->presentBatchExpiry($batch, $today, $poItem);
 
             $summary[$row['bucket']]['count']++;
             $summary[$row['bucket']]['quantity'] += $row['quantity_available'];
@@ -538,13 +536,11 @@ class InventoryController extends Controller
 
         $this->alerts->sync($rows, $branchId);
 
-        foreach ($summary as $key => $bucket) {
-            if ($key === 'all') {
-                continue;
-            }
-            $summary[$key]['quantity'] = round($bucket['quantity'], 3);
-            $summary[$key]['value'] = round($bucket['value'], 2);
+        foreach ($summary as &$bucket) {
+            $bucket['quantity'] = round($bucket['quantity'], 3);
+            $bucket['value'] = round($bucket['value'], 2);
         }
+        unset($bucket);
 
         $summary['all'] = [
             'count' => $summary['expired']['count'] + $summary['critical']['count'] + $summary['near']['count']
@@ -560,7 +556,9 @@ class InventoryController extends Controller
             $items = $items
                 ->filter(fn (array $row) => str_contains(Str::lower((string) $row['product_name']), $term)
                     || str_contains(Str::lower((string) $row['sku']), $term)
-                    || str_contains(Str::lower((string) ($row['barcode'] ?? '')), $term))
+                    || str_contains(Str::lower((string) ($row['barcode'] ?? '')), $term)
+                    || str_contains(Str::lower((string) ($row['batch_number'] ?? '')), $term)
+                    || str_contains(Str::lower((string) ($row['po_reference'] ?? '')), $term))
                 ->values();
         }
 
@@ -732,55 +730,63 @@ class InventoryController extends Controller
         ];
     }
 
-    private function presentProductExpiry(
-        Product $product,
-        float $quantity,
-        ?int $branchId,
-        ?string $branchName,
-        Carbon $today,
-        ?Carbon $stockedAt = null,
-    ): array {
-        $stockAgeDays = $stockedAt === null
-            ? null
-            : (int) $stockedAt->copy()->startOfDay()->diffInDays($today->copy()->startOfDay());
-        $freshnessDays = $product->freshness_days === null ? null : (int) $product->freshness_days;
-        $freshnessExpiryDate = $stockedAt !== null && $freshnessDays !== null
-            ? $stockedAt->copy()->startOfDay()->addDays($freshnessDays)
-            : null;
+    private function presentBatchExpiry(StockBatch $batch, Carbon $today, ?PurchaseItem $poItem): array
+    {
+        $product = $batch->product;
+        $variant = $batch->variant;
+        $stockedAt = $batch->created_at;
+        $quantity = (float) $batch->quantity_available;
+        $freshnessDays = $product?->freshness_days === null ? null : (int) $product->freshness_days;
+
+        // PO item expiry / freshness dates take precedence; legacy batches fall
+        // back to product-level expiry and stocked-at + freshness_days.
+        $expiry = $batch->expiry_date ?? $product?->expiry_date;
+        $freshnessExpiryDate = $batch->freshness_date;
+        if ($freshnessExpiryDate === null && $stockedAt !== null && $freshnessDays !== null) {
+            $freshnessExpiryDate = $stockedAt->copy()->startOfDay()->addDays($freshnessDays);
+        }
+
         $daysToFreshnessExpiry = $freshnessExpiryDate === null
             ? null
-            : (int) $today->copy()->startOfDay()->diffInDays($freshnessExpiryDate, false);
+            : (int) $today->copy()->startOfDay()->diffInDays($freshnessExpiryDate->startOfDay(), false);
         $freshnessExpired = $daysToFreshnessExpiry !== null && $daysToFreshnessExpiry < 0;
 
-        $days = $product->expiry_date === null
+        $effectiveDate = $expiry ?? $freshnessExpiryDate;
+        $days = $effectiveDate === null
             ? null
-            : (int) $today->diffInDays($product->expiry_date->startOfDay(), false);
+            : (int) $today->startOfDay()->diffInDays($effectiveDate->startOfDay(), false);
         $bucket = match (true) {
+            $days === null => 'stable',
             $days < 0 => 'expired',
             $days <= 7 => 'critical',
             $days <= 30 => 'near',
             $days <= 90 => 'at_risk',
             default => 'stable',
         };
-        $cost = (float) $product->cost_price;
+        $cost = (float) ($batch->cost_price ?: ($variant?->cost_price ?? $product?->cost_price ?? 0));
+        $vault = (string) ($batch->vault ?: 'pos_sale');
 
         return [
-            'id' => $product->id,
-            'product_id' => $product->id,
-            'product_name' => $product->name,
-            'variant_name' => null,
-            'sku' => $product->sku,
-            'barcode' => $product->barcodes->first()?->barcode,
-            'batch_number' => null,
-            'branch_id' => $branchId,
-            'branch_name' => $branchName,
-            'supplier_name' => null,
+            'id' => (int) $batch->id,
+            'product_id' => (int) $batch->product_id,
+            'product_name' => $product?->name ?? 'Product',
+            'variant_name' => $variant?->name,
+            'sku' => $variant?->sku ?? $product?->sku ?? '',
+            'barcode' => $product?->relationLoaded('barcodes') ? $product->barcodes->first()?->barcode : null,
+            'batch_number' => $batch->batch_number,
+            'po_reference' => $poItem?->purchaseOrder?->reference,
+            'purchase_order_item_id' => $poItem === null ? null : (int) $poItem->id,
+            'vault' => $vault,
+            'vault_label' => VaultService::VAULTS[$vault]['label'] ?? $vault,
+            'branch_id' => (int) $batch->branch_id,
+            'branch_name' => $batch->branch?->name,
+            'supplier_name' => $batch->supplier?->name,
             'quantity_available' => round($quantity, 3),
-            'quantity_received' => round($quantity, 3),
-            'cost_price' => $cost,
+            'quantity_received' => round((float) $batch->quantity_received, 3),
+            'cost_price' => round($cost, 2),
             'value' => round($quantity * $cost, 2),
-            'expiry_date' => $product->expiry_date?->toDateString(),
-            'manufacturing_date' => null,
+            'expiry_date' => $expiry?->toDateString(),
+            'manufacturing_date' => $batch->manufacturing_date?->toDateString(),
             'days_remaining' => $days,
             'expiry_status' => match (true) {
                 $days === null => 'no_expiry',
@@ -791,10 +797,11 @@ class InventoryController extends Controller
                 default => 'healthy',
             },
             'bucket' => $bucket,
-            'expired' => $days < 0,
+            'expired' => $days !== null && $days < 0,
             'stocked_at' => $stockedAt?->toDateString(),
-            'stock_age_days' => $stockAgeDays,
+            'stock_age_days' => $stockedAt === null ? null : (int) $stockedAt->copy()->startOfDay()->diffInDays($today->copy()->startOfDay()),
             'freshness_days' => $freshnessDays,
+            'freshness_date' => $batch->freshness_date?->toDateString(),
             'freshness_expiry_date' => $freshnessExpiryDate?->toDateString(),
             'days_to_freshness_expiry' => $daysToFreshnessExpiry,
             'freshness_expired' => $freshnessExpired,

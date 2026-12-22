@@ -18,6 +18,10 @@ use Illuminate\Support\Facades\DB;
 
 class InventoryService
 {
+    public function __construct(private readonly BatchNumberGenerator $batchNumbers)
+    {
+    }
+
     public function thresholdFor(int $productId, ?int $variantId): ?float
     {
         $product = Product::query()->select('id', 'low_stock_threshold')->find($productId);
@@ -188,8 +192,10 @@ class InventoryService
         ?string $reference,
         ?int $batchId,
         ?int $userId,
+        ?string $vault = 'pos_sale',
+        bool $recordTransaction = true,
     ): InventoryTransaction {
-        return DB::transaction(function () use ($branchId, $productId, $variantId, $quantity, $type, $reason, $reference, $batchId, $userId) {
+        return DB::transaction(function () use ($branchId, $productId, $variantId, $quantity, $type, $reason, $reference, $batchId, $userId, $vault, $recordTransaction) {
             $balance = $this->balance($branchId, $productId, $variantId, true);
 
             if ($quantity < 0 && round((float) $balance->quantity + $quantity, 3) < -0.0001) {
@@ -200,9 +206,10 @@ class InventoryService
             $balance->quantity = round((float) $balance->quantity + $quantity, 3);
             $balance->save();
 
-            $transaction = InventoryTransaction::create([
+            $attributes = [
                 'business_id' => TenantContext::businessId(),
                 'branch_id' => $branchId,
+                'vault' => $vault,
                 'product_id' => $productId,
                 'variant_id' => $variantId,
                 'batch_id' => $batchId,
@@ -212,7 +219,10 @@ class InventoryService
                 'reference' => $reference,
                 'happened_at' => now(),
                 'created_by' => $userId,
-            ]);
+            ];
+            $transaction = $recordTransaction
+                ? InventoryTransaction::create($attributes)
+                : new InventoryTransaction($attributes);
 
             $this->notifyLowStock($balance, $previousQuantity);
 
@@ -234,27 +244,51 @@ class InventoryService
         ?int $supplierId,
         ?string $reference,
         ?int $userId,
+        string $vault = 'pos_sale',
+        ?Carbon $freshness = null,
+        ?Carbon $manufacturing = null,
+        bool $updateBalance = true,
     ): StockBatch {
         if ($quantity <= 0) {
             throw new ApiException('validation_error', 'Received quantity must be greater than zero.', 422);
         }
 
-        return DB::transaction(function () use ($branchId, $productId, $variantId, $quantity, $cost, $batchNumber, $expiry, $supplierId, $reference, $userId) {
+        return DB::transaction(function () use ($branchId, $productId, $variantId, $quantity, $cost, $batchNumber, $expiry, $supplierId, $reference, $userId, $vault, $freshness, $manufacturing, $updateBalance) {
             $batch = StockBatch::create([
                 'business_id' => TenantContext::businessId(),
                 'branch_id' => $branchId,
+                'vault' => $vault,
                 'product_id' => $productId,
                 'variant_id' => $variantId,
                 'supplier_id' => $supplierId,
-                'batch_number' => $batchNumber,
+                'batch_number' => $batchNumber ?: $this->batchNumbers->next(),
+                'manufacturing_date' => $manufacturing,
                 'expiry_date' => $expiry,
+                'freshness_date' => $freshness,
                 'quantity_received' => $quantity,
                 'quantity_available' => $quantity,
                 'cost_price' => $cost,
                 'status' => 'available',
             ]);
 
-            $this->move($branchId, $productId, $variantId, $quantity, 'in', 'Goods received', $reference, $batch->id, $userId);
+            if ($updateBalance) {
+                $this->move($branchId, $productId, $variantId, $quantity, 'in', 'Goods received', $reference, $batch->id, $userId, $vault);
+            } else {
+                InventoryTransaction::create([
+                    'business_id' => TenantContext::businessId(),
+                    'branch_id' => $branchId,
+                    'vault' => $vault,
+                    'product_id' => $productId,
+                    'variant_id' => $variantId,
+                    'batch_id' => $batch->id,
+                    'type' => 'in',
+                    'quantity' => $quantity,
+                    'reason' => 'Goods received',
+                    'reference' => $reference,
+                    'happened_at' => now(),
+                    'created_by' => $userId,
+                ]);
+            }
 
             return $batch;
         });
@@ -513,6 +547,7 @@ class InventoryService
 
             $batches = StockBatch::query()
                 ->where('branch_id', $branchId)
+                ->where('vault', 'pos_sale')
                 ->where('product_id', $productId)
                 ->where('variant_id', $variantId)
                 ->where('quantity_available', '>', 0)
@@ -521,6 +556,15 @@ class InventoryService
                 ->orderBy('id')
                 ->lockForUpdate()
                 ->get();
+
+            $available = (float) $batches->sum('quantity_available');
+            if ($available + 0.0001 < $quantity) {
+                throw new ApiException(
+                    'INSUFFICIENT_POS_VAULT_STOCK',
+                    sprintf('Only %s units are available in the POS/SALE vault. Initiate a transfer from the Store vault first.', rtrim(rtrim(number_format($available, 3, '.', ''), '0'), '.')),
+                    422,
+                );
+            }
 
             foreach ($batches as $batch) {
                 if ($remaining <= 0) {
@@ -542,7 +586,7 @@ class InventoryService
                 $remaining -= $take;
             }
 
-            $this->move($branchId, $productId, $variantId, -$quantity, $type, 'Stock out', $reference, null, $userId);
+            $this->move($branchId, $productId, $variantId, -$quantity, $type, 'Stock out', $reference, null, $userId, 'pos_sale');
 
             return round($cost, 2);
         });

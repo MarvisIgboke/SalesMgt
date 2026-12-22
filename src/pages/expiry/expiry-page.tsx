@@ -9,7 +9,6 @@ import {
   FileDown,
   History,
   Hourglass,
-  PackagePlus,
   RefreshCw,
   ScanLine,
   Search,
@@ -105,6 +104,7 @@ export function ExpiryPage() {
   const branchId = useAppStore((s) => s.context?.branch?.id)
 
   const [bucket, setBucket] = useState<BucketFilter>('all')
+  const [vault, setVault] = useState<'all' | 'pos_sale' | 'store' | 'expired_damaged'>('all')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<Set<number>>(new Set())
@@ -118,7 +118,7 @@ export function ExpiryPage() {
   )
 
   const batches = useQuery({
-    queryKey: ['expiry', 'batches', { branchId, bucket, search, page }],
+    queryKey: ['expiry', 'batches', { branchId, bucket, vault, search, page }],
     queryFn: () =>
       inventoryApi.batches({
         page,
@@ -126,6 +126,7 @@ export function ExpiryPage() {
         branch_id: branchId,
         search: search || undefined,
         bucket: bucket === 'all' ? undefined : bucket,
+        vault: vault === 'all' ? undefined : vault,
       }),
     placeholderData: (prev) => prev,
   })
@@ -150,18 +151,21 @@ export function ExpiryPage() {
       toast.error('Nothing to export')
       return
     }
-    const header = ['Product', 'SKU', 'Lot', 'EAN', 'Branch', 'Qty', 'Cost', 'Value', 'Expiry', 'Days', 'Bucket']
+    const header = ['Product', 'SKU', 'Batch No', 'PO Ref', 'Vault', 'EAN', 'Branch', 'Qty', 'Cost', 'Value', 'Expiry', 'Freshness', 'Days', 'Bucket']
     const lines = target.map((row) =>
       [
         row.product_name,
         row.sku,
         row.batch_number ?? '',
+        row.po_reference ?? '',
+        row.vault_label ?? '',
         row.barcode ?? '',
         row.branch_name ?? '',
         row.quantity_available,
         row.cost_price,
         row.value,
         row.expiry_date ?? '',
+        row.freshness_date ?? '',
         row.days_remaining ?? '',
         row.bucket,
       ]
@@ -195,27 +199,17 @@ export function ExpiryPage() {
 
       <PolicyBanner />
 
-      <ActionStrip
-        onIntake={() => navigate('/suppliers/purchasing')}
-        onSweep={() => batches.refetch()}
-        onQuarantine={() => {
-          setPage(1)
-          setBucket('expired')
-        }}
-        onInventory={() => navigate('/stock/inventory')}
-      />
-
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             defaultValue={search}
             onChange={(event) => searchDebounced.current(event.target.value)}
-            placeholder="Search product, SKU or barcode…"
+            placeholder="Search product, SKU, Batch No or PO…"
             className="h-11 rounded-xl pl-10 pr-16"
           />
           <span className="absolute right-3 top-1/2 -translate-y-1/2 rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-            LOT
+            BATCH
           </span>
         </div>
         <Button variant="secondary" size="icon" aria-label="Scan barcode" onClick={() => setScannerOpen(true)}>
@@ -231,6 +225,30 @@ export function ExpiryPage() {
           setBucket(next)
         }}
       />
+
+      <div className="visible-x-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
+        <span className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Vault</span>
+        {([
+          { key: 'all', label: 'All vaults' },
+          { key: 'pos_sale', label: 'POS / SALE' },
+          { key: 'store', label: 'Store' },
+          { key: 'expired_damaged', label: 'Expired / Damaged' },
+        ] as const).map((option) => (
+          <button
+            key={option.key}
+            type="button"
+            onClick={() => { setPage(1); setVault(option.key) }}
+            className={cn(
+              'shrink-0 rounded-full border px-3 py-1 font-mono text-[10px] transition-colors',
+              vault === option.key
+                ? 'border-primary bg-primary/15 text-primary'
+                : 'border-border bg-surface-elevated text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
 
       {summary && <DistributionBar summary={summary} />}
 
@@ -414,46 +432,9 @@ function PolicyBanner() {
           </button>
         </div>
         <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-          Rule: &lt;90d monitor → &lt;30d priority FEFO → &lt;7d urgent dispatch → expired quarantine &amp; write-off.
+          Per PO item batch (auto Batch No with expiry / freshness): &lt;90d monitor → &lt;30d priority FEFO → &lt;7d urgent dispatch → expired quarantine.
         </p>
       </div>
-    </div>
-  )
-}
-
-function ActionStrip({
-  onIntake,
-  onSweep,
-  onQuarantine,
-  onInventory,
-}: {
-  onIntake: () => void
-  onSweep: () => void
-  onQuarantine: () => void
-  onInventory: () => void
-}) {
-  const actions = [
-    { label: '+ Intake Batch', icon: PackagePlus, onClick: onIntake, tone: 'bg-primary text-primary-foreground' },
-    { label: 'Risk Sweep', icon: RefreshCw, onClick: onSweep, tone: 'text-foreground' },
-    { label: 'Quarantine Log', icon: XCircle, onClick: onQuarantine, tone: 'text-destructive' },
-    { label: 'Inventory Hub', icon: Boxes, onClick: onInventory, tone: 'text-foreground' },
-  ]
-  return (
-    <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1">
-      {actions.map((action) => (
-        <button
-          key={action.label}
-          type="button"
-          onClick={action.onClick}
-          className={cn(
-            'flex shrink-0 items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-xs font-semibold transition-colors active:scale-95',
-            action.tone.includes('bg-primary') ? action.tone + ' border-transparent shadow-sm' : 'bg-surface-elevated hover:bg-surface-sunken ' + action.tone,
-          )}
-        >
-          <action.icon className="h-4 w-4" />
-          {action.label}
-        </button>
-      ))}
     </div>
   )
 }
@@ -553,11 +534,17 @@ function BatchCard({
                 Freshness overdue
               </span>
             )}
+            {row.vault_label && (
+              <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-primary">
+                {row.vault_label}
+              </span>
+            )}
             {row.branch_name && <span className="font-mono text-[10px] text-muted-foreground">{row.branch_name}</span>}
           </div>
           <h3 className="mt-1 truncate text-sm font-semibold text-foreground">{row.product_name}</h3>
           <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
-            SKU: {row.sku || '—'} • Lot: {row.batch_number ?? '—'}
+            SKU: {row.sku || '—'} • Batch: {row.batch_number ?? '—'}
+            {row.po_reference ? ` • PO: ${row.po_reference}` : ''}
             {row.barcode ? ` • EAN: ${row.barcode}` : ''}
           </p>
         </div>
@@ -604,11 +591,15 @@ function BatchCard({
         </span>
       </div>
 
-      {row.freshness_days != null && (
+      {(row.freshness_days != null || row.freshness_date != null) && (
         <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg bg-surface-sunken px-2.5 py-1.5 font-mono text-[10px]">
           <span className={row.freshness_expired ? 'text-warning' : 'text-muted-foreground'}>
-            Freshness {row.freshness_days}d
-            {row.freshness_expiry_date ? ` • good until ${formatDate(row.freshness_expiry_date)}` : ''}
+            {row.freshness_date
+              ? `PO freshness ${formatDate(row.freshness_date)}`
+              : `Freshness ${row.freshness_days}d`}
+            {row.freshness_expiry_date && row.freshness_expiry_date !== row.freshness_date
+              ? ` • good until ${formatDate(row.freshness_expiry_date)}`
+              : ''}
           </span>
           <span className="shrink-0 text-muted-foreground">
             {row.days_to_freshness_expiry == null

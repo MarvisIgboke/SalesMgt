@@ -33,7 +33,12 @@ import {
   type ProductInput,
 } from '@/lib/api/endpoints/products'
 import { departmentsApi } from '@/lib/api/endpoints/departments'
-import { inventoryApi } from '@/lib/api/endpoints/inventory'
+import {
+  vaultApi,
+  type VaultAllProductRow,
+  type VaultKey,
+  type VaultStat,
+} from '@/lib/api/endpoints/vaults'
 import { ScannerDialog } from '@/features/pos/scanner-dialog'
 import { useAppStore } from '@/stores/app'
 import { Pagination } from '@/components/common/pagination'
@@ -77,15 +82,11 @@ import { usePermissions } from '@/lib/use-permissions'
 
 type CatalogView = 'catalog' | 'categories' | 'brands'
 
-const STOCK_META: Record<
-  string,
-  { label: string; dot: string; variant: 'success' | 'warning' | 'destructive' | 'muted' }
-> = {
-  in_stock: { label: 'In Stock', dot: 'bg-success', variant: 'success' },
-  low: { label: 'Low Stock', dot: 'bg-warning', variant: 'warning' },
-  out_of_stock: { label: 'Out of Stock', dot: 'bg-destructive', variant: 'destructive' },
-  untracked: { label: 'Not Stocked', dot: 'bg-muted-foreground', variant: 'muted' },
-}
+const VAULT_TABS: Array<{ key: VaultKey; short: string }> = [
+  { key: 'pos_sale', short: 'POS / SALE' },
+  { key: 'store', short: 'Store' },
+  { key: 'expired_damaged', short: 'Expired / Damaged' },
+]
 
 interface ProductFormState {
   name: string
@@ -241,9 +242,11 @@ export function ProductsPage() {
   const [importDepartment, setImportDepartment] = useState('')
   const [importResult, setImportResult] = useState<{ imported: number; failed: number; errors: string[] } | null>(null)
 
-  const dashboard = useQuery({
-    queryKey: ['inventory', 'dashboard', { branchId }],
-    queryFn: () => inventoryApi.dashboard({ branch_id: branchId }),
+  const [vaultFilter, setVaultFilter] = useState<VaultKey>('pos_sale')
+
+  const vaultDashboard = useQuery({
+    queryKey: ['vaults', 'dashboard', { branchId }],
+    queryFn: () => vaultApi.dashboard({ branch_id: branchId }),
     placeholderData: (prev) => prev,
   })
 
@@ -281,7 +284,19 @@ export function ProductsPage() {
 
   const rows = useMemo(() => data?.data ?? [], [data])
   const meta = data?.meta
-  const stats = dashboard.data?.data
+  const vaultStats = vaultDashboard.data?.data.stats[vaultFilter]
+  const vaultProducts = useMemo(() => vaultDashboard.data?.data.all_products ?? [], [vaultDashboard.data])
+  const vaultQtysByProduct = useMemo(() => {
+    const map = new Map<number, Record<VaultKey, number>>()
+    for (const row of vaultProducts) {
+      const current = map.get(row.product_id) ?? { pos_sale: 0, store: 0, expired_damaged: 0 }
+      current.pos_sale += row.by_vault.pos_sale ?? 0
+      current.store += row.by_vault.store ?? 0
+      current.expired_damaged += row.by_vault.expired_damaged ?? 0
+      map.set(row.product_id, current)
+    }
+    return map
+  }, [vaultProducts])
 
   const selectedRows = useMemo(() => rows.filter((row) => selected.has(row.id)), [rows, selected])
 
@@ -414,7 +429,14 @@ export function ProductsPage() {
 
       {view === 'catalog' && (
         <>
-          <CatalogStats stats={stats} loading={dashboard.isLoading} errored={dashboard.isError} />
+          <CatalogStats
+            vault={vaultFilter}
+            onVaultChange={setVaultFilter}
+            stats={vaultStats}
+            products={vaultProducts}
+            loading={vaultDashboard.isLoading}
+            errored={vaultDashboard.isError}
+          />
 
           <CatalogSearch
             onSearch={(value) => {
@@ -509,6 +531,7 @@ export function ProductsPage() {
                   <ProductCard
                     key={product.id}
                     product={product}
+                    vaultQtys={vaultQtysByProduct.get(product.id)}
                     selected={selected.has(product.id)}
                     canEdit={canEdit}
                     canDelete={canDelete}
@@ -792,25 +815,26 @@ function CatalogHeader({
 }
 
 function CatalogStats({
+  vault,
+  onVaultChange,
   stats,
+  products,
   loading,
   errored,
 }: {
-  stats?: {
-    total_sku: number
-    total_units: number
-    inventory_value: number
-    low_stock_count: number
-    out_of_stock_count: number
-    damaged_count: number
-    expired_count: number
-  }
+  vault: VaultKey
+  onVaultChange: (vault: VaultKey) => void
+  stats?: VaultStat
+  products: VaultAllProductRow[]
   loading: boolean
   errored: boolean
 }) {
-  const totalSku = stats?.total_sku ?? 0
-  const low = stats?.low_stock_count ?? 0
-  const out = stats?.out_of_stock_count ?? 0
+  const totalSku = stats?.product_count ?? 0
+  const low = products.filter((row) => {
+    const qty = row.by_vault[vault] ?? 0
+    return qty > 0 && row.low_stock_threshold != null && qty <= row.low_stock_threshold
+  }).length
+  const out = products.filter((row) => (row.by_vault[vault] ?? 0) <= 0).length
   const inStock = Math.max(0, totalSku - low - out)
   const inStockPct = totalSku > 0 ? Math.round((inStock / totalSku) * 100) : 0
 
@@ -818,9 +842,9 @@ function CatalogStats({
     loading ? '—' : errored ? 'n/a' : format(n)
 
   const tiles = [
-    { label: 'Active SKUs', value: value(totalSku, formatNumber), tone: 'text-foreground' },
-    { label: 'Low Stock', value: value(low, formatNumber), tone: 'text-warning' },
-    { label: 'Valuation', value: value(stats?.inventory_value ?? 0, formatCurrency), tone: 'text-primary' },
+    { label: 'Products', value: value(totalSku, formatNumber), tone: 'text-foreground' },
+    { label: 'Units', value: value(stats?.quantity ?? 0, formatNumber), tone: 'text-warning' },
+    { label: 'Valuation', value: value(stats?.amount ?? 0, formatCurrency), tone: 'text-primary' },
   ]
 
   const kpis = [
@@ -848,8 +872,8 @@ function CatalogStats({
     {
       icon: Hourglass,
       tone: 'text-warning',
-      value: value(stats?.expired_count ?? 0, formatNumber),
-      sub: 'Expiring',
+      value: value(stats?.expiring_batches ?? 0, formatNumber),
+      sub: `${formatNumber(stats?.expiring_qty ?? 0)} units`,
       label: '< 30d',
     },
   ]
@@ -863,6 +887,24 @@ function CatalogStats({
         <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-success">
           <span className="h-2 w-2 rounded-full bg-success" /> Ledger synced
         </span>
+      </div>
+
+      <div className="visible-x-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        {VAULT_TABS.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => onVaultChange(tab.key)}
+            className={cn(
+              'shrink-0 rounded-lg px-2.5 py-1 font-mono text-[10px] transition-colors',
+              vault === tab.key
+                ? 'bg-primary text-primary-foreground'
+                : 'bg-surface hover:bg-surface-sunken text-muted-foreground',
+            )}
+          >
+            {tab.short}
+          </button>
+        ))}
       </div>
 
       <div className="grid grid-cols-3 gap-2">
@@ -998,6 +1040,7 @@ function CategoryChips({
 
 function ProductCard({
   product,
+  vaultQtys,
   selected,
   canEdit,
   canDelete,
@@ -1008,6 +1051,7 @@ function ProductCard({
   onDelete,
 }: {
   product: Product
+  vaultQtys?: Record<VaultKey, number>
   selected: boolean
   canEdit: boolean
   canDelete: boolean
@@ -1017,7 +1061,6 @@ function ProductCard({
   onBarcodes: () => void
   onDelete: () => void
 }) {
-  const status = STOCK_META[product.stock_status ?? 'untracked'] ?? STOCK_META.untracked
   const threshold = product.low_stock_threshold ?? null
   const margin =
     product.selling_price > 0
@@ -1058,10 +1101,6 @@ function ProductCard({
             <span className="truncate font-mono text-[11px] text-primary">
               {product.sku || `#${product.id}`}
             </span>
-            <Badge variant={status.variant} className="shrink-0 gap-1">
-              <span className={cn('h-1.5 w-1.5 rounded-full', status.dot)} />
-              {status.label}
-            </Badge>
           </div>
           <p className="mt-0.5 truncate text-sm font-semibold text-foreground">{product.name}</p>
           <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -1091,26 +1130,31 @@ function ProductCard({
       </div>
 
       <div className="rounded-lg bg-surface-sunken p-3">
-        {product.stock_tracked ? (
-          <>
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] text-muted-foreground">
-                ON HAND:{' '}
-                <strong className="text-sm font-semibold text-foreground">
-                  {formatNumber(product.stock_qty ?? 0)} {product.unit ?? 'units'}
-                </strong>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <span className="truncate font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+            Inventory by vault · {product.unit ?? 'units'}
+          </span>
+          <span className="shrink-0 text-[10px] text-muted-foreground">
+            Reorder: {threshold ?? '—'}
+          </span>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {VAULT_TABS.map((tab) => (
+            <div key={tab.key} className="rounded-md bg-surface p-2 text-center">
+              <span className="block truncate font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                {tab.short}
               </span>
-              <span className="text-[11px] text-muted-foreground">
-                Reorder: {threshold ?? '—'}
+              <span
+                className={cn(
+                  'mt-0.5 block font-mono text-xs font-bold tabular-nums',
+                  tab.key === 'pos_sale' ? 'text-primary' : tab.key === 'store' ? 'text-success' : 'text-warning',
+                )}
+              >
+                {formatNumber(vaultQtys?.[tab.key] ?? 0)}
               </span>
             </div>
-            <StockBar qty={product.stock_qty ?? 0} threshold={threshold} />
-          </>
-        ) : (
-          <p className="text-[11px] text-muted-foreground">
-            No inventory records at this branch yet.
-          </p>
-        )}
+          ))}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
@@ -1213,19 +1257,6 @@ function ProductCard({
         </DropdownMenu>
       </div>
     </Card>
-  )
-}
-
-function StockBar({ qty, threshold }: { qty: number; threshold: number | null }) {
-  const target = Math.max(threshold ?? 0, 1) * 2
-  const pct = Math.max(2, Math.min(100, Math.round((qty / target) * 100)))
-  const color =
-    qty <= 0 ? 'bg-destructive' : threshold !== null && qty <= threshold ? 'bg-warning' : 'bg-success'
-
-  return (
-    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
-      <div className={cn('h-full', color)} style={{ width: `${pct}%` }} />
-    </div>
   )
 }
 
@@ -1544,36 +1575,6 @@ function ProductEditorDialog({
               </div>
               <Switch checked={form.is_active} onCheckedChange={(next) => set({ is_active: next })} />
             </div>
-          </div>
-
-          <div className="grid gap-2">
-            <Label htmlFor="product-expiry">Expiry date</Label>
-            <Input
-              id="product-expiry"
-              type="date"
-              value={form.expiry_date}
-              onChange={(e) => set({ expiry_date: e.target.value })}
-            />
-            <p className="text-xs text-muted-foreground">
-              Drives the Expiry Manager. Leave blank for non-perishable items.
-            </p>
-          </div>
-
-          <div className="grid gap-2">
-            <Label htmlFor="product-freshness-days">Freshness window (days)</Label>
-            <Input
-              id="product-freshness-days"
-              type="number"
-              min={1}
-              max={3650}
-              value={form.freshness_days}
-              onChange={(e) => set({ freshness_days: e.target.value })}
-              placeholder="e.g. 10"
-            />
-            <p className="text-xs text-muted-foreground">
-              Counts from the date stock was received. Products past this window appear as overdue in the Expiry
-              Manager and raise a notification.
-            </p>
           </div>
 
           {!product && (

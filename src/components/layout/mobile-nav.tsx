@@ -21,7 +21,7 @@ interface MobileTab {
 const tabs: MobileTab[] = [
   { label: 'Sales', path: '/sales/history', icon: ReceiptText, permissions: ['sales.view'] },
   { label: 'Shifts', path: '/staff/shifts', icon: Clock, permissions: ['shifts.view', 'shifts.operate'] },
-  { label: 'Inventory', path: '/stock/inventory', icon: Package, permissions: ['inventory.view'] },
+  { label: 'Vaults', path: '/stock/vaults', icon: Package, permissions: ['vault.view', 'inventory.view'] },
 ]
 
 export function MobileNav() {

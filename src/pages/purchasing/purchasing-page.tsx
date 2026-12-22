@@ -80,6 +80,8 @@ interface OrderLine {
   productId: string
   quantity: string
   unitCost: string
+  expiryDate: string
+  freshnessDate: string
 }
 
 const PIPELINE_STAGES = ['Approved', 'Dispatched', 'GRN Dock', 'Stocked'] as const
@@ -1435,6 +1437,8 @@ function OrderDetailDialog({
               <TableHeader>
                 <TableRow>
                   <TableHead>Item</TableHead>
+                  <TableHead>Batch No</TableHead>
+                  <TableHead>Expiry / Freshness</TableHead>
                   <TableHead className="text-right">Qty</TableHead>
                   <TableHead className="text-right">Unit cost</TableHead>
                   <TableHead className="text-right">Line total</TableHead>
@@ -1444,6 +1448,11 @@ function OrderDetailDialog({
                 {(detail.items ?? []).map((item) => (
                   <TableRow key={item.id}>
                     <TableCell className="font-medium">{item.product_name ?? `Product #${item.product_id}`}</TableCell>
+                    <TableCell className="font-mono text-[10px]">{item.batch_number ?? '—'}</TableCell>
+                    <TableCell className="font-mono text-[10px]">
+                      {item.expiry_date ? `Exp ${formatDate(item.expiry_date)}` : '—'}
+                      {item.freshness_date ? ` · Fresh ${formatDate(item.freshness_date)}` : ''}
+                    </TableCell>
                     <TableCell className="text-right font-mono">{formatNumber(item.quantity)}</TableCell>
                     <TableCell className="text-right font-mono">{formatCurrency(item.unit_cost)}</TableCell>
                     <TableCell className="text-right font-mono font-bold">{formatCurrency(item.line_total)}</TableCell>
@@ -1521,7 +1530,7 @@ function OrderDialog({
   const [expectedAt, setExpectedAt] = useState('')
   const [notes, setNotes] = useState('')
   const [lines, setLines] = useState<OrderLine[]>([
-    { key: 1, productId: '', quantity: '1', unitCost: '' },
+    { key: 1, productId: '', quantity: '1', unitCost: '', expiryDate: '', freshnessDate: '' },
   ])
   const [evidences, setEvidences] = useState<File[]>([])
   const [destination, setDestination] = useState<'direct' | 'store'>('direct')
@@ -1547,7 +1556,7 @@ function OrderDialog({
   const addLine = () => {
     setLines((prev) => [
       ...prev,
-      { key: nextKey.current++, productId: '', quantity: '1', unitCost: '' },
+      { key: nextKey.current++, productId: '', quantity: '1', unitCost: '', expiryDate: '', freshnessDate: '' },
     ])
   }
 
@@ -1575,6 +1584,8 @@ function OrderDialog({
         product_id: Number(line.productId),
         quantity: Number(line.quantity) || 1,
         unit_cost: line.unitCost ? Number(line.unitCost) : undefined,
+        expiry_date: line.expiryDate || undefined,
+        freshness_date: line.freshnessDate || undefined,
       })),
       notes: notes.trim() || undefined,
       destination,
@@ -1639,10 +1650,13 @@ function OrderDialog({
 
           <div className="grid gap-2">
             <Label>Items</Label>
+            <p className="font-mono text-[10px] text-muted-foreground">
+              Batch No is auto-generated per item (BAT-YYYYMMDD-####) and follows the stock into its vault.
+            </p>
             <div className="grid gap-3 rounded-xl border border-border/70 p-3">
               {lines.map((line) => (
                 <div key={line.key} className="grid grid-cols-12 items-end gap-2">
-                  <div className="col-span-6 grid gap-1">
+                  <div className="col-span-4 grid gap-1">
                     <Label className="text-[11px] text-muted-foreground">Product</Label>
                     <Select
                       value={line.productId}
@@ -1669,7 +1683,7 @@ function OrderDialog({
                       onChange={(e) => updateLine(line.key, { quantity: e.target.value })}
                     />
                   </div>
-                  <div className="col-span-3 grid gap-1">
+                  <div className="col-span-2 grid gap-1">
                     <Label className="text-[11px] text-muted-foreground">Unit cost</Label>
                     <Input
                       type="number"
@@ -1679,16 +1693,23 @@ function OrderDialog({
                       placeholder="0.00"
                     />
                   </div>
-                  <div className="col-span-1 flex justify-end">
+                  <div className="col-span-2 grid gap-1">
+                    <Label className="text-[11px] text-muted-foreground">Expiry date</Label>
+                    <Input type="date" value={line.expiryDate} onChange={(e) => updateLine(line.key, { expiryDate: e.target.value })} />
+                  </div>
+                  <div className="col-span-2 grid gap-1">
+                    <Label className="text-[11px] text-muted-foreground">Freshness date</Label>
+                    <Input type="date" value={line.freshnessDate} onChange={(e) => updateLine(line.key, { freshnessDate: e.target.value })} />
+                  </div>
+                  <div className="col-span-12 flex justify-end">
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon-sm"
+                      size="sm"
                       disabled={lines.length === 1}
                       onClick={() => removeLine(line.key)}
                     >
-                      <span className="sr-only">Remove line</span>
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-3.5 w-3.5" /> Remove line
                     </Button>
                   </div>
                 </div>

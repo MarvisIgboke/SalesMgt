@@ -376,6 +376,9 @@ export function purchaseOrderLines(order: PurchaseOrder, meta: AccountingDocumen
       formatNumber(item.unit_cost).padStart(12) +
       formatNumber(item.line_total).padStart(12),
     )
+    if (item.batch_number || item.expiry_date || item.freshness_date) {
+      lines.push(`   Batch ${item.batch_number ?? '—'}${item.expiry_date ? ` · Exp ${formatDate(item.expiry_date)}` : ''}${item.freshness_date ? ` · Fresh ${formatDate(item.freshness_date)}` : ''}`)
+    }
   })
 
   lines.push('-'.repeat(WIDTH))

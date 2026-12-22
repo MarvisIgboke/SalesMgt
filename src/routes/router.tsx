@@ -34,8 +34,8 @@ const CatalogPage = lazy(() =>
 const DepartmentsPage = lazy(() =>
   import('@/pages/departments/departments-page').then((m) => ({ default: m.DepartmentsPage })),
 )
-const InventoryPage = lazy(() =>
-  import('@/pages/inventory/inventory-page').then((m) => ({ default: m.InventoryPage })),
+const VaultDashboardPage = lazy(() =>
+  import('@/pages/vaults/vault-dashboard-page').then((m) => ({ default: m.VaultDashboardPage })),
 )
 const StockTracePage = lazy(() =>
   import('@/pages/inventory/stock-trace-page').then((m) => ({ default: m.StockTracePage })),
@@ -224,9 +224,6 @@ const StaffEodPage = lazy(() =>
 const MiniPage = lazy(() =>
   import('@/pages/mini/mini-page').then((m) => ({ default: m.MiniPage })),
 )
-const StorePage = lazy(() =>
-  import('@/pages/store/store-page').then((m) => ({ default: m.StorePage })),
-)
 const HrPage = lazy(() =>
   import('@/pages/hr/hr-page').then((m) => ({ default: m.HrPage })),
 )
@@ -336,13 +333,14 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/stock/store',
+                path: '/stock/vaults',
                 element: (
                   <Page variant="cards">
-                    <StorePage />
+                    <VaultDashboardPage />
                   </Page>
                 ),
               },
+              { path: '/stock/store', element: <Navigate to="/stock/vaults" replace /> },
               {
                 path: '/staff/hr',
                 element: (
@@ -415,14 +413,7 @@ export const router = createBrowserRouter([
                   </Page>
                 ),
               },
-              {
-                path: '/stock/inventory',
-                element: (
-                  <Page variant="cards">
-                    <InventoryPage />
-                  </Page>
-                ),
-              },
+              { path: '/stock/inventory', element: <Navigate to="/stock/vaults" replace /> },
               {
                 path: '/stock/trace',
                 element: (
@@ -853,10 +844,10 @@ export const router = createBrowserRouter([
               { path: '/sales/:id', element: <LegacyRedirect to="/sales/history" /> },
               { path: '/sale-sessions/:id', element: <LegacyRedirect to="/sales/sessions" /> },
               { path: '/customer-receipts/:id', element: <LegacyRedirect to="/customers/receipts" /> },
-              { path: '/store', element: <Navigate to="/stock/store" replace /> },
+              { path: '/store', element: <Navigate to="/stock/vaults" replace /> },
               { path: '/products', element: <Navigate to="/stock/products" replace /> },
               { path: '/catalog', element: <Navigate to="/stock/catalog" replace /> },
-              { path: '/inventory', element: <Navigate to="/stock/inventory" replace /> },
+              { path: '/inventory', element: <Navigate to="/stock/vaults" replace /> },
               { path: '/inventory/trace', element: <Navigate to="/stock/trace" replace /> },
               { path: '/inventory/adjustments', element: <Navigate to="/stock/adjustments" replace /> },
               { path: '/inventory/expiry', element: <Navigate to="/stock/expiry" replace /> },

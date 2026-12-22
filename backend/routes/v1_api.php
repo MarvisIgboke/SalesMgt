@@ -57,6 +57,7 @@ use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\SupplierPayableController;
 use App\Http\Controllers\SupplierReportController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\VaultController;
 use App\Http\Controllers\WalletController;
 use Illuminate\Support\Facades\Route;
 
@@ -318,6 +319,12 @@ Route::get('/inventory/expired', [InventoryController::class, 'expired']);
 Route::get('/inventory/batches', [InventoryController::class, 'batches']);
 Route::get('/inventory/approvals', [InventoryController::class, 'approvals']);
 Route::post('/inventory/approvals/{adjustment}', [InventoryController::class, 'approve'])->whereNumber('adjustment');
+
+// Three-vault inventory (POS/SALE, Store, Expired/Damaged/Others).
+Route::get('/vaults/dashboard', [VaultController::class, 'dashboard']);
+Route::get('/vaults/transfers', [VaultController::class, 'transfers']);
+Route::post('/vaults/transfers', [VaultController::class, 'requestTransfer'])->middleware('idempotent');
+Route::post('/vaults/transfers/{transfer}/decide', [VaultController::class, 'decideTransfer'])->whereNumber('transfer');
 
 // Expiry.
 Route::get('/expiry/dashboard', [ExpiryController::class, 'dashboard']);

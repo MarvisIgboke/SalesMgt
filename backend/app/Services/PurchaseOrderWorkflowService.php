@@ -21,6 +21,7 @@ class PurchaseOrderWorkflowService
     public function __construct(
         private readonly InventoryService $inventory,
         private readonly StoreService $store,
+        private readonly BatchNumberGenerator $batchNumbers,
     ) {
     }
 
@@ -42,11 +43,24 @@ class PurchaseOrderWorkflowService
                 $unitCost = isset($item['unit_cost']) ? (float) $item['unit_cost'] : (float) $product->cost_price;
                 $quantity = (float) $item['quantity'];
                 $total += round($unitCost * $quantity, 2);
+                $manufacturing = ! empty($item['manufacturing_date']) ? Carbon::parse($item['manufacturing_date']) : null;
+                $expiry = ! empty($item['expiry_date'])
+                    ? Carbon::parse($item['expiry_date'])
+                    : ($product?->requires_expiry && $product->expiry_date !== null ? $product->expiry_date : null);
+                $freshness = ! empty($item['freshness_date'])
+                    ? Carbon::parse($item['freshness_date'])
+                    : ($product !== null && $product->freshness_days !== null
+                        ? ($manufacturing ?? now())->copy()->addDays((int) $product->freshness_days)
+                        : null);
                 $lines[] = [
                     'product_id' => (int) $item['product_id'],
                     'variant_id' => isset($item['variant_id']) ? (int) $item['variant_id'] : null,
                     'quantity' => $quantity,
                     'unit_cost' => $unitCost,
+                    'batch_number' => $this->batchNumbers->next(),
+                    'manufacturing_date' => $manufacturing,
+                    'expiry_date' => $expiry,
+                    'freshness_date' => $freshness,
                 ];
             }
 
@@ -221,6 +235,9 @@ class PurchaseOrderWorkflowService
                         'product_id' => (int) $product->id,
                         'quantity' => $quantity,
                         'unit_cost' => (float) str_replace(',', '', $record['unit_cost'] ?? (string) $product->cost_price),
+                        'manufacturing_date' => $record['manufacturing_date'] ?? null,
+                        'expiry_date' => $record['expiry_date'] ?? null,
+                        'freshness_date' => $record['freshness_date'] ?? null,
                     ];
                 }
 
@@ -266,6 +283,8 @@ class PurchaseOrderWorkflowService
                 'variant_id' => $item->variant_id,
                 'quantity' => (float) $item->quantity,
                 'cost_price' => (float) $item->unit_cost,
+                'batch_number' => $item->batch_number,
+                'expiry_date' => $item->expiry_date,
             ]);
 
             $this->inventory->receive(
@@ -274,11 +293,14 @@ class PurchaseOrderWorkflowService
                 $item->variant_id,
                 (float) $item->quantity,
                 (float) $item->unit_cost,
-                null,
-                null,
+                $item->batch_number,
+                $item->expiry_date,
                 $order->supplier_id,
                 $receipt->reference,
                 $userId,
+                'pos_sale',
+                $item->freshness_date,
+                $item->manufacturing_date,
             );
         }
     }

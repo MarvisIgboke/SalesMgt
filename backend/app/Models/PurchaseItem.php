@@ -9,6 +9,7 @@ class PurchaseItem extends Model
 {
     protected $fillable = [
         'purchase_order_id', 'product_id', 'variant_id', 'quantity', 'unit_cost',
+        'batch_number', 'manufacturing_date', 'expiry_date', 'freshness_date',
     ];
 
     protected function casts(): array
@@ -16,6 +17,9 @@ class PurchaseItem extends Model
         return [
             'quantity' => 'float',
             'unit_cost' => 'float',
+            'manufacturing_date' => 'date',
+            'expiry_date' => 'date',
+            'freshness_date' => 'date',
         ];
     }
 

@@ -11,9 +11,9 @@ class StockBatch extends Model
     use BelongsToBusiness;
 
     protected $fillable = [
-        'business_id', 'branch_id', 'product_id', 'variant_id', 'supplier_id',
-        'batch_number', 'manufacturing_date', 'expiry_date', 'quantity_received',
-        'quantity_available', 'cost_price', 'status',
+        'business_id', 'branch_id', 'vault', 'product_id', 'variant_id', 'supplier_id',
+        'batch_number', 'manufacturing_date', 'expiry_date', 'freshness_date',
+        'quantity_received', 'quantity_available', 'cost_price', 'status',
     ];
 
     protected function casts(): array
@@ -21,6 +21,7 @@ class StockBatch extends Model
         return [
             'manufacturing_date' => 'date',
             'expiry_date' => 'date',
+            'freshness_date' => 'date',
             'quantity_received' => 'float',
             'quantity_available' => 'float',
             'cost_price' => 'float',
@@ -49,11 +50,14 @@ class StockBatch extends Model
 
     public function daysRemaining(): ?int
     {
-        if ($this->expiry_date === null) {
+        $dates = array_filter([$this->expiry_date, $this->freshness_date]);
+        if ($dates === []) {
             return null;
         }
 
-        return (int) now()->startOfDay()->diffInDays($this->expiry_date->startOfDay(), false);
+        $soonest = collect($dates)->min(fn ($date) => $date->startOfDay());
+
+        return (int) now()->startOfDay()->diffInDays($soonest, false);
     }
 
     public function expiryStatus(): string

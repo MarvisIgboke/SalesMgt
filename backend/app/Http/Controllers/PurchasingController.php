@@ -199,6 +199,9 @@ class PurchasingController extends Controller
             'items.*.variant_id' => ['nullable', 'integer'],
             'items.*.quantity' => ['required', 'numeric', 'min:0.001'],
             'items.*.unit_cost' => ['nullable', 'numeric', 'min:0'],
+            'items.*.manufacturing_date' => ['nullable', 'date'],
+            'items.*.expiry_date' => ['nullable', 'date'],
+            'items.*.freshness_date' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:255'],
             'destination' => ['nullable', 'in:direct,store'],
             'evidences' => ['nullable', 'array', 'max:5'],
@@ -474,6 +477,10 @@ class PurchasingController extends Controller
                 'quantity' => (float) $item->quantity,
                 'unit_cost' => (float) $item->unit_cost,
                 'line_total' => round((float) $item->quantity * (float) $item->unit_cost, 2),
+                'batch_number' => $item->batch_number,
+                'manufacturing_date' => $item->manufacturing_date?->toDateString(),
+                'expiry_date' => $item->expiry_date?->toDateString(),
+                'freshness_date' => $item->freshness_date?->toDateString(),
             ])->values()->all();
         } else {
             $items = $order->relationLoaded('items') ? $order->items : collect();

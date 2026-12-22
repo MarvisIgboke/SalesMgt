@@ -187,6 +187,10 @@ export interface ExpiryBatch {
   sku: string
   barcode?: string | null
   batch_number?: string | null
+  po_reference?: string | null
+  purchase_order_item_id?: number | null
+  vault?: string | null
+  vault_label?: string | null
   branch_id: number
   branch_name?: string | null
   supplier_name?: string | null
@@ -203,6 +207,7 @@ export interface ExpiryBatch {
   stocked_at?: string | null
   stock_age_days?: number | null
   freshness_days?: number | null
+  freshness_date?: string | null
   freshness_expiry_date?: string | null
   days_to_freshness_expiry?: number | null
   freshness_expired?: boolean
@@ -268,6 +273,7 @@ export const inventoryApi = {
     branch_id?: number
     search?: string
     bucket?: ExpiryRiskBucket
+    vault?: string
   }) => http.get<ExpiryBatchesResponse>('/inventory/batches', { params }),
 
   adjustments: (params?: {

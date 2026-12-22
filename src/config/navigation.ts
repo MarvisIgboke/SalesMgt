@@ -71,10 +71,9 @@ export const navSections: NavSection[] = [
     title: 'Stock / Store Mgt',
     items: [
       { label: 'Store Home', path: '/mini', icon: Store, section: 'stock', permissions: ['dashboard.view'], miniOnly: true },
-      { label: 'Central Store', path: '/stock/store', icon: Store, section: 'stock', permissions: ['store.view'] },
+      { label: 'Vault Dashboard', path: '/stock/vaults', icon: Boxes, section: 'stock', permissions: ['vault.view', 'inventory.view'], badge: { key: 'pendingInventory', variant: 'primary' } },
       { label: 'Products', path: '/stock/products', icon: Package, section: 'stock', permissions: ['products.view', 'sales.create'] },
       { label: 'Catalog', path: '/stock/catalog', icon: Tags, section: 'stock', permissions: ['products.view', 'products.create', 'products.edit'] },
-      { label: 'Inventory', path: '/stock/inventory', icon: Boxes, section: 'stock', permissions: ['inventory.view'], badge: { key: 'lowStock', variant: 'warning' } },
       { label: 'Adjust Audit Trail', path: '/stock/adjustments', icon: ClipboardList, section: 'stock', permissions: ['inventory.view'], badge: { key: 'pendingInventory', variant: 'primary' } },
       { label: 'Auditor Reports', path: '/stock/audits', icon: ClipboardCheck, section: 'stock', permissions: ['audit.view'] },
       { label: 'Stock Trace', path: '/stock/trace', icon: History, section: 'stock', permissions: ['inventory.view'] },
@@ -163,8 +162,8 @@ export const navSections: NavSection[] = [
 
 /** Paths kept when the business switches to mini store mode. */
 export const MINI_PATHS = [
-  '/mini', '/sales/pos', '/sales/history', '/stock/products', '/stock/store',
-  '/stock/inventory', '/customers', '/accounting/expenses', '/staff/eod',
+  '/mini', '/sales/pos', '/sales/history', '/stock/products', '/stock/vaults',
+  '/customers', '/accounting/expenses', '/staff/eod',
   '/reports/end-of-day', '/settings',
 ]
 

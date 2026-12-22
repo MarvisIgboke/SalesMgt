@@ -24,8 +24,10 @@ use Illuminate\Support\Facades\DB;
 
 class StoreService
 {
-    public function __construct(private readonly InventoryService $inventory)
-    {
+    public function __construct(
+        private readonly InventoryService $inventory,
+        private readonly VaultService $vaults,
+    ) {
     }
 
     public function ensureStore(): Store
@@ -89,6 +91,7 @@ class StoreService
         $items = $data['items'] ?? [];
         $supplierId = isset($data['supplier_id']) ? (int) $data['supplier_id'] : null;
         $orderId = isset($data['purchase_order_id']) ? (int) $data['purchase_order_id'] : null;
+        $branchId = (int) (DB::table('branches')->where('business_id', TenantContext::businessId())->orderBy('id')->value('id') ?? 0);
 
         if ($orderId !== null) {
             $order = PurchaseOrder::query()->findOrFail($orderId);
@@ -96,12 +99,17 @@ class StoreService
             if ($order->supplier_id !== null) {
                 $supplierId = (int) $order->supplier_id;
             }
+            $branchId = (int) $order->branch_id;
             if ($items === []) {
                 $items = $order->items->map(fn ($item) => [
                     'product_id' => $item->product_id,
                     'variant_id' => $item->variant_id,
                     'quantity' => $item->quantity,
                     'unit_cost' => $item->unit_cost,
+                    'batch_number' => $item->batch_number,
+                    'manufacturing_date' => $item->manufacturing_date?->toDateString(),
+                    'expiry_date' => $item->expiry_date?->toDateString(),
+                    'freshness_date' => $item->freshness_date?->toDateString(),
                 ])->all();
             }
         }
@@ -110,7 +118,7 @@ class StoreService
             throw new ApiException('NO_ITEMS', 'Add at least one received item.', 422);
         }
 
-        return DB::transaction(function () use ($user, $store, $data, $items, $supplierId, $orderId) {
+        return DB::transaction(function () use ($user, $store, $data, $items, $supplierId, $orderId, $branchId) {
             $receipt = StoreReceipt::create([
                 'business_id' => TenantContext::businessId(),
                 'store_id' => $store->id,
@@ -132,6 +140,27 @@ class StoreService
                     throw new ApiException('INVALID_QUANTITY', 'Received quantities must be greater than zero.', 422);
                 }
 
+                $expiry = ! empty($item['expiry_date']) ? Carbon::parse($item['expiry_date']) : null;
+                $freshness = ! empty($item['freshness_date']) ? Carbon::parse($item['freshness_date']) : null;
+                $manufacturing = ! empty($item['manufacturing_date']) ? Carbon::parse($item['manufacturing_date']) : null;
+
+                $batch = $this->inventory->receive(
+                    $branchId,
+                    $productId,
+                    $variantId,
+                    $quantity,
+                    $unitCost,
+                    ! empty($item['batch_number']) ? (string) $item['batch_number'] : null,
+                    $expiry,
+                    $supplierId,
+                    $receipt->reference,
+                    $user->id,
+                    'store',
+                    $freshness,
+                    $manufacturing,
+                    false,
+                );
+
                 StoreReceiptItem::create([
                     'business_id' => TenantContext::businessId(),
                     'store_receipt_id' => $receipt->id,
@@ -140,8 +169,8 @@ class StoreService
                     'quantity' => $quantity,
                     'unit_cost' => $unitCost,
                     'line_total' => round($quantity * $unitCost, 2),
-                    'batch_number' => $item['batch_number'] ?? null,
-                    'expiry_date' => $item['expiry_date'] ?? null,
+                    'batch_number' => $batch->batch_number,
+                    'expiry_date' => $expiry,
                 ]);
 
                 $row = $this->stockRow($store, $productId, $variantId);
@@ -272,7 +301,17 @@ class StoreService
                             'store_requisition_id' => $requisition->id,
                         ], $user);
 
-                    // Update branch stock so the products appear on that branch's POS.
+                    // Move the exact batches from the Store vault into the POS/SALE vault.
+                    $this->vaults->issueStoreToPos(
+                        (int) $requisition->branch_id,
+                        (int) $item->product_id,
+                        $item->variant_id === null ? null : (int) $item->variant_id,
+                        $approved,
+                        $requisition->reference,
+                        (int) $user->id,
+                    );
+
+                    // Keep the branch-level POS balance in sync (vault transactions already recorded).
                     $this->inventory->move(
                         (int) $requisition->branch_id,
                         (int) $item->product_id,
@@ -283,6 +322,8 @@ class StoreService
                         $requisition->reference,
                         null,
                         $user->id,
+                        'pos_sale',
+                        false,
                     );
                 }
                 if ($approved < (float) $item->requested_qty - 0.001) {

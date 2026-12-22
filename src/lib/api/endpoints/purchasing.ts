@@ -42,13 +42,25 @@ export interface PurchaseOrderLine {
   quantity: number
   unit_cost: number
   line_total: number
+  batch_number?: string | null
+  manufacturing_date?: string | null
+  expiry_date?: string | null
+  freshness_date?: string | null
 }
 
 export interface PurchaseOrderInput {
   supplier_id?: number
   branch_id: number
   expected_at?: string
-  items: Array<{ product_id: number; quantity: number; unit_cost?: number; variant_id?: number }>
+  items: Array<{
+    product_id: number
+    quantity: number
+    unit_cost?: number
+    variant_id?: number
+    manufacturing_date?: string
+    expiry_date?: string
+    freshness_date?: string
+  }>
   notes?: string
   destination?: 'direct' | 'store'
   evidences?: File[]

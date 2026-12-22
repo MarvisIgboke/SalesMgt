@@ -53,7 +53,9 @@ class StoreController extends Controller
             'items.*.quantity' => ['required_with:items', 'numeric', 'min:0.01'],
             'items.*.unit_cost' => ['nullable', 'numeric', 'min:0'],
             'items.*.batch_number' => ['nullable', 'string', 'max:80'],
+            'items.*.manufacturing_date' => ['nullable', 'date'],
             'items.*.expiry_date' => ['nullable', 'date'],
+            'items.*.freshness_date' => ['nullable', 'date'],
         ]);
 
         return ApiResponse::success(

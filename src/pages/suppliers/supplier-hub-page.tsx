@@ -95,8 +95,8 @@ export function SupplierHubPage() {
   const [poBranch, setPoBranch] = useState('')
   const [poExpected, setPoExpected] = useState('')
   const [poNotes, setPoNotes] = useState('')
-  const [poLines, setPoLines] = useState<Array<{ key: number; productId: string; quantity: string; unitCost: string }>>([
-    { key: 1, productId: '', quantity: '1', unitCost: '' },
+  const [poLines, setPoLines] = useState<Array<{ key: number; productId: string; quantity: string; unitCost: string; expiryDate: string; freshnessDate: string }>>([
+    { key: 1, productId: '', quantity: '1', unitCost: '', expiryDate: '', freshnessDate: '' },
   ])
   const [poEvidences, setPoEvidences] = useState<File[]>([])
   const [poDestination, setPoDestination] = useState<'direct' | 'store'>('direct')
@@ -167,6 +167,8 @@ export function SupplierHubPage() {
         product_id: Number(line.productId),
         quantity: Number(line.quantity) || 1,
         unit_cost: line.unitCost ? Number(line.unitCost) : undefined,
+        expiry_date: line.expiryDate || undefined,
+        freshness_date: line.freshnessDate || undefined,
       })),
       evidences: poEvidences.length > 0 ? poEvidences : undefined,
     }),
@@ -174,7 +176,7 @@ export function SupplierHubPage() {
       toast.success('Purchase order created')
       setPoDialogOpen(false)
       setPoSupplier(''); setPoExpected(''); setPoNotes(''); setPoEvidences([]); setPoDestination('direct')
-      setPoLines([{ key: 1, productId: '', quantity: '1', unitCost: '' }])
+      setPoLines([{ key: 1, productId: '', quantity: '1', unitCost: '', expiryDate: '', freshnessDate: '' }])
       reload()
     },
     onError: (error) => toast.error('Could not create purchase order', {
@@ -578,11 +580,17 @@ export function SupplierHubPage() {
                 <Label>Items</Label>
                 <Button variant="ghost" size="sm" onClick={() => setPoLines((prev) => [
                   ...prev,
-                  { key: Date.now(), productId: '', quantity: '1', unitCost: '' },
+                  { key: Date.now(), productId: '', quantity: '1', unitCost: '', expiryDate: '', freshnessDate: '' },
                 ])}><Plus className="h-3.5 w-3.5" /> Add line</Button>
               </div>
+              <p className="font-mono text-[10px] text-muted-foreground">
+                Batch No is auto-generated for each PO item (BAT-YYYYMMDD-####) and carried into its vault stock.
+              </p>
+              <div className="hidden grid-cols-[1.2fr_70px_90px_128px_128px] gap-2 px-1 font-mono text-[9px] uppercase tracking-wider text-muted-foreground md:grid">
+                <span>Product</span><span>Qty</span><span>Cost</span><span>Expiry date</span><span>Freshness date</span>
+              </div>
               {poLines.map((line, index) => (
-                <div key={line.key} className="grid grid-cols-[1fr_80px_110px] gap-2">
+                <div key={line.key} className="grid gap-2 md:grid-cols-[1.2fr_70px_90px_128px_128px]">
                   <select
                     value={line.productId}
                     onChange={(event) => setPoLines((prev) => prev.map((item) =>
@@ -612,11 +620,25 @@ export function SupplierHubPage() {
                     onChange={(event) => setPoLines((prev) => prev.map((item) =>
                       item.key === line.key ? { ...item, unitCost: event.target.value } : item))}
                   />
+                  <Input
+                    type="date"
+                    value={line.expiryDate}
+                    title="Expiry date"
+                    onChange={(event) => setPoLines((prev) => prev.map((item) =>
+                      item.key === line.key ? { ...item, expiryDate: event.target.value } : item))}
+                  />
+                  <Input
+                    type="date"
+                    value={line.freshnessDate}
+                    title="Freshness date"
+                    onChange={(event) => setPoLines((prev) => prev.map((item) =>
+                      item.key === line.key ? { ...item, freshnessDate: event.target.value } : item))}
+                  />
                   {poLines.length > 1 && (
                     <button
                       type="button"
                       onClick={() => setPoLines((prev) => prev.filter((item) => item.key !== line.key))}
-                      className="col-span-3 text-left text-[10px] text-destructive"
+                      className="col-span-full text-left text-[10px] text-destructive"
                     >
                       Remove line {index + 1}
                     </button>
@@ -731,11 +753,16 @@ export function SupplierHubPage() {
                 <Button variant="outline" size="sm" onClick={() => void exportPoImage(drawer.order)}><ImageIcon className="h-4 w-4" /> Image</Button>
               </div>
               <Table>
-                <TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Total</TableHead></TableRow></TableHeader>
+                <TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Batch No</TableHead><TableHead>Expiry / Freshness</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Total</TableHead></TableRow></TableHeader>
                 <TableBody>
                   {(drawer.order.items ?? []).map((item) => (
                     <TableRow key={item.id}>
                       <TableCell>{item.product_name ?? `Product #${item.product_id}`}</TableCell>
+                      <TableCell className="font-mono text-[10px]">{item.batch_number ?? '—'}</TableCell>
+                      <TableCell className="font-mono text-[10px]">
+                        {item.expiry_date ? `Exp ${formatDate(item.expiry_date)}` : '—'}
+                        {item.freshness_date ? ` · Fresh ${formatDate(item.freshness_date)}` : ''}
+                      </TableCell>
                       <TableCell className="text-right font-mono">{formatNumber(item.quantity)}</TableCell>
                       <TableCell className="text-right font-mono">{formatCurrency(item.unit_cost)}</TableCell>
                       <TableCell className="text-right font-mono font-bold">{formatCurrency(item.line_total)}</TableCell>

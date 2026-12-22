@@ -11,7 +11,7 @@ class InventoryTransaction extends Model
     use BelongsToBusiness;
 
     protected $fillable = [
-        'business_id', 'branch_id', 'product_id', 'variant_id', 'batch_id', 'type',
+        'business_id', 'branch_id', 'vault', 'product_id', 'variant_id', 'batch_id', 'type',
         'quantity', 'reason', 'reference', 'happened_at', 'created_by',
     ];
 
@@ -36,6 +36,11 @@ class InventoryTransaction extends Model
     public function branch(): BelongsTo
     {
         return $this->belongsTo(Branch::class);
+    }
+
+    public function batch(): BelongsTo
+    {
+        return $this->belongsTo(StockBatch::class, 'batch_id');
     }
 
     public function user(): BelongsTo

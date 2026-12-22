@@ -17,7 +17,7 @@ import { cn, formatCurrency, formatNumber } from '@/lib/utils'
 
 export function MiniPage() {
   const navigate = useNavigate()
-  const { can } = usePermissions()
+  const { can, canAny } = usePermissions()
   const context = useAppStore((s) => s.context)
 
   const dashboard = useQuery({
@@ -35,7 +35,7 @@ export function MiniPage() {
   const actions = [
     { label: 'Sell / Scan', to: '/sales/pos', icon: ShoppingCart, tone: 'text-primary', allowed: can('sales.create') },
     { label: 'Products', to: '/stock/products', icon: Package, tone: 'text-info', allowed: can('products.view') },
-    { label: 'Inventory', to: '/stock/inventory', icon: ClipboardList, tone: 'text-warning', allowed: can('inventory.view') },
+    { label: 'Vaults', to: '/stock/vaults', icon: ClipboardList, tone: 'text-warning', allowed: canAny('vault.view', 'inventory.view') },
     { label: 'Customers', to: '/customers', icon: Users, tone: 'text-success', allowed: can('customers.view') },
     { label: 'Expenses', to: '/accounting/expenses', icon: Wallet, tone: 'text-destructive', allowed: can('expenses.create') },
     { label: 'End of Day', to: '/reports/end-of-day', icon: ReceiptText, tone: 'text-primary', allowed: can('reports.view') },
