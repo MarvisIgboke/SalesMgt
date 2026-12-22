@@ -1959,6 +1959,28 @@ function AdjustProductQtyDialog({
             qtys={vaultQtys}
           />
 
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-sunken p-3">
+            <div>
+              <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                Current qty · {VAULT_TABS.find((tab) => tab.key === vault)?.short}
+              </p>
+              <p className="mt-0.5 font-mono text-lg font-bold text-foreground">
+                {formatNumber(available)}{' '}
+                <span className="text-xs font-normal text-muted-foreground">{product.unit ?? 'units'}</span>
+              </p>
+            </div>
+            {selectedBatch && (
+              <div className="text-right">
+                <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                  Selected batch · {selectedBatch.batch_number ?? '—'}
+                </p>
+                <p className="mt-0.5 font-mono text-sm font-semibold text-primary">
+                  {formatNumber(selectedBatch.quantity)} {product.unit ?? 'units'}
+                </p>
+              </div>
+            )}
+          </div>
+
           <div className="grid gap-1.5">
             <Label>Batch</Label>
             <Select value={batchId} onValueChange={setBatchId}>
