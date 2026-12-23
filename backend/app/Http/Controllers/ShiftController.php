@@ -7,6 +7,7 @@ use App\Models\Branch;
 use App\Models\FinanceApproval;
 use App\Models\Shift;
 use App\Models\User;
+use App\Services\BranchGeofenceService;
 use App\Services\FinanceApprovalService;
 use App\Services\ShiftService;
 use App\Models\AuditLog;
@@ -20,6 +21,7 @@ class ShiftController extends Controller
     public function __construct(
         private readonly ShiftService $shifts,
         private readonly FinanceApprovalService $finance,
+        private readonly BranchGeofenceService $geofence,
     ) {
     }
 
@@ -107,6 +109,8 @@ class ShiftController extends Controller
             'opening_cash' => ['nullable', 'numeric', 'min:0'],
             'assigned_user_ids' => ['nullable', 'array'],
             'assigned_user_ids.*' => ['integer'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
         ]);
 
         $branchId = $data['branch_id'] ?? TenantContext::branchId();
@@ -126,7 +130,20 @@ class ShiftController extends Controller
 
         $this->assertAssignableReps($branchId, $assignedUserIds->all());
 
+        $geo = $this->geofence->verify(
+            $user,
+            isset($data['latitude']) ? (float) $data['latitude'] : null,
+            isset($data['longitude']) ? (float) $data['longitude'] : null,
+            $branchId,
+        );
+
         $shift = $this->shifts->open($user->id, $branchId, (float) ($data['opening_cash'] ?? 0), $assignedUserIds->all());
+        if ($geo !== null) {
+            $shift->forceFill([
+                'gps_lat' => $geo['latitude'], 'gps_lng' => $geo['longitude'],
+                'gps_source' => $geo['source'], 'gps_distance_m' => $geo['distance_m'],
+            ])->save();
+        }
 
         AuditLog::record('shift.opened', 'shift', $shift->id, [
             'opening_cash' => $shift->opening_cash,

@@ -336,6 +336,37 @@ class BusinessController extends Controller
         return ApiResponse::success(Presenter::branch($record), 'Branch updated.');
     }
 
+    /** Business Admin only: set or clear a branch GPS geofence. */
+    public function updateBranchGps(Request $request, int $branch)
+    {
+        $user = $request->user();
+        abort_unless($user->hasRole('Business Admin') || $user->isSuperAdmin(), 403);
+
+        $record = $this->findBranchForUser($request, $branch);
+        $data = $request->validate([
+            'latitude' => ['nullable', 'numeric', 'between:-90,90', 'required_with:longitude'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180', 'required_with:latitude'],
+            'allowed_radius_m' => ['nullable', 'integer', 'min:10', 'max:50000'],
+        ]);
+
+        $hasCoords = $data['latitude'] !== null && $data['longitude'] !== null;
+        $record->forceFill([
+            'latitude' => $hasCoords ? (float) $data['latitude'] : null,
+            'longitude' => $hasCoords ? (float) $data['longitude'] : null,
+            'allowed_radius_m' => $hasCoords
+                ? (int) ($data['allowed_radius_m'] ?? \App\Services\BranchGeofenceService::DEFAULT_RADIUS_M)
+                : null,
+        ])->save();
+
+        \App\Models\AuditLog::record('branch.gps_updated', 'branch', (int) $record->id, [
+            'latitude' => $record->latitude,
+            'longitude' => $record->longitude,
+            'allowed_radius_m' => $record->allowed_radius_m,
+        ]);
+
+        return ApiResponse::success(\App\Support\Presenter::branch($record), 'Branch GPS geofence updated.');
+    }
+
     public function destroyBranch(Request $request, int $branch)
     {
         abort_unless($request->user()->can('staff.edit'), 403);

@@ -22,6 +22,9 @@ const PosPage = lazy(() => import('@/pages/pos/pos-page').then((m) => ({ default
 const SalesHistoryPage = lazy(() =>
   import('@/pages/sales/sales-history-page').then((m) => ({ default: m.SalesHistoryPage })),
 )
+const ProductProfitAnalysisPage = lazy(() =>
+  import('@/pages/sales/product-profit-analysis-page').then((m) => ({ default: m.ProductProfitAnalysisPage })),
+)
 const SaleDetailPage = lazy(() =>
   import('@/pages/sales/sale-detail-page').then((m) => ({ default: m.SaleDetailPage })),
 )
@@ -378,6 +381,14 @@ export const router = createBrowserRouter([
                 element: (
                   <Page variant="cards">
                     <SalesHistoryPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/sales/profit-analysis',
+                element: (
+                  <Page variant="cards">
+                    <ProductProfitAnalysisPage />
                   </Page>
                 ),
               },

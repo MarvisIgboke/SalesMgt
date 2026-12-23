@@ -36,6 +36,8 @@ import { ApiError } from '@/lib/api/errors'
 import { toast } from '@/components/ui/sonner'
 import { usePosCart } from './use-pos-cart'
 import { usePosStore } from './pos-store'
+import { captureGps } from '@/lib/gps'
+import { useAuthStore } from '@/stores/auth'
 import {
   thermalPrint,
   downloadReceiptPdf,
@@ -64,6 +66,7 @@ interface PaymentDialogProps {
 export function PaymentDialog({ open, onOpenChange }: PaymentDialogProps) {
   const { cart, clearCart } = usePosCart()
   const cartReference = usePosStore((s) => s.cartReference)
+  const roles = useAuthStore((s) => s.session?.user.roles ?? [])
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [cashReceived, setCashReceived] = useState('')
   const [bankReference, setBankReference] = useState('')
@@ -93,14 +96,19 @@ export function PaymentDialog({ open, onOpenChange }: PaymentDialogProps) {
   })
 
   const charge = useMutation({
-    mutationFn: () =>
-      posApi.charge({
+    mutationFn: async () => {
+      const gps = roles.includes('Business Admin') || roles.includes('Super Admin')
+        ? {}
+        : await captureGps()
+      return posApi.charge({
         reference: cartReference ?? undefined,
         method,
         cash_received: cashReceived ? Number(cashReceived) : undefined,
         bank_reference: bankReference || undefined,
         customer_deposit_id: method === 'deposit' && selectedDeposit ? Number(selectedDeposit) : undefined,
-      }),
+        ...gps,
+      })
+    },
     onSuccess: ({ data }) => {
       setResult(data)
     },

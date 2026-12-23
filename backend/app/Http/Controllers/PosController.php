@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exceptions\ApiException;
 use App\Models\AuditLog;
 use App\Models\Sale;
+use App\Services\BranchGeofenceService;
 use App\Services\PosService;
 use App\Support\ApiResponse;
 use App\Support\TenantContext;
@@ -13,8 +14,10 @@ use Illuminate\Support\Facades\Storage;
 
 class PosController extends Controller
 {
-    public function __construct(private readonly PosService $pos)
-    {
+    public function __construct(
+        private readonly PosService $pos,
+        private readonly BranchGeofenceService $geofence,
+    ) {
     }
 
     public function search(Request $request)
@@ -168,6 +171,8 @@ class PosController extends Controller
             'method' => ['required', 'in:cash,bank_transfer,card,online,credit,split,deposit'],
             'amount' => ['nullable', 'numeric', 'min:0'],
             'customer_deposit_id' => ['nullable', 'integer'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'split' => ['nullable', 'array'],
             'split.*.method' => ['required_with:split', 'string'],
             'split.*.amount' => ['required_with:split', 'numeric', 'min:0'],
@@ -178,6 +183,12 @@ class PosController extends Controller
         ]);
 
         $cart = $this->pos->resolveCart($data['reference'] ?? null, $request->user(), $this->branchId($request));
+        $geo = $this->geofence->verify(
+            $request->user(),
+            isset($data['latitude']) ? (float) $data['latitude'] : null,
+            isset($data['longitude']) ? (float) $data['longitude'] : null,
+            $cart->branch_id === null ? null : (int) $cart->branch_id,
+        );
 
         if (array_key_exists('customer_id', $data) && $data['customer_id'] !== null) {
             $cart = $this->pos->setCustomer($cart, (int) $data['customer_id']);
@@ -186,6 +197,17 @@ class PosController extends Controller
         $clientRequestId = $request->header('X-Client-Request-Id');
 
         $result = $this->pos->charge($cart, $data, $request->user(), $clientRequestId);
+
+        if ($geo !== null && $result['sale'] !== null) {
+            Sale::query()->whereKey($result['sale']->id)->update([
+                'gps_lat' => $geo['latitude'], 'gps_lng' => $geo['longitude'],
+                'gps_source' => $geo['source'], 'gps_distance_m' => $geo['distance_m'],
+            ]);
+            $result['sale']->forceFill([
+                'gps_lat' => $geo['latitude'], 'gps_lng' => $geo['longitude'],
+                'gps_source' => $geo['source'], 'gps_distance_m' => $geo['distance_m'],
+            ]);
+        }
 
         $payload = [
             'status' => $result['status'],

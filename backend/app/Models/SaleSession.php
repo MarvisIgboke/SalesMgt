@@ -19,6 +19,7 @@ class SaleSession extends Model
         'opening_counted_qty', 'opening_counted_value', 'opening_variance_qty', 'opening_variance_value',
         'closing_counted_qty', 'closing_counted_value', 'closing_variance_qty', 'closing_variance_value',
         'sales_total', 'sales_count', 'notes',
+        'gps_lat', 'gps_lng', 'gps_source', 'gps_distance_m',
     ];
 
     protected function casts(): array

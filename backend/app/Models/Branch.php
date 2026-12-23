@@ -19,6 +19,7 @@ class Branch extends Model
         'type',
         'is_active',
         'defaults',
+        'latitude', 'longitude', 'allowed_radius_m',
     ];
 
     protected function casts(): array
@@ -26,6 +27,9 @@ class Branch extends Model
         return [
             'is_active' => 'boolean',
             'defaults' => 'array',
+            'latitude' => 'float',
+            'longitude' => 'float',
+            'allowed_radius_m' => 'integer',
         ];
     }
 

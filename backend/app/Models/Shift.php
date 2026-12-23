@@ -17,6 +17,7 @@ class Shift extends Model
         'opening_cash', 'expected_cash', 'actual_cash', 'variance',
         'opening_stock_qty', 'opening_stock_value', 'closing_stock_qty', 'closing_stock_value', 'stock_variance',
         'notes',
+        'gps_lat', 'gps_lng', 'gps_source', 'gps_distance_m',
     ];
 
     protected function casts(): array

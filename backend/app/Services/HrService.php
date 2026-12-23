@@ -24,8 +24,10 @@ use Illuminate\Support\Facades\DB;
 
 class HrService
 {
-    public function __construct(private readonly JournalService $journal)
-    {
+    public function __construct(
+        private readonly JournalService $journal,
+        private readonly BranchGeofenceService $geofence,
+    ) {
     }
 
     // ------------------------------------------------------------ profiles
@@ -108,9 +110,13 @@ class HrService
             throw new ApiException('ALREADY_CHECKED_IN', 'Already checked in for this date.', 422);
         }
 
+        $geo = $this->geofence->verify($target, $this->coordinate($data['latitude'] ?? null), $this->coordinate($data['longitude'] ?? null));
         $checkIn = $data['time'] ?? now();
         $late = Carbon::parse($checkIn)->format('H:i') > '08:00';
         $fields = [
+            'branch_id' => $geo['branch']->id ?? null,
+            'gps_source' => $geo['source'] ?? null,
+            'gps_distance_m' => $geo['distance_m'] ?? null,
             'check_in' => $checkIn,
             'is_late' => $late,
             'note' => $data['note'] ?? null,
@@ -144,6 +150,7 @@ class HrService
             throw new ApiException('ALREADY_CHECKED_OUT', 'Already checked out for this date.', 422);
         }
 
+        $geo = $this->geofence->verify($target, $this->coordinate($data['latitude'] ?? null), $this->coordinate($data['longitude'] ?? null));
         $checkOut = $data['time'] ?? now();
         $hours = round(Carbon::parse($record->check_in)->diffInMinutes($checkOut) / 60, 2);
         $record->forceFill([
@@ -153,6 +160,9 @@ class HrService
             'check_out_lat' => $this->coordinate($data['latitude'] ?? null),
             'check_out_lng' => $this->coordinate($data['longitude'] ?? null),
             'check_out_photo' => $data['check_out_photo'] ?? null,
+            'gps_source' => $geo['source'] ?? null,
+            'gps_distance_m' => $geo['distance_m'] ?? null,
+            'branch_id' => $geo['branch']->id ?? ($record->branch_id ?? null),
             'recorded_by' => $actor->id,
         ])->save();
 

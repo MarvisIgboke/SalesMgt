@@ -56,6 +56,9 @@ final class Presenter
             'type' => $branch->type,
             'is_active' => $branch->is_active,
             'defaults' => $branch->defaults,
+            'latitude' => $branch->latitude === null ? null : (float) $branch->latitude,
+            'longitude' => $branch->longitude === null ? null : (float) $branch->longitude,
+            'allowed_radius_m' => $branch->allowed_radius_m === null ? null : (int) $branch->allowed_radius_m,
         ];
     }
 

@@ -24,6 +24,9 @@ export interface Branch {
   phone?: string | null
   type?: string
   is_active: boolean
+  latitude?: number | null
+  longitude?: number | null
+  allowed_radius_m?: number | null
   defaults?: {
     currency?: string
   }
@@ -134,6 +137,11 @@ export const businessApi = {
       is_active?: boolean
     },
   ) => http.put<ApiEnvelope<Branch>>(`/branches/${id}`, input),
+
+  updateBranchGps: (
+    id: number,
+    input: { latitude: number | null; longitude: number | null; allowed_radius_m?: number },
+  ) => http.put<ApiEnvelope<Branch>>(`/branches/${id}/gps`, input),
 
   deleteBranch: (id: number) => http.delete<ApiEnvelope<null>>(`/branches/${id}`),
 }

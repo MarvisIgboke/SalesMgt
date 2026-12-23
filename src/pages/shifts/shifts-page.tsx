@@ -63,6 +63,12 @@ import {
 import { cn, formatCurrency, formatDateTime } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
+import { captureGps } from '@/lib/gps'
+
+async function autoGps(roles: string[]) {
+  if (roles.includes('Business Admin') || roles.includes('Super Admin')) return {}
+  return captureGps()
+}
 
 export function ShiftsPage() {
   const { can } = usePermissions()
@@ -167,8 +173,8 @@ function ManagerView() {
   )
 
   const openShift = useMutation({
-    mutationFn: (input: { branch_id?: number; opening_cash: number; assigned_user_ids: number[] }) =>
-      shiftApi.open(input),
+    mutationFn: async (input: { branch_id?: number; opening_cash: number; assigned_user_ids: number[] }) =>
+      shiftApi.open({ ...input, ...(await autoGps(roles)) }),
     onSuccess: () => {
       toast.success('Shift opened')
       setOpenDialog(false)
@@ -715,6 +721,7 @@ function RepView() {
 function MySalePanel({ shift }: { shift: Shift }) {
   const queryClient = useQueryClient()
   const branchId = useAppStore((s) => s.context?.branch?.id)
+  const roles = useAuthStore((s) => s.session?.user.roles ?? [])
   const navigate = useNavigate()
 
   const [openDialog, setOpenDialog] = useState(false)
@@ -736,11 +743,11 @@ function MySalePanel({ shift }: { shift: Shift }) {
   const session = sessionQuery.data?.data ?? null
 
   const openSale = useMutation({
-    mutationFn: (input: {
+    mutationFn: async (input: {
       shift_id?: number
       opening_balance: number
       stock_confirmation: StockConfirmationPayload
-    }) => saleSessionApi.open(input),
+    }) => saleSessionApi.open({ ...input, ...(await autoGps(roles)) }),
     onSuccess: () => {
       toast.success('Sale opened')
       setOpenDialog(false)

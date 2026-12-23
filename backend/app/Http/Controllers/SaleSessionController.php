@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\FinanceApproval;
 use App\Models\SaleSession;
 use App\Models\SaleSessionStockCount;
+use App\Services\BranchGeofenceService;
 use App\Services\FinanceApprovalService;
 use App\Services\SaleSessionService;
 use App\Services\StockConfirmationService;
@@ -20,6 +21,7 @@ class SaleSessionController extends Controller
         private readonly SaleSessionService $sessions,
         private readonly StockConfirmationService $stocks,
         private readonly FinanceApprovalService $finance,
+        private readonly BranchGeofenceService $geofence,
     ) {
     }
 
@@ -42,14 +44,33 @@ class SaleSessionController extends Controller
         $data = $request->validate($this->stockRules([
             'shift_id' => ['nullable', 'integer'],
             'opening_balance' => ['nullable', 'numeric', 'min:0'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
         ]));
+
+        $shiftId = isset($data['shift_id']) ? (int) $data['shift_id'] : null;
+        $shiftBranchId = $shiftId !== null
+            ? \App\Models\Shift::query()->whereKey($shiftId)->value('branch_id')
+            : null;
+        $geo = $this->geofence->verify(
+            $request->user(),
+            isset($data['latitude']) ? (float) $data['latitude'] : null,
+            isset($data['longitude']) ? (float) $data['longitude'] : null,
+            $shiftBranchId !== null ? (int) $shiftBranchId : null,
+        );
 
         $session = $this->sessions->open(
             $request->user(),
-            isset($data['shift_id']) ? (int) $data['shift_id'] : null,
+            $shiftId,
             (float) ($data['opening_balance'] ?? 0),
             $data['stock_confirmation'] ?? [],
         );
+        if ($geo !== null) {
+            $session->forceFill([
+                'gps_lat' => $geo['latitude'], 'gps_lng' => $geo['longitude'],
+                'gps_source' => $geo['source'], 'gps_distance_m' => $geo['distance_m'],
+            ])->save();
+        }
 
         AuditLog::record('sale.opened', 'sale_session', $session->id, [
             'reference' => $session->reference,

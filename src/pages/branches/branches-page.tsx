@@ -70,6 +70,7 @@ import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
 import { formatCurrency, formatNumber, cn } from '@/lib/utils'
+import { captureGps } from '@/lib/gps'
 
 const ALL_FILTER = 'all'
 const ACTIVE_FILTER = 'active'
@@ -151,6 +152,7 @@ export function BranchesPage() {
   const queryClient = useQueryClient()
   const session = useAuthStore((s) => s.session)
   const isSuperAdmin = session?.user.roles.includes('Super Admin') ?? false
+  const isBusinessAdmin = isSuperAdmin || (session?.user.roles.includes('Business Admin') ?? false)
   const { can } = usePermissions()
   const canManage = can('staff.edit')
 
@@ -159,6 +161,7 @@ export function BranchesPage() {
   const [filter, setFilter] = useState(ALL_FILTER)
   const [selectedBusinessId, setSelectedBusinessId] = useState<number | null>(null)
   const [editing, setEditing] = useState<Branch | null>(null)
+  const [gpsBranch, setGpsBranch] = useState<Branch | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deleting, setDeleting] = useState<Branch | null>(null)
   const [scannerOpen, setScannerOpen] = useState(false)
@@ -348,10 +351,12 @@ export function BranchesPage() {
               key={branch.id}
               branch={branch}
               canManage={canManage}
+              canSetGps={isBusinessAdmin}
               onDashboard={() => navigate('/dashboard')}
               onRoster={() => navigate('/staff/shifts')}
               onStock={() => navigate('/stock/inventory')}
               onEdit={() => openEdit(branch)}
+              onGps={() => setGpsBranch(branch)}
               onDelete={() => setDeleting(branch)}
             />
           ))}
@@ -379,6 +384,10 @@ export function BranchesPage() {
 
       {deleting && (
         <DeleteBranchDialog branch={deleting} onClose={() => setDeleting(null)} onDeleted={reload} />
+      )}
+
+      {gpsBranch && (
+        <BranchGpsDialog branch={gpsBranch} onClose={() => setGpsBranch(null)} onSaved={reload} />
       )}
 
       <ScannerDialog
@@ -661,18 +670,22 @@ function FilterPills({
 function BranchCard({
   branch,
   canManage,
+  canSetGps,
   onDashboard,
   onRoster,
   onStock,
   onEdit,
+  onGps,
   onDelete,
 }: {
   branch: Branch
   canManage: boolean
+  canSetGps: boolean
   onDashboard: () => void
   onRoster: () => void
   onStock: () => void
   onEdit: () => void
+  onGps: () => void
   onDelete: () => void
 }) {
   const variance = branch.variance ?? 0
@@ -730,6 +743,9 @@ function BranchCard({
               <MapPin className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">
                 {branch.address ?? 'No address on file'}
+                {branch.latitude != null && branch.longitude != null
+                  ? ` • Geofence ${branch.allowed_radius_m ?? 500}m`
+                  : ' • No GPS'}
                 {branch.manager ? ` • Mgr: ${branch.manager}` : ' • Unassigned'}
               </span>
             </div>
@@ -750,6 +766,12 @@ function BranchCard({
                     <DropdownMenuItem onClick={onEdit}>
                       <Pencil className="h-4 w-4" />
                       Edit branch
+                    </DropdownMenuItem>
+                  )}
+                  {canSetGps && (
+                    <DropdownMenuItem onClick={onGps}>
+                      <MapPin className="h-4 w-4" />
+                      GPS geofence
                     </DropdownMenuItem>
                   )}
                   {canManage && (
@@ -1141,6 +1163,97 @@ function DeleteBranchDialog({
           >
             Delete branch
           </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function BranchGpsDialog({
+  branch,
+  onClose,
+  onSaved,
+}: {
+  branch: Branch
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const queryClient = useQueryClient()
+  const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(
+    branch.latitude != null && branch.longitude != null
+      ? { latitude: branch.latitude, longitude: branch.longitude }
+      : null,
+  )
+  const [radius, setRadius] = useState(String(branch.allowed_radius_m ?? 500))
+  const [capturing, setCapturing] = useState(false)
+
+  const save = useMutation({
+    mutationFn: () => businessApi.updateBranchGps(branch.id, {
+      latitude: coords?.latitude ?? null,
+      longitude: coords?.longitude ?? null,
+      allowed_radius_m: Number(radius) || 500,
+    }),
+    onSuccess: () => {
+      toast.success('Branch GPS geofence saved')
+      void queryClient.invalidateQueries({ queryKey: ['branch-summary'] })
+      onSaved()
+      onClose()
+    },
+    onError: (error: Error) => toast.error(error.message),
+  })
+
+  const capture = async () => {
+    setCapturing(true)
+    try {
+      const next = await captureGps()
+      setCoords(next)
+      toast.success('Branch GPS captured')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not capture GPS')
+    } finally {
+      setCapturing(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>GPS geofence — {branch.name}</DialogTitle>
+          <DialogDescription>
+            Auto-capture the branch location and set the allowed radius. Staff outside this radius cannot clock in or
+            carry out sales operations. Business Admin is exempt.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="grid gap-3">
+          <div className="rounded-xl border border-border bg-surface-sunken p-3">
+            <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Captured coordinates</p>
+            {coords ? (
+              <p className="mt-1 font-mono text-sm font-semibold text-primary">
+                {coords.latitude}, {coords.longitude}
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-muted-foreground">No GPS set — geofence disabled for this branch.</p>
+            )}
+            <Button variant="outline" size="sm" className="mt-2" loading={capturing} onClick={() => void capture()}>
+              <MapPin className="h-3.5 w-3.5" /> {coords ? 'Re-capture GPS' : 'Capture branch GPS'}
+            </Button>
+          </div>
+
+          <div className="grid gap-1.5">
+            <Label>Allowed radius (metres)</Label>
+            <Input type="number" min="10" max="50000" value={radius} onChange={(e) => setRadius(e.target.value)} />
+            <p className="text-[10px] text-muted-foreground">Default 500 m. Applies when branch GPS is captured.</p>
+          </div>
+        </div>
+
+        <DialogFooter>
+          {coords && (
+            <Button variant="ghost" onClick={() => setCoords(null)}>Clear GPS</Button>
+          )}
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button loading={save.isPending} onClick={() => save.mutate()}>Save geofence</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

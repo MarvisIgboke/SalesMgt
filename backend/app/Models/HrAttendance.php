@@ -15,11 +15,15 @@ class HrAttendance extends Model
     protected $fillable = [
         'business_id', 'user_id', 'date', 'check_in', 'check_out', 'hours', 'is_late', 'note', 'recorded_by',
         'check_in_lat', 'check_in_lng', 'check_out_lat', 'check_out_lng', 'check_in_photo', 'check_out_photo',
+        'gps_source', 'gps_distance_m', 'branch_id',
     ];
 
     protected function casts(): array
     {
-        return ['date' => 'date', 'check_in' => 'datetime', 'check_out' => 'datetime', 'hours' => 'float', 'is_late' => 'boolean'];
+        return [
+            'date' => 'date', 'check_in' => 'datetime', 'check_out' => 'datetime',
+            'hours' => 'float', 'is_late' => 'boolean', 'gps_distance_m' => 'float',
+        ];
     }
 
     public function user(): BelongsTo

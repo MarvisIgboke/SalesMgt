@@ -16,6 +16,7 @@ class Sale extends Model
         'user_id', 'status', 'verification_status', 'subtotal', 'discount_total', 'tax_total', 'total',
         'currency', 'payment_status', 'paid_amount', 'change_due', 'requires_approval',
         'approval_state', 'held_until', 'notes', 'receipt_path',
+        'gps_lat', 'gps_lng', 'gps_source', 'gps_distance_m',
     ];
 
     protected function casts(): array

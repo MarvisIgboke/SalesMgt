@@ -338,7 +338,13 @@ export const shiftApi = {
       params: branchId ? { branch_id: branchId } : undefined,
     }),
 
-  open: (input: { branch_id?: number; opening_cash?: number; assigned_user_ids?: number[] }) =>
+  open: (input: {
+    branch_id?: number
+    opening_cash?: number
+    assigned_user_ids?: number[]
+    latitude?: number
+    longitude?: number
+  }) =>
     http.post<ApiEnvelope<Shift>>('/shifts/open', input),
 
   close: (input: { actual_cash?: number; notes?: string; shift_id?: number }) =>
@@ -393,7 +399,13 @@ export const saleSessionApi = {
   ) =>
     http.get<ApiEnvelope<StockVarianceReport>>(`/sale-sessions/${sessionId}/stock-report`, { params }),
 
-  open: (input: { shift_id?: number; opening_balance?: number; stock_confirmation?: StockConfirmationPayload }) =>
+  open: (input: {
+    shift_id?: number
+    opening_balance?: number
+    stock_confirmation?: StockConfirmationPayload
+    latitude?: number
+    longitude?: number
+  }) =>
     http.post<ApiEnvelope<SaleSessionSummary>>('/sale-sessions/open', input),
 
   close: (

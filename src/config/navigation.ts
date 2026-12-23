@@ -13,6 +13,7 @@ import {
   Clock4,
   Landmark,
   BarChart3,
+  TrendingUp,
   Bell,
   Settings,
   CreditCard,
@@ -63,6 +64,7 @@ export const navSections: NavSection[] = [
     items: [
       { label: 'POS / Sales', path: '/sales/pos', icon: ShoppingCart, section: 'sales', permissions: ['sales.create'] },
       { label: 'Sales History', path: '/sales/history', icon: ReceiptText, section: 'sales', permissions: ['sales.view'] },
+      { label: 'Product Profit Analysis', path: '/sales/profit-analysis', icon: TrendingUp, section: 'sales', permissions: ['sales.view', 'reports.view', 'accounting.view'] },
     ],
   },
   {

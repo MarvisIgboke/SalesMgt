@@ -38,6 +38,7 @@ use App\Http\Controllers\PosController;
 use App\Http\Controllers\PowerController;
 use App\Http\Controllers\PrinterController;
 use App\Http\Controllers\ProductController;
+use App\Http\Controllers\ProductProfitAnalysisController;
 use App\Http\Controllers\ProductUnitController;
 use App\Http\Controllers\PurchasingController;
 use App\Http\Controllers\ReportController;
@@ -73,6 +74,7 @@ Route::get('/branches/summary', [BusinessController::class, 'branchesSummary']);
 Route::get('/branches', [BusinessController::class, 'branches']);
 Route::post('/branches', [BusinessController::class, 'storeBranch']);
 Route::put('/branches/{branch}', [BusinessController::class, 'updateBranch'])->whereNumber('branch');
+Route::put('/branches/{branch}/gps', [BusinessController::class, 'updateBranchGps'])->whereNumber('branch');
 Route::delete('/branches/{branch}', [BusinessController::class, 'destroyBranch'])->whereNumber('branch');
 
 // Platform user directory (Super Admin only).
@@ -365,6 +367,7 @@ Route::get('/pos/receipts/{reference}', [PosController::class, 'receipt']);
 
 // Sales management & refunds.
 Route::get('/sales', [SalesController::class, 'index']);
+Route::get('/sales/profit-analysis', [ProductProfitAnalysisController::class, 'index']);
 Route::get('/sales/{sale}', [SalesController::class, 'show'])->whereNumber('sale');
 Route::post('/sales/{sale}/cancel', [SalesController::class, 'cancel'])->whereNumber('sale')->middleware('idempotent');
 Route::post('/sales/{sale}/refund', [SalesController::class, 'refund'])->whereNumber('sale')->middleware('idempotent');
