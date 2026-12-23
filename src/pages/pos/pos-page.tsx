@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
+  CalendarClock,
   Clock,
   Eraser,
   FolderOpen,
@@ -18,12 +19,17 @@ import {
   Trash2,
   UserRound,
   UserRoundPlus,
+  Users,
   Wifi,
 } from 'lucide-react'
 import { posApi, type CartItem, type HeldSale, type SellableProduct } from '@/lib/api/endpoints/pos'
 import { catalogApi } from '@/lib/api/endpoints/products'
 import { departmentsApi } from '@/lib/api/endpoints/departments'
 import { customersApi, type Customer } from '@/lib/api/endpoints/customers'
+import { customerSessionApi, type CustomerSession } from '@/lib/api/endpoints/customer-sessions'
+import { usePermissions } from '@/lib/use-permissions'
+import { ApiError } from '@/lib/api/errors'
+import { formatDateTime } from '@/lib/utils'
 import { shiftApi, type Shift } from '@/lib/api/endpoints/shifts'
 import { saleSessionApi } from '@/lib/api/endpoints/shifts'
 import { useHardwareScanner } from '@/features/pos/barcode'
@@ -44,9 +50,12 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
+import { LoadingState } from '@/components/common/loading-state'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import {
   Select,
@@ -75,6 +84,8 @@ export function PosPage() {
   const [payOpen, setPayOpen] = useState(false)
   const [cartOpen, setCartOpen] = useState(false)
   const [customerOpen, setCustomerOpen] = useState(false)
+  const [sessionOpen, setSessionOpen] = useState(false)
+  const [sessionsListOpen, setSessionsListOpen] = useState(false)
   const [heldOpen, setHeldOpen] = useState(false)
   const [matched, setMatched] = useState<SellableProduct | null>(null)
 
@@ -88,10 +99,21 @@ export function PosPage() {
   const userName = useAuthStore((s) => s.session?.user.name)
   const roles = useAuthStore((s) => s.session?.user.roles ?? [])
   const userDepartmentId = useAuthStore((s) => s.session?.user.department_id ?? null)
-  const canSell = roles.includes('Sales Representative')
-  const canBrowseAllDepartments = roles.includes('Super Admin') || roles.includes('Store Manager') || roles.includes('Business Admin')
+  const isAdmin = roles.includes('Business Admin') || roles.includes('Super Admin')
+  const canSell = isAdmin || roles.includes('Sales Representative')
+  const canBrowseAllDepartments = isAdmin || roles.includes('Store Manager')
+  const { can } = usePermissions()
+  const canOpenSession = can('customer_session.open')
+  const canViewSessions = can('customer_session.view')
 
   const { cart, addItem, updateItem, removeItem, setCustomer, clearCart, applyCart } = usePosCart()
+
+  const openSessions = useQuery({
+    queryKey: ['customer-sessions', 'open', branchId],
+    queryFn: () => customerSessionApi.list({ status: 'open', per_page: 50 }),
+    enabled: sessionsListOpen || sessionOpen,
+    placeholderData: (prev) => prev,
+  })
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQuery(query), 300)
@@ -295,6 +317,26 @@ export function PosPage() {
         customer={customer}
         onCustomerClick={() => setCustomerOpen(true)}
       />
+
+      {(canOpenSession || canViewSessions) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {canOpenSession && (
+            <Button variant="outline" size="sm" onClick={() => setSessionOpen(true)}>
+              <CalendarClock className="h-3.5 w-3.5" /> Open customer session
+            </Button>
+          )}
+          {canViewSessions && (
+            <Button variant="outline" size="sm" onClick={() => setSessionsListOpen(true)}>
+              <Users className="h-3.5 w-3.5" /> Opened sessions
+              {openSessions.data && (
+                <span className="ml-1 rounded-full bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] text-primary">
+                  {openSessions.data.meta.total}
+                </span>
+              )}
+            </Button>
+          )}
+        </div>
+      )}
 
       {notSalesRep && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2">
@@ -601,6 +643,32 @@ export function PosPage() {
         onSelect={(id) => {
           setCustomer.mutate(id, {
             onSuccess: () => setCustomerOpen(false),
+            onError: (error) => toast.error(getPosError(error).message),
+          })
+        }}
+      />
+
+      <OpenCustomerSessionDialog
+        open={sessionOpen}
+        onOpenChange={setSessionOpen}
+        initialCustomerId={cart?.customer_id ?? null}
+        branchId={branchId}
+        onCreated={(customerId) => {
+          if (cart?.customer_id !== customerId) {
+            setCustomer.mutate(customerId)
+          }
+          void openSessions.refetch()
+        }}
+      />
+
+      <OpenedSessionsDialog
+        open={sessionsListOpen}
+        onOpenChange={setSessionsListOpen}
+        sessions={openSessions.data?.data ?? []}
+        loading={openSessions.isLoading}
+        onSelectCustomer={(customerId) => {
+          setCustomer.mutate(customerId, {
+            onSuccess: () => setSessionsListOpen(false),
             onError: (error) => toast.error(getPosError(error).message),
           })
         }}
@@ -1152,6 +1220,180 @@ function HeldSalesDialog({
             </div>
           ))}
         </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function OpenCustomerSessionDialog({
+  open,
+  onOpenChange,
+  initialCustomerId,
+  branchId,
+  onCreated,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  initialCustomerId: number | null
+  branchId?: number
+  onCreated: (customerId: number) => void
+}) {
+  const queryClient = useQueryClient()
+  const [customerId, setCustomerId] = useState(initialCustomerId ? String(initialCustomerId) : '')
+  const [title, setTitle] = useState('')
+  const [saleLimit, setSaleLimit] = useState('')
+  const [allowedDepartments, setAllowedDepartments] = useState<number[]>([])
+
+  const customers = useQuery({
+    queryKey: ['customers', 'picker'],
+    queryFn: () => customersApi.list({ per_page: 100 }),
+    enabled: open,
+  })
+  const departments = useQuery({
+    queryKey: ['departments', 'picker'],
+    queryFn: () => departmentsApi.list(),
+    enabled: open,
+  })
+
+  const create = useMutation({
+    mutationFn: () => customerSessionApi.create({
+      customer_id: Number(customerId),
+      branch_id: branchId,
+      title: title || undefined,
+      sale_limit: saleLimit ? Number(saleLimit) : undefined,
+      allowed_department_ids: allowedDepartments.length > 0 ? allowedDepartments : undefined,
+    }),
+    onSuccess: (res) => {
+      toast.success(`Customer session ${res.data.reference} opened`)
+      void queryClient.invalidateQueries({ queryKey: ['customer-sessions'] })
+      onCreated(res.data.customer_id)
+      setTitle(''); setSaleLimit(''); setAllowedDepartments([])
+      onOpenChange(false)
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Could not open session'),
+  })
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Open customer session</DialogTitle>
+          <DialogDescription>Required before recording deposits or deducting from a customer deposit.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3">
+          <div className="grid gap-1.5">
+            <Label>Customer</Label>
+            <Select value={customerId} onValueChange={setCustomerId}>
+              <SelectTrigger><SelectValue placeholder="Select customer" /></SelectTrigger>
+              <SelectContent>
+                {(customers.data?.data ?? []).map((c) => (
+                  <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-1.5">
+            <Label>Title (optional)</Label>
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Morning restock" />
+          </div>
+          <div className="grid gap-1.5">
+            <Label>Sale limit (optional)</Label>
+            <Input type="number" min="0.01" step="0.01" value={saleLimit} onChange={(e) => setSaleLimit(e.target.value)} placeholder="No limit" />
+          </div>
+          <div className="grid gap-1.5">
+            <Label>Allowed departments (optional)</Label>
+            <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto rounded-lg border border-border p-2">
+              {(departments.data?.data ?? []).map((dept) => {
+                const selected = allowedDepartments.includes(dept.id)
+                return (
+                  <button
+                    key={dept.id}
+                    type="button"
+                    onClick={() => setAllowedDepartments((prev) => selected
+                      ? prev.filter((id) => id !== dept.id)
+                      : [...prev, dept.id])}
+                    className={cn(
+                      'rounded-full border px-2.5 py-1 font-mono text-[10px]',
+                      selected ? 'border-primary bg-primary/15 text-primary' : 'border-border text-muted-foreground',
+                    )}
+                  >
+                    {dept.name}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="text-[10px] text-muted-foreground">Leave empty to allow all departments.</p>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button loading={create.isPending} disabled={!customerId} onClick={() => create.mutate()}>
+            Open session
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function OpenedSessionsDialog({
+  open,
+  onOpenChange,
+  sessions,
+  loading,
+  onSelectCustomer,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  sessions: CustomerSession[]
+  loading: boolean
+  onSelectCustomer: (customerId: number) => void
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Opened customer sessions</DialogTitle>
+          <DialogDescription>Active sessions that can receive deposits and sales deductions.</DialogDescription>
+        </DialogHeader>
+        {loading && <LoadingState rows={3} />}
+        {!loading && sessions.length === 0 && (
+          <p className="py-6 text-center text-sm text-muted-foreground">No open customer sessions.</p>
+        )}
+        {!loading && sessions.length > 0 && (
+          <div className="space-y-2">
+            {sessions.map((session) => (
+              <div key={session.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-mono text-xs font-semibold text-primary">
+                    {session.reference} · {session.customer_name ?? 'Customer'}
+                  </p>
+                  <p className="font-mono text-[10px] text-muted-foreground">
+                    {session.branch_name ?? 'Branch'} · {formatDateTime(session.opened_at)} · {session.total_transactions} tx
+                  </p>
+                  <p className="font-mono text-[10px] text-muted-foreground">
+                    Sales {formatCurrency(session.total_sales)}
+                    {session.sale_limit != null ? ` · Limit ${formatCurrency(session.sale_limit)}` : ''}
+                    {(session.allowed_department_ids?.length ?? 0) > 0
+                      ? ` · ${session.allowed_department_ids?.length} dept(s)`
+                      : ''}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button variant="ghost" size="sm" onClick={() => onSelectCustomer(session.customer_id)}>
+                    <UserRound className="h-3.5 w-3.5" /> Use customer
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => window.open(`/customers/sessions/${session.id}`, '_blank')}>
+                    <ArrowRight className="h-3.5 w-3.5" /> View
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

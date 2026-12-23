@@ -18,6 +18,8 @@ class User extends Authenticatable
     use HasApiTokens, HasFactory, Notifiable;
     use HasRoles {
         hasPermissionTo as protected spatieHasPermissionTo;
+        hasRole as protected spatieHasRole;
+        hasAllRoles as protected spatieHasAllRoles;
     }
 
     /**
@@ -89,8 +91,45 @@ class User extends Authenticatable
         return $this->department_id === null ? null : (int) $this->department_id;
     }
 
+    /** Business Admin is unrestricted across roles, permissions and branches. */
+    public function isBusinessAdmin(): bool
+    {
+        return $this->spatieHasRole('Business Admin');
+    }
+
+    public function hasRole($roles, ?string $guard = null): bool
+    {
+        if ($this->isBusinessAdmin()) {
+            return true;
+        }
+
+        return $this->spatieHasRole($roles, $guard);
+    }
+
+    public function hasAllRoles($roles, ?string $guard = null): bool
+    {
+        if ($this->isBusinessAdmin()) {
+            return true;
+        }
+
+        return $this->spatieHasAllRoles($roles, $guard);
+    }
+
+    public function can($ability, $arguments = []): bool
+    {
+        if ($this->isBusinessAdmin()) {
+            return true;
+        }
+
+        return parent::can($ability, $arguments);
+    }
+
     public function hasBranchAccess(int $branchId): bool
     {
+        if ($this->isBusinessAdmin()) {
+            return true;
+        }
+
         $allowed = $this->branch_ids ?? [];
 
         return $allowed === [] || in_array($branchId, $allowed, true);
@@ -103,7 +142,7 @@ class User extends Authenticatable
 
     public function isSuperAdmin(): bool
     {
-        return $this->hasRole('Super Admin');
+        return $this->spatieHasRole('Super Admin');
     }
 
     /**
@@ -131,6 +170,10 @@ class User extends Authenticatable
      */
     public function hasPermissionTo($permission, $guardName = null): bool
     {
+        if ($this->isBusinessAdmin()) {
+            return true;
+        }
+
         $name = $this->permissionName($permission);
 
         if ($name !== null && in_array($name, $this->revoked_permissions ?? [], true)) {
@@ -142,6 +185,10 @@ class User extends Authenticatable
 
     public function getAllPermissions(): Collection
     {
+        if ($this->isBusinessAdmin()) {
+            return \Spatie\Permission\Models\Permission::query()->where('guard_name', 'web')->get();
+        }
+
         $revoked = $this->revoked_permissions ?? [];
 
         return $this->permissions

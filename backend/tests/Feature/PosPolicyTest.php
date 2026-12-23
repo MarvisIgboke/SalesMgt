@@ -18,13 +18,21 @@ class PosPolicyTest extends TestCase
         $this->seed(\Database\Seeders\DatabaseSeeder::class);
     }
 
-    public function test_only_sales_representatives_can_charge(): void
+    public function test_only_sales_representatives_can_charge_except_business_admin(): void
     {
+        $branch = Branch::query()->where('code', 'HQ')->firstOrFail();
         $admin = User::query()->where('email', 'owner@demo.local')->firstOrFail();
+        $manager = User::create([
+            'name' => 'POS Restricted Manager', 'email' => 'pos-restricted@demo.local',
+            'password' => 'password', 'business_id' => $branch->business_id,
+            'branch_ids' => [$branch->id], 'is_active' => true,
+        ]);
+        $manager->assignRole('Store Manager');
 
-        $this->assertFalse($admin->hasRole('Sales Representative'));
+        $this->assertFalse($manager->hasRole('Sales Representative'));
+        $this->assertTrue($admin->hasRole('Sales Representative'));
 
-        $this->actingAs($admin, 'sanctum')->withHeaders($this->headers())
+        $this->actingAs($manager, 'sanctum')->withHeaders($this->headers())
             ->postJson('/api/v1/pos/sales/charge', [
                 'method' => 'cash',
                 'cash_received' => 1000,

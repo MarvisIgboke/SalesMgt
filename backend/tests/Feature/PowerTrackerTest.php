@@ -43,9 +43,17 @@ class PowerTrackerTest extends TestCase
 
         $this->assertSame('SOLAR', $created->json('data.name'));
 
+        // Business Admin is unrestricted and can also start/stop power logs.
+        $adminLogId = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/power/logs/start', [
+                'power_source_id' => $source->id,
+                'started_at' => now()->subMinutes(2)->toIso8601String(),
+            ])->assertOk()->json('data.id');
         $this->actingAs($admin, 'sanctum')->withHeaders($headers)
-            ->postJson('/api/v1/power/logs/start', ['power_source_id' => $source->id])
-            ->assertStatus(403);
+            ->postJson("/api/v1/power/logs/{$adminLogId}/stop", [
+                'stopped_at' => now()->subMinute()->toIso8601String(),
+            ])->assertOk();
+        PowerLog::query()->whereKey($adminLogId)->delete();
 
         $started = $this->actingAs($manager, 'sanctum')->withHeaders($headers)
             ->postJson('/api/v1/power/logs/start', [

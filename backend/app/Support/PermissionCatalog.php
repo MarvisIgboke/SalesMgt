@@ -202,45 +202,8 @@ final class PermissionCatalog
 
     public static function businessAdmin(): array
     {
-        return [
-            'dashboard.view',
-            'sales.view', 'sales.create', 'sales.edit', 'sales.cancel', 'sales.discount', 'sales.credit', 'sales.refund', 'sales.price_override',
-            'products.view', 'products.create', 'products.edit', 'products.delete',
-            'customers.view', 'customers.create', 'customers.edit', 'customers.credit',
-            'customer_session.open', 'customer_session.view', 'customer_session.operate', 'customer_session.close', 'customer_session.reopen',
-            'customer_deposit.view', 'customer_deposit.create', 'customer_deposit.deduct', 'customer_deposit.refund',
-            'customer_invoice.view', 'customer_invoice.issue', 'customer_ledger.view',
-            'inventory.view', 'inventory.adjust', 'inventory.receive', 'inventory.transfer', 'inventory.approve',
-            'vault.view', 'vault.transfer.request', 'vault.approve',
-            'finance.view',
-            'expenses.create', 'expenses.approve',
-            'income.view', 'income.create', 'accounting.view', 'salary.manage',
-            'journal.view', 'journal.post', 'journal.reverse', 'journal.close',
-            'petty_cash.view', 'petty_cash.manage',
-            'bank_reconciliation.view', 'bank_reconciliation.manage',
-            'budget.view', 'budget.manage',
-            'fixed_assets.view', 'fixed_assets.manage',
-            'finance_audit.view', 'finance_audit.finalize',
-            'power.view', 'power.manage',
-            'suppliers.create', 'suppliers.toggle', 'suppliers.payment',
-            'purchases.create', 'purchases.initiate', 'purchases.approve', 'purchases.store_approve', 'purchases.receive',
-            'staff.view', 'staff.create', 'staff.edit', 'staff.permissions',
-            'shifts.view', 'shifts.operate', 'shifts.reconcile',
-            'departments.view', 'departments.manage',
-            'wallet.view', 'wallet.transactions', 'wallet.manage',
-            'subscription.view', 'subscription.manage',
-            'settings.receipt',
-            'printers.view', 'printers.manage',
-            'reports.view',
-            'report.view', 'report.generate', 'report.verify', 'report.submit', 'report.acknowledge', 'report.export',
-            'staff_eod.view', 'staff_eod.view_all',
-            'store.view', 'store.manage', 'store.request', 'store.approve',
-            'hr.view', 'hr.manage', 'hr.attendance', 'hr.attendance.manage', 'hr.leave.request', 'hr.leave.approve',
-            'hr.payroll.run', 'hr.payroll.approve',
-            'audit.view', 'audit.execute',
-            'search.view',
-            'notifications.view',
-        ];
+        // Business Admin is unrestricted across the entire application.
+        return self::all();
     }
 
     /** Raises and approves purchase orders without needing full store administration. */
