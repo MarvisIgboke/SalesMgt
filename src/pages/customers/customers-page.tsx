@@ -39,9 +39,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PageHeader } from '@/components/common/page-header'
 import { CardList, ListCard } from '@/components/common/card-list'
 import { StatusBadge } from '@/components/common/status-badge'
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from '@/components/ui/table'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { LoadingState } from '@/components/common/loading-state'
@@ -1268,62 +1265,37 @@ function CustomerSessionsTab({
   if (sessions.length === 0) return <EmptyState title="No customer sessions" description="Open a session from the Customer Sessions page." icon={<CalendarClock className="h-6 w-6" />} />
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-surface-elevated">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Session</TableHead>
-            <TableHead>Customer</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead>Branch</TableHead>
-            <TableHead>Opened</TableHead>
-            <TableHead className="text-right">Tx</TableHead>
-            <TableHead className="text-right">Sales</TableHead>
-            <TableHead className="text-right">Net</TableHead>
-            <TableHead>Controls</TableHead>
-            <TableHead className="text-right">Action</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {sessions.map((session) => (
-            <TableRow key={session.id}>
-              <TableCell>
-                <button type="button" onClick={() => onOpen(session.id)} className="font-mono text-xs font-semibold text-primary hover:underline">
-                  {session.reference}
-                </button>
-              </TableCell>
-              <TableCell className="text-xs">{session.customer_name ?? '—'}</TableCell>
-              <TableCell><StatusBadge status={session.status} /></TableCell>
-              <TableCell className="text-xs text-muted-foreground">{session.branch_name ?? '—'}</TableCell>
-              <TableCell className="font-mono text-[10px] text-muted-foreground">
-                {formatDate(session.opened_at)} · {session.opened_by_name ?? '—'}
-              </TableCell>
-              <TableCell className="text-right font-mono text-xs">{formatNumber(session.total_transactions)}</TableCell>
-              <TableCell className="text-right font-mono text-xs">{formatCurrency(session.total_sales)}</TableCell>
-              <TableCell className="text-right font-mono text-xs font-semibold">{formatCurrency(session.net_position)}</TableCell>
-              <TableCell className="font-mono text-[10px] text-muted-foreground">
-                {session.sale_limit != null && <span className="mr-2 text-warning">Limit {formatCurrency(session.sale_limit)}</span>}
-                {(session.allowed_department_ids?.length ?? 0) > 0 && (
-                  <span className="text-primary">{session.allowed_department_ids?.length} dept(s)</span>
-                )}
-                {session.sale_limit == null && (session.allowed_department_ids?.length ?? 0) === 0 && '—'}
-              </TableCell>
-              <TableCell className="text-right">
-                <CardActions
-                  actions={[
-                    { label: 'Open', icon: <ArrowUpRight className="h-3.5 w-3.5" />, onClick: () => onOpen(session.id) },
-                    { label: 'Customer sessions', icon: <CalendarClock className="h-3.5 w-3.5" />, onClick: () => onCustomerSessions(session.customer_id) },
-                    { label: 'Ledger', icon: <BookOpen className="h-3.5 w-3.5" />, onClick: () => onLedger(session.customer_id) },
-                  ]}
-                />
-              </TableCell>
-            </TableRow>
-          ))}
-          {sessions.length === 0 && (
-            <TableRow><TableCell colSpan={10} className="py-6 text-center text-xs text-muted-foreground">No customer sessions.</TableCell></TableRow>
-          )}
-        </TableBody>
-      </Table>
-    </div>
+    <CardList>
+      {sessions.map((session) => (
+        <ListCard
+          key={session.id}
+          title={
+            <button type="button" onClick={() => onOpen(session.id)} className="text-left hover:text-primary hover:underline">
+              {session.reference}
+            </button>
+          }
+          subtitle={`${session.customer_name ?? 'Customer'} · ${session.branch_name ?? 'Branch'} · ${formatDate(session.opened_at)} by ${session.opened_by_name ?? '—'}`}
+          meta={<StatusBadge status={session.status} />}
+          fields={[
+            { label: 'Tx', value: formatNumber(session.total_transactions), mono: true },
+            { label: 'Sales', value: formatCurrency(session.total_sales), mono: true },
+            { label: 'Net', value: formatCurrency(session.net_position), mono: true },
+            ...(session.sale_limit != null ? [{ label: 'Sale limit', value: formatCurrency(session.sale_limit), mono: true }] : []),
+            ...((session.allowed_department_ids?.length ?? 0) > 0
+              ? [{ label: 'Departments', value: `${session.allowed_department_ids?.length} allowed`, mono: true }]
+              : []),
+          ]}
+          actions={
+            <CardActions
+              actions={[
+                { label: 'Open', icon: <ArrowUpRight className="h-3.5 w-3.5" />, onClick: () => onOpen(session.id) },
+                { label: 'Customer sessions', icon: <CalendarClock className="h-3.5 w-3.5" />, onClick: () => onCustomerSessions(session.customer_id) },
+                { label: 'Ledger', icon: <BookOpen className="h-3.5 w-3.5" />, onClick: () => onLedger(session.customer_id) },
+              ]}
+            />
+          }
+        />
+      ))}
+    </CardList>
   )
 }

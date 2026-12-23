@@ -54,11 +54,13 @@ export function usePosCart() {
       lineId,
       quantity,
       discount,
+      productUnitId,
     }: {
       lineId: number
       quantity: number
       discount?: number
-    }) => posApi.updateItem({ line_id: lineId, quantity, discount }, cartReference ?? undefined),
+      productUnitId?: number
+    }) => posApi.updateItem({ line_id: lineId, quantity, discount, product_unit_id: productUnitId }, cartReference ?? undefined),
     onSuccess: ({ data }) => applyCart(data),
   })
 

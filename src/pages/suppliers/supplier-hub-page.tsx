@@ -48,6 +48,7 @@ import {
 } from '@/lib/api/endpoints/suppliers'
 import { purchasingApi, type PurchaseOrder } from '@/lib/api/endpoints/purchasing'
 import { productsApi } from '@/lib/api/endpoints/products'
+import { productUnitsApi } from '@/lib/api/endpoints/product-units'
 import { useAppStore } from '@/stores/app'
 import {
   downloadAccountingImage,
@@ -95,8 +96,8 @@ export function SupplierHubPage() {
   const [poBranch, setPoBranch] = useState('')
   const [poExpected, setPoExpected] = useState('')
   const [poNotes, setPoNotes] = useState('')
-  const [poLines, setPoLines] = useState<Array<{ key: number; productId: string; quantity: string; unitCost: string; expiryDate: string; freshnessDate: string }>>([
-    { key: 1, productId: '', quantity: '1', unitCost: '', expiryDate: '', freshnessDate: '' },
+  const [poLines, setPoLines] = useState<Array<{ key: number; productId: string; unitId: string; quantity: string; unitCost: string; expiryDate: string; freshnessDate: string }>>([
+    { key: 1, productId: '', unitId: '', quantity: '1', unitCost: '', expiryDate: '', freshnessDate: '' },
   ])
   const [poEvidences, setPoEvidences] = useState<File[]>([])
   const [poDestination, setPoDestination] = useState<'direct' | 'store'>('direct')
@@ -165,6 +166,7 @@ export function SupplierHubPage() {
       destination: poDestination,
       items: poLines.filter((line) => line.productId).map((line) => ({
         product_id: Number(line.productId),
+        product_unit_id: line.unitId ? Number(line.unitId) : undefined,
         quantity: Number(line.quantity) || 1,
         unit_cost: line.unitCost ? Number(line.unitCost) : undefined,
         expiry_date: line.expiryDate || undefined,
@@ -176,7 +178,7 @@ export function SupplierHubPage() {
       toast.success('Purchase order created')
       setPoDialogOpen(false)
       setPoSupplier(''); setPoExpected(''); setPoNotes(''); setPoEvidences([]); setPoDestination('direct')
-      setPoLines([{ key: 1, productId: '', quantity: '1', unitCost: '', expiryDate: '', freshnessDate: '' }])
+      setPoLines([{ key: 1, productId: '', unitId: '', quantity: '1', unitCost: '', expiryDate: '', freshnessDate: '' }])
       reload()
     },
     onError: (error) => toast.error('Could not create purchase order', {
@@ -580,21 +582,21 @@ export function SupplierHubPage() {
                 <Label>Items</Label>
                 <Button variant="ghost" size="sm" onClick={() => setPoLines((prev) => [
                   ...prev,
-                  { key: Date.now(), productId: '', quantity: '1', unitCost: '', expiryDate: '', freshnessDate: '' },
+                  { key: Date.now(), productId: '', unitId: '', quantity: '1', unitCost: '', expiryDate: '', freshnessDate: '' },
                 ])}><Plus className="h-3.5 w-3.5" /> Add line</Button>
               </div>
               <p className="font-mono text-[10px] text-muted-foreground">
                 Batch No is auto-generated for each PO item (BAT-YYYYMMDD-####) and carried into its vault stock.
               </p>
-              <div className="hidden grid-cols-[1.2fr_70px_90px_128px_128px] gap-2 px-1 font-mono text-[9px] uppercase tracking-wider text-muted-foreground md:grid">
-                <span>Product</span><span>Qty</span><span>Cost</span><span>Expiry date</span><span>Freshness date</span>
+              <div className="hidden grid-cols-[1.1fr_110px_65px_85px_120px_120px] gap-2 px-1 font-mono text-[9px] uppercase tracking-wider text-muted-foreground md:grid">
+                <span>Product</span><span>Unit</span><span>Qty</span><span>Cost</span><span>Expiry date</span><span>Freshness date</span>
               </div>
               {poLines.map((line, index) => (
-                <div key={line.key} className="grid gap-2 md:grid-cols-[1.2fr_70px_90px_128px_128px]">
+                <div key={line.key} className="grid gap-2 md:grid-cols-[1.1fr_110px_65px_85px_120px_120px]">
                   <select
                     value={line.productId}
                     onChange={(event) => setPoLines((prev) => prev.map((item) =>
-                      item.key === line.key ? { ...item, productId: event.target.value } : item))}
+                      item.key === line.key ? { ...item, productId: event.target.value, unitId: '' } : item))}
                     className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
                   >
                     <option value="">Select product</option>
@@ -602,6 +604,12 @@ export function SupplierHubPage() {
                       <option key={product.id} value={product.id}>{product.name}</option>
                     ))}
                   </select>
+                  <PoLineUnits
+                    productId={line.productId}
+                    value={line.unitId}
+                    onChange={(unitId) => setPoLines((prev) => prev.map((item) =>
+                      item.key === line.key ? { ...item, unitId } : item))}
+                  />
                   <Input
                     type="number"
                     min="0.001"
@@ -763,7 +771,12 @@ export function SupplierHubPage() {
                         {item.expiry_date ? `Exp ${formatDate(item.expiry_date)}` : '—'}
                         {item.freshness_date ? ` · Fresh ${formatDate(item.freshness_date)}` : ''}
                       </TableCell>
-                      <TableCell className="text-right font-mono">{formatNumber(item.quantity)}</TableCell>
+                      <TableCell className="text-right font-mono">
+                        {formatNumber(item.quantity)} {item.unit_name ?? ''}
+                        {item.base_quantity != null && item.base_quantity !== item.quantity && (
+                          <span className="block text-[9px] text-muted-foreground">= {formatNumber(item.base_quantity)} base</span>
+                        )}
+                      </TableCell>
                       <TableCell className="text-right font-mono">{formatCurrency(item.unit_cost)}</TableCell>
                       <TableCell className="text-right font-mono font-bold">{formatCurrency(item.line_total)}</TableCell>
                     </TableRow>
@@ -815,5 +828,40 @@ function StatCard({ icon: Icon, label, value }: { icon: typeof Store; label: str
       </div>
       <p className="mt-1.5 font-mono text-sm font-bold text-foreground">{value}</p>
     </div>
+  )
+}
+
+function PoLineUnits({
+  productId,
+  value,
+  onChange,
+}: {
+  productId: string
+  value: string
+  onChange: (unitId: string) => void
+}) {
+  const units = useQuery({
+    queryKey: ['product-units', productId],
+    queryFn: () => productUnitsApi.list(Number(productId)),
+    enabled: !!productId,
+  })
+  const rows = (units.data?.data ?? []).filter((unit) => unit.is_active)
+
+  return (
+    <select
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      title="Purchase unit"
+      className="h-10 w-full rounded-lg border border-input bg-background px-2 text-xs"
+    >
+      <option value="">
+        {rows.find((u) => u.is_base)?.name ?? 'Base unit'}
+      </option>
+      {rows.filter((unit) => !unit.is_base).map((unit) => (
+        <option key={unit.id} value={unit.id}>
+          {unit.name} (×{unit.conversion_factor})
+        </option>
+      ))}
+    </select>
   )
 }

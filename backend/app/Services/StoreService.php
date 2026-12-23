@@ -104,8 +104,8 @@ class StoreService
                 $items = $order->items->map(fn ($item) => [
                     'product_id' => $item->product_id,
                     'variant_id' => $item->variant_id,
-                    'quantity' => $item->quantity,
-                    'unit_cost' => $item->unit_cost,
+                    'quantity' => (float) ($item->base_quantity ?? $item->quantity),
+                    'unit_cost' => round((float) $item->unit_cost / max((float) ($item->conversion_factor ?? 1), 0.001), 2),
                     'batch_number' => $item->batch_number,
                     'manufacturing_date' => $item->manufacturing_date?->toDateString(),
                     'expiry_date' => $item->expiry_date?->toDateString(),

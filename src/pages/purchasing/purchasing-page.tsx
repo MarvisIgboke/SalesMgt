@@ -34,6 +34,7 @@ import {
 } from '@/lib/api/endpoints/purchasing'
 import { suppliersApi } from '@/lib/api/endpoints/suppliers'
 import { productsApi } from '@/lib/api/endpoints/products'
+import { productUnitsApi } from '@/lib/api/endpoints/product-units'
 import type { Branch } from '@/lib/api/endpoints/business'
 import { useAppStore } from '@/stores/app'
 import { Pagination } from '@/components/common/pagination'
@@ -78,6 +79,7 @@ type ProductOption = { id: number; name: string; sku: string }
 interface OrderLine {
   key: number
   productId: string
+  unitId: string
   quantity: string
   unitCost: string
   expiryDate: string
@@ -1453,7 +1455,12 @@ function OrderDetailDialog({
                       {item.expiry_date ? `Exp ${formatDate(item.expiry_date)}` : '—'}
                       {item.freshness_date ? ` · Fresh ${formatDate(item.freshness_date)}` : ''}
                     </TableCell>
-                    <TableCell className="text-right font-mono">{formatNumber(item.quantity)}</TableCell>
+                    <TableCell className="text-right font-mono">
+                      {formatNumber(item.quantity)} {item.unit_name ?? ''}
+                      {item.base_quantity != null && item.base_quantity !== item.quantity && (
+                        <span className="block text-[9px] text-muted-foreground">= {formatNumber(item.base_quantity)} base</span>
+                      )}
+                    </TableCell>
                     <TableCell className="text-right font-mono">{formatCurrency(item.unit_cost)}</TableCell>
                     <TableCell className="text-right font-mono font-bold">{formatCurrency(item.line_total)}</TableCell>
                   </TableRow>
@@ -1530,7 +1537,7 @@ function OrderDialog({
   const [expectedAt, setExpectedAt] = useState('')
   const [notes, setNotes] = useState('')
   const [lines, setLines] = useState<OrderLine[]>([
-    { key: 1, productId: '', quantity: '1', unitCost: '', expiryDate: '', freshnessDate: '' },
+    { key: 1, productId: '', unitId: '', quantity: '1', unitCost: '', expiryDate: '', freshnessDate: '' },
   ])
   const [evidences, setEvidences] = useState<File[]>([])
   const [destination, setDestination] = useState<'direct' | 'store'>('direct')
@@ -1556,7 +1563,7 @@ function OrderDialog({
   const addLine = () => {
     setLines((prev) => [
       ...prev,
-      { key: nextKey.current++, productId: '', quantity: '1', unitCost: '', expiryDate: '', freshnessDate: '' },
+      { key: nextKey.current++, productId: '', unitId: '', quantity: '1', unitCost: '', expiryDate: '', freshnessDate: '' },
     ])
   }
 
@@ -1582,6 +1589,7 @@ function OrderDialog({
       expected_at: expectedAt || undefined,
       items: rows.map((line) => ({
         product_id: Number(line.productId),
+        product_unit_id: line.unitId ? Number(line.unitId) : undefined,
         quantity: Number(line.quantity) || 1,
         unit_cost: line.unitCost ? Number(line.unitCost) : undefined,
         expiry_date: line.expiryDate || undefined,
@@ -1656,11 +1664,11 @@ function OrderDialog({
             <div className="grid gap-3 rounded-xl border border-border/70 p-3">
               {lines.map((line) => (
                 <div key={line.key} className="grid grid-cols-12 items-end gap-2">
-                  <div className="col-span-4 grid gap-1">
+                  <div className="col-span-3 grid gap-1">
                     <Label className="text-[11px] text-muted-foreground">Product</Label>
                     <Select
                       value={line.productId}
-                      onValueChange={(value) => updateLine(line.key, { productId: value })}
+                      onValueChange={(value) => updateLine(line.key, { productId: value, unitId: '' })}
                     >
                       <SelectTrigger>
                         <SelectValue placeholder="Select product" />
@@ -1675,6 +1683,14 @@ function OrderDialog({
                     </Select>
                   </div>
                   <div className="col-span-2 grid gap-1">
+                    <Label className="text-[11px] text-muted-foreground">Unit</Label>
+                    <PoUnitSelect
+                      productId={line.productId}
+                      value={line.unitId}
+                      onChange={(unitId) => updateLine(line.key, { unitId })}
+                    />
+                  </div>
+                  <div className="col-span-1 grid gap-1">
                     <Label className="text-[11px] text-muted-foreground">Qty</Label>
                     <Input
                       type="number"
@@ -1896,5 +1912,28 @@ function RequisitionDialog({ products, defaultBranchId, onClose }: RequisitionDi
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function PoUnitSelect({ productId, value, onChange }: { productId: string; value: string; onChange: (unitId: string) => void }) {
+  const units = useQuery({
+    queryKey: ['product-units', productId],
+    queryFn: () => productUnitsApi.list(Number(productId)),
+    enabled: !!productId,
+  })
+  const rows = (units.data?.data ?? []).filter((unit) => unit.is_active)
+
+  return (
+    <Select value={value || 'base'} onValueChange={(next) => onChange(next === 'base' ? '' : next)}>
+      <SelectTrigger><SelectValue /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value="base">{rows.find((u) => u.is_base)?.name ?? 'Base'}</SelectItem>
+        {rows.filter((u) => !u.is_base).map((unit) => (
+          <SelectItem key={unit.id} value={String(unit.id)}>
+            {unit.name} (×{unit.conversion_factor})
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }

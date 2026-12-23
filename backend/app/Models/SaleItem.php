@@ -11,6 +11,7 @@ class SaleItem extends Model
     protected $fillable = [
         'sale_id', 'product_id', 'variant_id', 'name', 'variant_name', 'sku',
         'quantity', 'unit_price', 'cost_price', 'discount', 'tax', 'line_total',
+        'unit_name', 'unit_quantity', 'conversion_factor',
     ];
 
     protected function casts(): array

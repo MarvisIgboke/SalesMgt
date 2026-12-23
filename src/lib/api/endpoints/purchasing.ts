@@ -42,6 +42,9 @@ export interface PurchaseOrderLine {
   quantity: number
   unit_cost: number
   line_total: number
+  unit_name?: string | null
+  conversion_factor?: number
+  base_quantity?: number
   batch_number?: string | null
   manufacturing_date?: string | null
   expiry_date?: string | null
@@ -57,6 +60,7 @@ export interface PurchaseOrderInput {
     quantity: number
     unit_cost?: number
     variant_id?: number
+    product_unit_id?: number
     manufacturing_date?: string
     expiry_date?: string
     freshness_date?: string

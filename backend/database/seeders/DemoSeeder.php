@@ -126,6 +126,7 @@ class DemoSeeder extends Seeder
             ['name' => 'Piece', 'code' => 'pc'],
             ['name' => 'Carton', 'code' => 'ctn'],
             ['name' => 'Bottle', 'code' => 'btl'],
+            ['name' => 'Bag', 'code' => 'bag'],
         ];
         $unitMap = [];
         foreach ($units as $unit) {
@@ -203,6 +204,45 @@ class DemoSeeder extends Seeder
                 ProductBarcode::updateOrCreate(
                     ['business_id' => $business->id, 'barcode' => $barcode],
                     ['product_id' => $product->id],
+                );
+            }
+
+            // Base unit plus demo larger pack units (Bag = 20 base pieces).
+            $baseUnitName = \App\Models\Unit::query()->whereKey($product->unit_id)->value('name') ?? 'Piece';
+            \App\Models\ProductUnit::query()->firstOrCreate(
+                ['product_id' => $product->id, 'is_base' => true],
+                [
+                    'business_id' => $business->id,
+                    'unit_id' => $product->unit_id,
+                    'name' => $baseUnitName,
+                    'conversion_factor' => 1,
+                    'cost_price' => (float) $product->cost_price,
+                    'selling_price' => (float) $product->selling_price,
+                    'is_active' => true,
+                ],
+            );
+            if ($product->sku === 'WTR-75') {
+                \App\Models\ProductUnit::query()->firstOrCreate(
+                    ['product_id' => $product->id, 'name' => 'Bag'],
+                    [
+                        'business_id' => $business->id,
+                        'unit_id' => $unitMap['Bag'],
+                        'conversion_factor' => 20,
+                        'cost_price' => round((float) $product->cost_price * 20, 2),
+                        'selling_price' => round((float) $product->selling_price * 20, 2),
+                        'is_active' => true,
+                    ],
+                );
+                \App\Models\ProductUnit::query()->firstOrCreate(
+                    ['product_id' => $product->id, 'name' => 'Carton'],
+                    [
+                        'business_id' => $business->id,
+                        'unit_id' => $unitMap['Carton'],
+                        'conversion_factor' => 12,
+                        'cost_price' => round((float) $product->cost_price * 12, 2),
+                        'selling_price' => round((float) $product->selling_price * 12, 2),
+                        'is_active' => true,
+                    ],
                 );
             }
         }

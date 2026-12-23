@@ -143,60 +143,39 @@ export function CustomerSessionsPage() {
         <EmptyState title="No sessions" description="Open a session to start grouping a customer's transactions." icon={<Users className="h-6 w-6" />} />
       )}
 
-      <div className="overflow-x-auto rounded-xl border border-border bg-surface-elevated">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Session</TableHead>
-              <TableHead>Customer</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Branch</TableHead>
-              <TableHead>Opened</TableHead>
-              <TableHead className="text-right">Transactions</TableHead>
-              <TableHead className="text-right">Net</TableHead>
-              <TableHead>Controls</TableHead>
-              <TableHead className="text-right">Action</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((session) => (
-              <TableRow key={session.id}>
-                <TableCell>
-                  <button
-                    type="button"
-                    className="text-left font-medium text-foreground hover:text-primary hover:underline"
-                    onClick={() => navigate(`/customers/sessions/${session.id}`)}
-                  >
-                    {session.title || session.reference}
-                  </button>
-                  <p className="font-mono text-[10px] text-muted-foreground">{session.reference}</p>
-                </TableCell>
-                <TableCell className="text-xs">{session.customer_name ?? '—'}</TableCell>
-                <TableCell><StatusBadge status={session.status} /></TableCell>
-                <TableCell className="text-xs text-muted-foreground">{session.branch_name ?? 'All branches'}</TableCell>
-                <TableCell className="font-mono text-[10px] text-muted-foreground">{formatDateTime(session.opened_at)}</TableCell>
-                <TableCell className="text-right font-mono text-xs">{formatNumber(session.total_transactions)}</TableCell>
-                <TableCell className="text-right font-mono text-xs font-semibold">{formatCurrency(session.net_position)}</TableCell>
-                <TableCell className="font-mono text-[10px] text-muted-foreground">
-                  {session.sale_limit != null && <span className="mr-2 text-warning">Limit {formatCurrency(session.sale_limit)}</span>}
-                  {(session.allowed_department_ids?.length ?? 0) > 0 && (
-                    <span className="text-primary">{session.allowed_department_ids?.length} dept(s)</span>
-                  )}
-                  {session.sale_limit == null && (session.allowed_department_ids?.length ?? 0) === 0 && '—'}
-                </TableCell>
-                <TableCell className="text-right">
-                  <Button variant="ghost" size="sm" onClick={() => navigate(`/customers/sessions/${session.id}`)}>
-                    Open <ArrowRight className="h-3.5 w-3.5" />
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-            {rows.length === 0 && (
-              <TableRow><TableCell colSpan={9} className="py-6 text-center text-xs text-muted-foreground">No sessions found.</TableCell></TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
+      <CardList>
+        {rows.map((session) => (
+          <ListCard
+            key={session.id}
+            title={
+              <button
+                type="button"
+                className="text-left hover:text-primary hover:underline"
+                onClick={() => navigate(`/customers/sessions/${session.id}`)}
+              >
+                {session.title || session.reference}
+              </button>
+            }
+            subtitle={`${session.customer_name ?? 'Customer'} · ${session.reference}`}
+            meta={<StatusBadge status={session.status} />}
+            fields={[
+              { label: 'Branch', value: session.branch_name ?? 'All branches' },
+              { label: 'Opened', value: formatDateTime(session.opened_at) },
+              { label: 'Transactions', value: formatNumber(session.total_transactions), mono: true },
+              { label: 'Net', value: formatCurrency(session.net_position), mono: true },
+              ...(session.sale_limit != null ? [{ label: 'Sale limit', value: formatCurrency(session.sale_limit), mono: true }] : []),
+              ...((session.allowed_department_ids?.length ?? 0) > 0
+                ? [{ label: 'Departments', value: `${session.allowed_department_ids?.length} allowed`, mono: true }]
+                : []),
+            ]}
+            actions={
+              <Button variant="ghost" size="sm" onClick={() => navigate(`/customers/sessions/${session.id}`)}>
+                Open <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            }
+          />
+        ))}
+      </CardList>
 
       <Pagination
         page={page}

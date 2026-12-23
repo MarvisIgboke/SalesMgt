@@ -38,6 +38,7 @@ use App\Http\Controllers\PosController;
 use App\Http\Controllers\PowerController;
 use App\Http\Controllers\PrinterController;
 use App\Http\Controllers\ProductController;
+use App\Http\Controllers\ProductUnitController;
 use App\Http\Controllers\PurchasingController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\ReportRunController;
@@ -123,6 +124,10 @@ Route::put('/products/{product}', [ProductController::class, 'update'])->whereNu
 Route::delete('/products/{product}', [ProductController::class, 'destroy'])->whereNumber('product');
 Route::post('/products/{product}/barcodes', [ProductController::class, 'addBarcode'])->whereNumber('product');
 Route::delete('/products/{product}/barcodes/{barcode}', [ProductController::class, 'removeBarcode'])->whereNumber('product');
+Route::get('/products/{product}/units', [ProductUnitController::class, 'index'])->whereNumber('product');
+Route::post('/products/{product}/units', [ProductUnitController::class, 'store'])->middleware('idempotent')->whereNumber('product');
+Route::put('/products/{product}/units/{unit}', [ProductUnitController::class, 'update'])->whereNumber('product')->whereNumber('unit');
+Route::delete('/products/{product}/units/{unit}', [ProductUnitController::class, 'destroy'])->whereNumber('product')->whereNumber('unit');
 
 // Staff.
 // Mini HR module.

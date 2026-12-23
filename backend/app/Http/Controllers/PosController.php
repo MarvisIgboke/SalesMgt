@@ -59,11 +59,12 @@ class PosController extends Controller
             'product_id' => ['required', 'integer'],
             'variant_id' => ['nullable', 'integer'],
             'quantity' => ['nullable', 'numeric', 'min:0.001'],
+            'product_unit_id' => ['nullable', 'integer'],
             'reference' => ['nullable', 'string'],
         ]);
 
         $cart = $this->pos->resolveCart($data['reference'] ?? null, $request->user(), $this->branchId($request));
-        $cart = $this->pos->addItem($cart, (int) $data['product_id'], isset($data['variant_id']) ? (int) $data['variant_id'] : null, (float) ($data['quantity'] ?? 1), $request->user());
+        $cart = $this->pos->addItem($cart, (int) $data['product_id'], isset($data['variant_id']) ? (int) $data['variant_id'] : null, (float) ($data['quantity'] ?? 1), $request->user(), isset($data['product_unit_id']) ? (int) $data['product_unit_id'] : null);
 
         return ApiResponse::success($this->pos->presentCart($cart, $request->user()));
     }
@@ -75,6 +76,7 @@ class PosController extends Controller
         $data = $request->validate([
             'quantity' => ['required', 'numeric'],
             'discount' => ['nullable', 'numeric', 'min:0'],
+            'product_unit_id' => ['nullable', 'integer'],
             'reference' => ['nullable', 'string'],
         ]);
 
@@ -88,6 +90,7 @@ class PosController extends Controller
             (int) $line,
             (float) $data['quantity'],
             $data['discount'] === null ? null : (float) $data['discount'],
+            isset($data['product_unit_id']) ? (int) $data['product_unit_id'] : null,
         );
 
         return ApiResponse::success($this->pos->presentCart($cart, $request->user()));

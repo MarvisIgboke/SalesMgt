@@ -49,6 +49,10 @@ export interface CartItem {
   variant_name?: string | null
   sku: string
   quantity: number
+  base_quantity?: number
+  product_unit_id?: number | null
+  unit_name?: string | null
+  conversion_factor?: number
   unit_price: number
   discount: number
   tax: number
@@ -79,12 +83,14 @@ export interface AddItemInput {
   product_id: number
   variant_id?: number
   quantity?: number
+  product_unit_id?: number
 }
 
 export interface UpdateItemInput {
   line_id: number
   quantity: number
   discount?: number
+  product_unit_id?: number
 }
 
 export interface CartPayload {
@@ -197,6 +203,7 @@ export const posApi = {
   updateItem: (input: UpdateItemInput, reference?: string) =>
     http.put<ApiEnvelope<CartResponse>>(`/pos/cart/items/${input.line_id}`, {
       quantity: input.quantity,
+      product_unit_id: input.product_unit_id,
       reference,
     }),
 

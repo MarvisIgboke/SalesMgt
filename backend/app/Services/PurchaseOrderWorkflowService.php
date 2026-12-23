@@ -40,8 +40,15 @@ class PurchaseOrderWorkflowService
                 if ($product === null) {
                     continue;
                 }
-                $unitCost = isset($item['unit_cost']) ? (float) $item['unit_cost'] : (float) $product->cost_price;
+                $productUnit = $this->resolveProductUnit($product, $item['product_unit_id'] ?? $item['unit_name'] ?? null);
+                $factor = $productUnit === null ? 1.0 : (float) $productUnit->conversion_factor;
+                $unitName = $productUnit?->name ?? $product->unit?->name ?? 'Piece';
+                $defaultUnitCost = $productUnit?->cost_price !== null
+                    ? (float) $productUnit->cost_price
+                    : round((float) $product->cost_price * $factor, 2);
+                $unitCost = isset($item['unit_cost']) ? (float) $item['unit_cost'] : $defaultUnitCost;
                 $quantity = (float) $item['quantity'];
+                $baseQuantity = round($quantity * $factor, 3);
                 $total += round($unitCost * $quantity, 2);
                 $manufacturing = ! empty($item['manufacturing_date']) ? Carbon::parse($item['manufacturing_date']) : null;
                 $expiry = ! empty($item['expiry_date'])
@@ -57,6 +64,9 @@ class PurchaseOrderWorkflowService
                     'variant_id' => isset($item['variant_id']) ? (int) $item['variant_id'] : null,
                     'quantity' => $quantity,
                     'unit_cost' => $unitCost,
+                    'unit_name' => $unitName,
+                    'conversion_factor' => $factor,
+                    'base_quantity' => $baseQuantity,
                     'batch_number' => $this->batchNumbers->next(),
                     'manufacturing_date' => $manufacturing,
                     'expiry_date' => $expiry,
@@ -234,7 +244,10 @@ class PurchaseOrderWorkflowService
                     $items[] = [
                         'product_id' => (int) $product->id,
                         'quantity' => $quantity,
-                        'unit_cost' => (float) str_replace(',', '', $record['unit_cost'] ?? (string) $product->cost_price),
+                        'unit_name' => $record['unit'] ?? null,
+                        'unit_cost' => isset($record['unit_cost'])
+                            ? (float) str_replace(',', '', $record['unit_cost'])
+                            : null,
                         'manufacturing_date' => $record['manufacturing_date'] ?? null,
                         'expiry_date' => $record['expiry_date'] ?? null,
                         'freshness_date' => $record['freshness_date'] ?? null,
@@ -278,11 +291,13 @@ class PurchaseOrderWorkflowService
         ]);
 
         foreach ($order->items as $item) {
+            $baseQty = (float) ($item->base_quantity ?? $item->quantity);
+            $baseCost = round((float) $item->unit_cost / max((float) ($item->conversion_factor ?? 1), 0.001), 2);
             $receipt->items()->create([
                 'product_id' => $item->product_id,
                 'variant_id' => $item->variant_id,
-                'quantity' => (float) $item->quantity,
-                'cost_price' => (float) $item->unit_cost,
+                'quantity' => $baseQty,
+                'cost_price' => $baseCost,
                 'batch_number' => $item->batch_number,
                 'expiry_date' => $item->expiry_date,
             ]);
@@ -291,8 +306,8 @@ class PurchaseOrderWorkflowService
                 (int) $order->branch_id,
                 (int) $item->product_id,
                 $item->variant_id,
-                (float) $item->quantity,
-                (float) $item->unit_cost,
+                $baseQty,
+                $baseCost,
                 $item->batch_number,
                 $item->expiry_date,
                 $order->supplier_id,
@@ -303,6 +318,20 @@ class PurchaseOrderWorkflowService
                 $item->manufacturing_date,
             );
         }
+    }
+
+    private function resolveProductUnit(Product $product, mixed $selector): ?\App\Models\ProductUnit
+    {
+        if ($selector === null || $selector === '') {
+            return null;
+        }
+
+        $query = \App\Models\ProductUnit::query()->where('product_id', $product->id)->where('is_active', true);
+        if (is_numeric($selector)) {
+            return $query->whereKey((int) $selector)->first();
+        }
+
+        return $query->whereRaw('LOWER(name) = ?', [strtolower(trim((string) $selector))])->first();
     }
 
     /** @return array<int, array<int, string>> */

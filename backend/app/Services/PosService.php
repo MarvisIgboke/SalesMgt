@@ -284,8 +284,9 @@ class PosService
             $stock = $cart->branch_id === null ? 0.0 : $this->stockFor((int) $cart->branch_id, (int) $line['product_id'], $line['variant_id'] ?? null);
             $warning = $cart->branch_id === null ? null : $this->expiryWarning((int) $cart->branch_id, (int) $line['product_id'], $line['variant_id'] ?? null);
 
+            $baseQty = (float) ($line['base_quantity'] ?? $line['quantity']);
             $lineReasons = [];
-            if ((float) $line['quantity'] > $stock) {
+            if ($baseQty > $stock) {
                 $lineReasons[] = 'Insufficient stock';
                 $warnings[] = ['code' => 'insufficient_stock', 'message' => "{$line['product_name']}: only {$stock} in stock."];
             }
@@ -302,12 +303,16 @@ class PosService
                 'variant_name' => $line['variant_name'] ?? null,
                 'sku' => $line['sku'] ?? '',
                 'quantity' => (float) $line['quantity'],
+                'base_quantity' => $baseQty,
+                'product_unit_id' => $line['product_unit_id'] ?? null,
+                'unit_name' => $line['unit_name'] ?? null,
+                'conversion_factor' => (float) ($line['conversion_factor'] ?? 1),
                 'unit_price' => (float) $line['unit_price'],
                 'discount' => (float) ($line['discount'] ?? 0),
                 'tax' => (float) ($line['tax'] ?? 0),
                 'line_total' => (float) ($line['line_total'] ?? 0),
                 'stock_qty' => $stock,
-                'stock_warning' => (float) $line['quantity'] > $stock ? "Only {$stock} in stock" : null,
+                'stock_warning' => $baseQty > $stock ? "Only {$stock} in stock" : null,
                 'expiry_warning' => $warning !== null && $warning['status'] !== 'ok' ? $warning['message'] : null,
                 'requires_approval' => $lineReasons !== [],
                 'approval_reasons' => $lineReasons,
@@ -339,11 +344,16 @@ class PosService
         ];
     }
 
-    public function addItem(PosCart $cart, int $productId, ?int $variantId, float $quantity, ?User $user = null): PosCart
+    public function addItem(PosCart $cart, int $productId, ?int $variantId, float $quantity, ?User $user = null, ?int $productUnitId = null): PosCart
     {
         if ($quantity <= 0) {
             throw new ApiException('validation_error', 'Quantity must be greater than zero.', 422);
         }
+
+        $unit = $this->resolveSaleUnit($productId, $productUnitId);
+        $factor = (float) $unit->conversion_factor;
+        $unitName = $unit->name;
+        $baseQuantity = round($quantity * $factor, 3);
 
         $product = Product::query()->with('variants')->findOrFail($productId);
         if (! $product->is_active) {
@@ -362,25 +372,27 @@ class PosService
             }
         }
 
-        $price = (float) ($variant?->selling_price ?? $product->selling_price);
+        $basePrice = (float) ($variant?->selling_price ?? $product->selling_price);
+        $price = $unit->selling_price !== null ? (float) $unit->selling_price : round($basePrice * $factor, 2);
         $taxRate = (float) $product->tax_rate;
 
         $items = $cart->items ?? [];
 
         $existing = 0.0;
         foreach ($items as $line) {
-            if ((int) $line['product_id'] === $productId && ($line['variant_id'] ?? null) === $variantId) {
-                $existing = (float) $line['quantity'];
+            if ($this->sameCartLine($line, $productId, $variantId, (int) $unit->id)) {
+                $existing = (float) ($line['base_quantity'] ?? $line['quantity']);
                 break;
             }
         }
 
-        $this->assertStockAvailable($cart, $product, $variantId, $existing + $quantity);
+        $this->assertStockAvailable($cart, $product, $variantId, $existing + $baseQuantity);
 
         $matched = false;
         foreach ($items as &$line) {
-            if ((int) $line['product_id'] === $productId && ($line['variant_id'] ?? null) === $variantId) {
+            if ($this->sameCartLine($line, $productId, $variantId, (int) $unit->id)) {
                 $line['quantity'] = round((float) $line['quantity'] + $quantity, 3);
+                $line['base_quantity'] = round((float) ($line['base_quantity'] ?? 0) + $baseQuantity, 3);
                 $matched = true;
                 break;
             }
@@ -397,10 +409,15 @@ class PosService
                 'id' => $nextId,
                 'product_id' => $productId,
                 'variant_id' => $variantId,
+                'product_unit_id' => (int) $unit->id,
+                'unit_name' => $unitName,
+                'conversion_factor' => $factor,
+                'base_unit_price' => round($price / $factor, 2),
                 'product_name' => $product->name,
                 'variant_name' => $variant?->name,
                 'sku' => $variant?->sku ?? $product->sku ?? '',
                 'quantity' => round($quantity, 3),
+                'base_quantity' => $baseQuantity,
                 'unit_price' => $price,
                 'tax_rate' => $taxRate,
                 'discount' => 0.0,
@@ -415,7 +432,7 @@ class PosService
         return $cart->fresh();
     }
 
-    public function updateItem(PosCart $cart, int $lineId, float $quantity, ?float $discount = null): PosCart
+    public function updateItem(PosCart $cart, int $lineId, float $quantity, ?float $discount = null, ?int $productUnitId = null): PosCart
     {
         $items = $cart->items ?? [];
 
@@ -425,10 +442,21 @@ class PosService
                     unset($items[$index]);
                 } else {
                     $product = Product::query()->find((int) $line['product_id']);
+                    $unit = $this->resolveSaleUnit((int) $line['product_id'], $productUnitId ?? ($line['product_unit_id'] ?? null));
+                    $factor = (float) $unit->conversion_factor;
+                    $baseQuantity = round($quantity * $factor, 3);
                     if ($product !== null) {
-                        $this->assertStockAvailable($cart, $product, $line['variant_id'] ?? null, $quantity);
+                        $this->assertStockAvailable($cart, $product, $line['variant_id'] ?? null, $baseQuantity);
                     }
+                    $basePrice = (float) ($product?->selling_price ?? ($line['base_unit_price'] ?? $line['unit_price']));
+                    $price = $unit->selling_price !== null ? (float) $unit->selling_price : round($basePrice * $factor, 2);
                     $items[$index]['quantity'] = round($quantity, 3);
+                    $items[$index]['base_quantity'] = $baseQuantity;
+                    $items[$index]['product_unit_id'] = (int) $unit->id;
+                    $items[$index]['unit_name'] = $unit->name;
+                    $items[$index]['conversion_factor'] = $factor;
+                    $items[$index]['base_unit_price'] = round($price / $factor, 2);
+                    $items[$index]['unit_price'] = $price;
 
                     if ($discount !== null) {
                         $maxDiscount = (float) ($items[$index]['unit_price'] ?? 0) * $quantity;
@@ -564,7 +592,7 @@ class PosService
             $available = $cart->branch_id === null
                 ? 0.0
                 : $this->stockFor((int) $cart->branch_id, (int) $line['product_id'], $line['variant_id'] ?? null);
-            if ((float) $line['quantity'] > $available + 0.0001) {
+            if ((float) ($line['base_quantity'] ?? $line['quantity']) > $available + 0.0001) {
                 throw new ApiException('insufficient_stock', 'Insufficient stock for '.$line['product_name'].'.', 422);
             }
         }
@@ -718,7 +746,7 @@ class PosService
             }
 
             foreach ($items as $line) {
-                $quantity = (float) $line['quantity'];
+                $quantity = (float) ($line['base_quantity'] ?? $line['quantity']);
                 $cost = $this->inventory->consumeFefo(
                     (int) $cart->branch_id,
                     (int) $line['product_id'],
@@ -729,7 +757,13 @@ class PosService
                     $user->id,
                 );
 
-                $sale->items()->create($this->saleItemAttributes($line, $quantity > 0 ? round($cost / $quantity, 2) : 0));
+                $attributes = $this->saleItemAttributes($line, $quantity > 0 ? round($cost / $quantity, 2) : 0);
+                $attributes['quantity'] = $quantity;
+                $attributes['unit_price'] = (float) ($line['base_unit_price'] ?? ($quantity > 0 ? (float) $line['unit_price'] / $quantity : 0));
+                $attributes['unit_name'] = $line['unit_name'] ?? null;
+                $attributes['unit_quantity'] = (float) $line['quantity'];
+                $attributes['conversion_factor'] = (float) ($line['conversion_factor'] ?? 1);
+                $sale->items()->create($attributes);
             }
 
             $paymentStatus = $this->settle($sale, $method, $input, $total, $user, $customer);
@@ -785,6 +819,39 @@ class PosService
                 422,
             );
         }
+    }
+
+    private function resolveSaleUnit(int $productId, ?int $productUnitId): \App\Models\ProductUnit
+    {
+        $query = \App\Models\ProductUnit::query()
+            ->where('product_id', $productId)
+            ->where('is_active', true);
+
+        $unit = $productUnitId !== null
+            ? (clone $query)->whereKey($productUnitId)->first()
+            : (clone $query)->where('is_base', true)->first();
+
+        if ($unit === null) {
+            $baseName = Product::query()->whereKey($productId)->value('unit') ?? 'Piece';
+            $unit = new \App\Models\ProductUnit([
+                'product_id' => $productId,
+                'name' => $baseName,
+                'conversion_factor' => 1,
+                'is_base' => true,
+                'selling_price' => null,
+            ]);
+            $unit->id = 0;
+        }
+
+        return $unit;
+    }
+
+    /** @param array<string, mixed> $line */
+    private function sameCartLine(array $line, int $productId, ?int $variantId, int $unitId): bool
+    {
+        return (int) ($line['product_id'] ?? 0) === $productId
+            && ($line['variant_id'] ?? null) === $variantId
+            && (int) ($line['product_unit_id'] ?? 0) === $unitId;
     }
 
     private function saleItemAttributes(array $line, float $costPrice): array

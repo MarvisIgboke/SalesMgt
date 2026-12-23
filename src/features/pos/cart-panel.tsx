@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Minus, Plus, AlertTriangle, Trash2 } from 'lucide-react'
 import { customersApi, type Customer } from '@/lib/api/endpoints/customers'
+import { productUnitsApi } from '@/lib/api/endpoints/product-units'
 import { usePosCart } from './use-pos-cart'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -98,7 +99,22 @@ export function CartPanel({ onPay, paying, blocked = false, blockedReason }: Car
                     <span className="text-muted-foreground"> · {item.variant_name}</span>
                   )}
                 </p>
-                <p className="truncate font-mono text-[10px] text-muted-foreground">{item.sku}</p>
+                <div className="mt-0.5 flex items-center gap-2">
+                  <p className="truncate font-mono text-[10px] text-muted-foreground">{item.sku}</p>
+                  <CartLineUnits
+                    productId={item.product_id}
+                    lineId={item.id}
+                    unitId={item.product_unit_id ?? null}
+                    quantity={item.quantity}
+                    onSelect={(productUnitId) => updateItem.mutate({ lineId: item.id, quantity: item.quantity, productUnitId })}
+                    disabled={updateItem.isPending}
+                  />
+                  {item.base_quantity != null && (item.conversion_factor ?? 1) > 1 && (
+                    <span className="font-mono text-[9px] text-muted-foreground">
+                      = {item.base_quantity} base
+                    </span>
+                  )}
+                </div>
                 {canDiscount && (
                   <div className="mt-1 flex items-center gap-1.5">
                     <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
@@ -277,5 +293,45 @@ function Row({ label, value, negative, strong }: { label: string; value: string;
         {value}
       </span>
     </div>
+  )
+}
+
+function CartLineUnits({
+  productId,
+  lineId,
+  unitId,
+  quantity,
+  onSelect,
+  disabled,
+}: {
+  productId: number
+  lineId: number
+  unitId: number | null
+  quantity: number
+  onSelect: (productUnitId: number) => void
+  disabled: boolean
+}) {
+  const units = useQuery({
+    queryKey: ['product-units', productId],
+    queryFn: () => productUnitsApi.list(productId),
+  })
+  const rows = (units.data?.data ?? []).filter((unit) => unit.is_active && unit.conversion_factor > 1)
+  if (rows.length === 0) return null
+
+  return (
+    <select
+      aria-label={`Unit for cart line ${lineId}`}
+      value={unitId ?? ''}
+      disabled={disabled}
+      onChange={(event) => onSelect(Number(event.target.value))}
+      className="h-6 rounded border border-border bg-background px-1 font-mono text-[10px] text-foreground"
+    >
+      <option value="">{units.data?.data.find((u) => u.is_base)?.name ?? 'Base'} ×{quantity}</option>
+      {rows.map((unit) => (
+        <option key={unit.id} value={unit.id}>
+          {unit.name} (×{unit.conversion_factor})
+        </option>
+      ))}
+    </select>
   )
 }

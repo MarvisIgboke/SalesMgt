@@ -73,6 +73,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { productUnitsApi, type ProductUnit } from '@/lib/api/endpoints/product-units'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -242,6 +243,7 @@ export function ProductsPage() {
   const [form, setForm] = useState<ProductFormState>(EMPTY_FORM)
   const [deleting, setDeleting] = useState<Product | null>(null)
   const [barcoding, setBarcoding] = useState<Product | null>(null)
+  const [unitsProduct, setUnitsProduct] = useState<Product | null>(null)
   const [traceProduct, setTraceProduct] = useState<Product | null>(null)
   const [adjustProduct, setAdjustProduct] = useState<Product | null>(null)
   const [importOpen, setImportOpen] = useState(false)
@@ -547,6 +549,7 @@ export function ProductsPage() {
                     onEdit={() => openEdit(product)}
                     onTrace={() => setTraceProduct(product)}
                     onAdjust={() => setAdjustProduct(product)}
+                    onUnits={() => setUnitsProduct(product)}
                     onBarcodes={() => setBarcoding(product)}
                     onDelete={() => setDeleting(product)}
                   />
@@ -658,6 +661,7 @@ export function ProductsPage() {
       )}
 
       {barcoding && <BarcodesDialog product={barcoding} onClose={closeDialogs} />}
+      {unitsProduct && <ProductUnitsDialog product={unitsProduct} onClose={() => setUnitsProduct(null)} />}
 
       {traceProduct && (
         <ProductQtyTraceDialog
@@ -1077,6 +1081,7 @@ function ProductCard({
   onEdit,
   onTrace,
   onAdjust,
+  onUnits,
   onBarcodes,
   onDelete,
 }: {
@@ -1090,6 +1095,7 @@ function ProductCard({
   onEdit: () => void
   onTrace: () => void
   onAdjust: () => void
+  onUnits: () => void
   onBarcodes: () => void
   onDelete: () => void
 }) {
@@ -1266,6 +1272,12 @@ function ProductCard({
               <DropdownMenuItem onClick={onAdjust}>
                 <SlidersHorizontal className="h-4 w-4" />
                 Adjust product qty
+              </DropdownMenuItem>
+            )}
+            {canEdit && (
+              <DropdownMenuItem onClick={onUnits}>
+                <Boxes className="h-4 w-4" />
+                Product units
               </DropdownMenuItem>
             )}
             {barcode && (
@@ -2027,6 +2039,129 @@ function AdjustProductQtyDialog({
           >
             Submit adjustment
           </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ProductUnitsDialog({ product, onClose }: { product: Product; onClose: () => void }) {
+  const queryClient = useQueryClient()
+  const [name, setName] = useState('')
+  const [factor, setFactor] = useState('')
+  const [costPrice, setCostPrice] = useState('')
+  const [sellingPrice, setSellingPrice] = useState('')
+
+  const units = useQuery({
+    queryKey: ['product-units', product.id],
+    queryFn: () => productUnitsApi.list(product.id),
+  })
+
+  const create = useMutation({
+    mutationFn: () => productUnitsApi.create(product.id, {
+      name: name.trim(),
+      conversion_factor: Number(factor),
+      cost_price: costPrice ? Number(costPrice) : undefined,
+      selling_price: sellingPrice ? Number(sellingPrice) : undefined,
+    }),
+    onSuccess: () => {
+      toast.success('Product unit added')
+      setName(''); setFactor(''); setCostPrice(''); setSellingPrice('')
+      void queryClient.invalidateQueries({ queryKey: ['product-units', product.id] })
+    },
+    onError: (error: Error) => toast.error(error.message),
+  })
+
+  const deactivate = useMutation({
+    mutationFn: (unitId: number) => productUnitsApi.deactivate(product.id, unitId),
+    onSuccess: () => {
+      toast.success('Unit deactivated')
+      void queryClient.invalidateQueries({ queryKey: ['product-units', product.id] })
+    },
+    onError: (error: Error) => toast.error(error.message),
+  })
+
+  const rows: ProductUnit[] = units.data?.data ?? []
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Product units — {product.name}</DialogTitle>
+          <DialogDescription>
+            Define larger units and how many base pieces each one contains. Base stock stays in {product.unit ?? 'pieces'}.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3">
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Unit</TableHead>
+                  <TableHead className="text-right">Pieces per unit</TableHead>
+                  <TableHead className="text-right">Cost / unit</TableHead>
+                  <TableHead className="text-right">Sell / unit</TableHead>
+                  <TableHead className="text-right">Action</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((unit) => (
+                  <TableRow key={unit.id}>
+                    <TableCell className="font-medium">
+                      {unit.name}
+                      {unit.is_base && <Badge variant="outline" className="ml-2">Base</Badge>}
+                      {!unit.is_active && <Badge variant="muted" className="ml-2">Inactive</Badge>}
+                    </TableCell>
+                    <TableCell className="text-right font-mono">{formatNumber(unit.conversion_factor)}</TableCell>
+                    <TableCell className="text-right font-mono">{unit.cost_price == null ? '—' : formatCurrency(unit.cost_price)}</TableCell>
+                    <TableCell className="text-right font-mono">{unit.selling_price == null ? '—' : formatCurrency(unit.selling_price)}</TableCell>
+                    <TableCell className="text-right">
+                      {!unit.is_base && unit.is_active && (
+                        <Button variant="ghost" size="sm" loading={deactivate.isPending} onClick={() => deactivate.mutate(unit.id)}>
+                          Remove
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {rows.length === 0 && (
+                  <TableRow><TableCell colSpan={5} className="py-6 text-center text-xs text-muted-foreground">No units yet.</TableCell></TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          <div className="rounded-xl border border-border bg-surface-sunken p-3.5">
+            <p className="mb-2 text-xs font-semibold text-foreground">Add a larger unit</p>
+            <div className="grid gap-2 sm:grid-cols-4">
+              <div className="grid gap-1">
+                <Label className="text-[10px]">Unit name</Label>
+                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Bag" />
+              </div>
+              <div className="grid gap-1">
+                <Label className="text-[10px]">Pieces inside</Label>
+                <Input type="number" min="0.001" step="0.001" value={factor} onChange={(e) => setFactor(e.target.value)} placeholder="e.g. 20" />
+              </div>
+              <div className="grid gap-1">
+                <Label className="text-[10px]">Cost / unit</Label>
+                <Input type="number" min="0" step="0.01" value={costPrice} onChange={(e) => setCostPrice(e.target.value)} placeholder="Optional" />
+              </div>
+              <div className="grid gap-1">
+                <Label className="text-[10px]">Sell / unit</Label>
+                <Input type="number" min="0" step="0.01" value={sellingPrice} onChange={(e) => setSellingPrice(e.target.value)} placeholder="Optional" />
+              </div>
+            </div>
+            <div className="mt-2 flex justify-end">
+              <Button size="sm" loading={create.isPending} disabled={!name.trim() || Number(factor) <= 0} onClick={() => create.mutate()}>
+                <Plus className="h-3.5 w-3.5" /> Add unit
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Done</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
