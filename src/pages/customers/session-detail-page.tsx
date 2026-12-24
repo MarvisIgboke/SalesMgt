@@ -17,6 +17,7 @@ import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
 import { customerSessionApi, type CustomerSessionEligibleItem } from '@/lib/api/endpoints/customer-sessions'
+import { SessionDepositPanel } from '@/features/customers/session-deposit-panel'
 import { customerInvoiceApi } from '@/lib/api/endpoints/customer-invoices'
 import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
@@ -160,6 +161,13 @@ export function CustomerSessionDetailPage() {
           </CardContent>
         </Card>
       )}
+
+      <SessionDepositPanel
+        sessionId={sessionId}
+        customerId={data.session.customer_id}
+        branchId={data.session.branch_id}
+        isOpen={isOpen}
+      />
 
       <Card>
         <CardContent className="px-0 pt-4">

@@ -601,6 +601,19 @@ class PosService
         $total = round((float) $cart->total, 2);
         $customer = $cart->customer_id ? Customer::query()->with('account')->find($cart->customer_id) : null;
 
+        $selectedDeposit = null;
+        if ($method === 'deposit') {
+            $selectedDeposit = isset($input['customer_deposit_id'])
+                ? \App\Models\CustomerDeposit::query()->find((int) $input['customer_deposit_id'])
+                : null;
+            if ($selectedDeposit === null || $customer === null || (int) $selectedDeposit->customer_id !== (int) $customer->id) {
+                throw new ApiException('INVALID_DEPOSIT', 'Select a deposit belonging to this customer.', 422);
+            }
+            if ((float) $selectedDeposit->available_balance + 0.001 < $total) {
+                throw new ApiException('INSUFFICIENT_DEPOSIT', 'Deposit balance is not enough to cover this sale.', 422);
+            }
+        }
+
         $branchId = $cart->branch_id === null ? null : (int) $cart->branch_id;
 
         if ($customer !== null) {
@@ -683,7 +696,7 @@ class PosService
                 ? FinanceApprovalService::DISCOUNT_SALE
                 : FinanceApprovalService::SALE_VERIFICATION);
 
-        $result = DB::transaction(function () use ($cart, $items, $input, $user, $clientRequestId, $method, $total, $customer, $deferFinalization, $approvalKind, $shiftId, $sessionId) {
+        $result = DB::transaction(function () use ($cart, $items, $input, $user, $clientRequestId, $method, $total, $customer, $deferFinalization, $approvalKind, $shiftId, $sessionId, $selectedDeposit) {
             $sale = Sale::create([
                 'business_id' => TenantContext::businessId(),
                 'branch_id' => $cart->branch_id,
@@ -708,6 +721,7 @@ class PosService
                     'status' => 'pending',
                     'kind' => $approvalKind,
                     'method' => $method,
+                    'customer_deposit_id' => $selectedDeposit === null ? null : (int) $selectedDeposit->id,
                 ],
                 'notes' => $input['notes'] ?? null,
             ]);
@@ -716,7 +730,7 @@ class PosService
 
             if ($deferFinalization) {
                 foreach ($items as $line) {
-                    $sale->items()->create($this->saleItemAttributes($line, 0));
+                    $sale->items()->create($this->baseSaleItemAttributes($line, 0));
                 }
 
                 SaleApproval::create([
@@ -757,13 +771,7 @@ class PosService
                     $user->id,
                 );
 
-                $attributes = $this->saleItemAttributes($line, $quantity > 0 ? round($cost / $quantity, 2) : 0);
-                $attributes['quantity'] = $quantity;
-                $attributes['unit_price'] = (float) ($line['base_unit_price'] ?? ($quantity > 0 ? (float) $line['unit_price'] / $quantity : 0));
-                $attributes['unit_name'] = $line['unit_name'] ?? null;
-                $attributes['unit_quantity'] = (float) $line['quantity'];
-                $attributes['conversion_factor'] = (float) ($line['conversion_factor'] ?? 1);
-                $sale->items()->create($attributes);
+                $sale->items()->create($this->baseSaleItemAttributes($line, $quantity > 0 ? round($cost / $quantity, 2) : 0));
             }
 
             $paymentStatus = $this->settle($sale, $method, $input, $total, $user, $customer);
@@ -854,20 +862,28 @@ class PosService
             && (int) ($line['product_unit_id'] ?? 0) === $unitId;
     }
 
-    private function saleItemAttributes(array $line, float $costPrice): array
+    /** Persist sale lines in base stock units while retaining pack-unit display metadata. */
+    private function baseSaleItemAttributes(array $line, float $costPrice): array
     {
+        $factor = (float) ($line['conversion_factor'] ?? 1);
+        $baseQty = (float) ($line['base_quantity'] ?? $line['quantity']);
+        $basePrice = (float) ($line['base_unit_price'] ?? ($factor > 0 ? (float) $line['unit_price'] / $factor : (float) $line['unit_price']));
+
         return [
             'product_id' => (int) $line['product_id'],
             'variant_id' => $line['variant_id'] ?? null,
             'name' => $line['product_name'],
             'variant_name' => $line['variant_name'] ?? null,
             'sku' => $line['sku'] ?? null,
-            'quantity' => (float) $line['quantity'],
-            'unit_price' => (float) $line['unit_price'],
+            'quantity' => $baseQty,
+            'unit_price' => round($basePrice, 2),
             'cost_price' => $costPrice,
             'discount' => (float) ($line['discount'] ?? 0),
             'tax' => (float) ($line['tax'] ?? 0),
             'line_total' => (float) ($line['line_total'] ?? 0),
+            'unit_name' => $line['unit_name'] ?? null,
+            'unit_quantity' => (float) $line['quantity'],
+            'conversion_factor' => $factor,
         ];
     }
 

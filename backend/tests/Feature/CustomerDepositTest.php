@@ -164,6 +164,66 @@ class CustomerDepositTest extends TestCase
         $this->assertNotNull($deduction->sale_id);
     }
 
+    public function test_deposit_payment_in_full_gate_mode_deducts_on_finance_approval(): void
+    {
+        [$admin, $branch, $customer, $headers] = $this->boot();
+        $this->setFinanceMode('full_gate');
+
+        $product = Product::query()->where('sku', 'WTR-75')->firstOrFail();
+        StockBatch::create([
+            'business_id' => (int) $branch->business_id, 'branch_id' => $branch->id,
+            'vault' => 'pos_sale', 'product_id' => $product->id, 'batch_number' => 'DEP-FG-TEST',
+            'quantity_received' => 20, 'quantity_available' => 20,
+            'cost_price' => (float) $product->cost_price, 'status' => 'available',
+        ]);
+        InventoryBalance::create([
+            'business_id' => (int) $branch->business_id, 'branch_id' => $branch->id,
+            'product_id' => $product->id, 'quantity' => 20, 'low_stock_threshold' => 0,
+        ]);
+        $shift = \App\Models\Shift::query()->create([
+            'business_id' => (int) $branch->business_id, 'branch_id' => $branch->id,
+            'reference' => 'SHF-DEP-FG', 'user_id' => $admin->id, 'status' => 'open',
+            'assigned_user_ids' => [$admin->id], 'opened_at' => now(),
+            'opening_cash' => 0, 'expected_cash' => 0, 'approval_status' => 'approved',
+        ]);
+        \App\Models\SaleSession::query()->create([
+            'business_id' => (int) $branch->business_id, 'branch_id' => $branch->id,
+            'shift_id' => $shift->id, 'user_id' => $admin->id, 'reference' => 'SES-DEP-FG',
+            'status' => 'open', 'opened_at' => now(), 'opening_balance' => 0,
+            'expected_cash' => 0, 'opening_stock_qty' => 20, 'opening_stock_value' => 2400,
+            'approval_status' => 'approved',
+        ]);
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-sessions', ['customer_id' => $customer->id, 'branch_id' => $branch->id])
+            ->assertOk();
+        $deposit = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-deposits', [
+                'customer_id' => $customer->id, 'amount' => 5000, 'method' => 'cash',
+            ])->assertOk()->json('data');
+
+        $cartRef = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/pos/cart/items', ['product_id' => $product->id, 'quantity' => 2])
+            ->assertOk()->json('data.reference');
+        $charge = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/pos/sales/charge', [
+                'reference' => $cartRef, 'customer_id' => $customer->id,
+                'method' => 'deposit', 'customer_deposit_id' => $deposit['id'],
+            ])->assertOk()->json('data');
+        $this->assertSame('awaiting_verification', $charge['status']);
+
+        $approval = \App\Models\FinanceApproval::query()
+            ->where('subject_type', 'sale')->where('subject_id', $charge['sale']['id'])->firstOrFail();
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/finance/requests/'.$approval->id.'/decide', ['decision' => 'approved'])
+            ->assertOk();
+
+        $entry = CustomerDepositLedgerEntry::query()->where('customer_deposit_id', $deposit['id'])
+            ->where('type', 'deduction')->firstOrFail();
+        $this->assertEquals(-400, (float) $entry->amount);
+        $this->assertEquals(4600, (float) CustomerDeposit::findOrFail($deposit['id'])->available_balance);
+    }
+
     /** @return array{0: User, 1: Branch, 2: Customer, 3: array<string, string>} */
     private function boot(): array
     {

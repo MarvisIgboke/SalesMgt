@@ -184,6 +184,21 @@ class DemoSeeder extends Seeder
                 'is_active' => true,
             ],
         );
+        $departmentMap = ['General' => $generalDepartment->id];
+        foreach ([
+            'Beverages' => 'BEV', 'Groceries' => 'GRO', 'Pharmacy' => 'PHA',
+            'Electronics' => 'ELE', 'Household' => 'HOU',
+        ] as $name => $code) {
+            $departmentMap[$name] = Department::query()->firstOrCreate(
+                ['business_id' => $business->id, 'code' => $code],
+                ['name' => $name, 'is_active' => true],
+            )->id;
+        }
+        $productDepartments = [
+            'CC-50' => 'Beverages', 'WTR-75' => 'Beverages',
+            'MILO-500' => 'Groceries', 'PARA-100' => 'Pharmacy',
+            'SS-USB-C' => 'Electronics', 'DET-1' => 'Household',
+        ];
 
         foreach ($products as $i => $item) {
             $barcodes = $item['barcodes'] ?? [];
@@ -194,7 +209,7 @@ class DemoSeeder extends Seeder
                 [
                     ...$item,
                     'business_id' => $business->id,
-                    'department_id' => $generalDepartment->id,
+                    'department_id' => $departmentMap[$productDepartments[$item['sku']] ?? 'General'],
                     'requires_expiry' => $item['requires_expiry'] ?? false,
                     'is_active' => true,
                 ],

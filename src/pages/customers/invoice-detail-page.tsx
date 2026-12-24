@@ -17,6 +17,7 @@ import {
 import { customerInvoiceApi } from '@/lib/api/endpoints/customer-invoices'
 import { downloadInvoiceImage, downloadInvoicePdf } from '@/features/customers/invoice-export'
 import { PremiumInvoiceDocument } from '@/features/customers/invoice-document-card'
+import { printPremiumDocument } from '@/features/customers/print-document'
 import { customersApi } from '@/lib/api/endpoints/customers'
 import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
@@ -73,21 +74,7 @@ export function CustomerInvoiceDetailPage() {
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not void invoice'),
   })
 
-  const printDocument = () => {
-    const style = document.createElement('style')
-    style.id = 'invoice-print-style'
-    style.innerHTML = `
-      @media print {
-        body * { visibility: hidden !important; }
-        .invoice-print, .invoice-print * { visibility: visible !important; }
-        .invoice-print { position: absolute !important; left: 0; top: 0; width: 100%; box-shadow: none !important; border: none !important; }
-        @page { margin: 10mm; }
-      }
-    `
-    document.head.appendChild(style)
-    window.print()
-    window.setTimeout(() => document.getElementById('invoice-print-style')?.remove(), 1000)
-  }
+  const printDocument = () => printPremiumDocument('invoice-print')
 
   if (invoiceQuery.isLoading) return <LoadingState rows={5} />
   if (invoiceQuery.isError || !invoiceQuery.data) return <ErrorState error={invoiceQuery.error} onRetry={() => invoiceQuery.refetch()} />

@@ -318,7 +318,7 @@ export function PosPage() {
         onCustomerClick={() => setCustomerOpen(true)}
       />
 
-      {(canOpenSession || canViewSessions) && (
+      {canSell && (canOpenSession || canViewSessions) && (
         <div className="flex flex-wrap items-center gap-2">
           {canOpenSession && (
             <Button variant="outline" size="sm" onClick={() => setSessionOpen(true)}>

@@ -9,7 +9,9 @@ import {
   BookOpen,
   CalendarClock,
   Cpu,
+  Download,
   FileText,
+  ImageIcon,
   Layers,
   Link2,
   MoreHorizontal,
@@ -67,6 +69,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { usePermissions } from '@/lib/use-permissions'
 import { useAppStore } from '@/stores/app'
+import { downloadAccountingImage, downloadAccountingPdf } from '@/features/accounting/accounting-document'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
 import { cn, formatCurrency, formatDate, formatNumber, formatRelative, initials } from '@/lib/utils'
@@ -98,6 +101,24 @@ function buildFilters(summary: CustomerSummary | undefined): FilterOption[] {
       tone: 'warning',
     },
     { key: WALKIN, label: 'Walk-in Registered', count: summary.filters.walkin },
+  ]
+}
+
+function buildPerformanceExportLines(dashboard?: CustomerDashboard): string[] {
+  if (! dashboard) return ['CUSTOMER PERFORMANCE ANALYSIS', 'No data available.']
+  return [
+    'CUSTOMER PERFORMANCE ANALYSIS',
+    `Period: ${formatDate(dashboard.filters.from)} - ${formatDate(dashboard.filters.to)}`,
+    '',
+    `Total Revenue: ${formatCurrency(dashboard.performance.total_sales)}`,
+    `Total Collections: ${formatCurrency(dashboard.performance.total_collections)}`,
+    `Transactions: ${formatNumber(dashboard.performance.total_transactions)}`,
+    `Total Receivable: ${formatCurrency(dashboard.stats.total_receivable)}`,
+    `Active Customers (30d): ${formatNumber(dashboard.stats.total_active_customers)}`,
+    '',
+    'BY CUSTOMER',
+    ...dashboard.performance.by_customer.map((row) =>
+      `${row.customer_name} (${row.segment}): sales ${formatCurrency(row.sales_value)} | orders ${row.sales_count} | avg ${formatCurrency(row.average_order_value)} | payments ${formatCurrency(row.payments_value)} | outstanding ${formatCurrency(row.outstanding_balance)} | utilisation ${row.utilisation_pct}%`),
   ]
 }
 
@@ -218,6 +239,19 @@ export function CustomersPage() {
             <Plus className="h-4 w-4" /> New customer
           </Button>
         )}
+        <CardActions
+          actions={[
+            { label: 'Print', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => window.print() },
+            {
+              label: 'PDF', icon: <Download className="h-3.5 w-3.5" />,
+              onClick: () => downloadAccountingPdf(buildPerformanceExportLines(dashboardQuery.data?.data), 'customer-performance'),
+            },
+            {
+              label: 'Image', icon: <ImageIcon className="h-3.5 w-3.5" />,
+              onClick: () => void downloadAccountingImage(buildPerformanceExportLines(dashboardQuery.data?.data), 'customer-performance'),
+            },
+          ]}
+        />
       </PageHeader>
 
       <DashboardStats

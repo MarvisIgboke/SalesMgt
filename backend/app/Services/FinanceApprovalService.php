@@ -214,7 +214,17 @@ class FinanceApprovalService
                 $item->forceFill(['cost_price' => round($cost, 2)])->save();
             }
 
-            if ($method === 'credit' && $sale->customer !== null) {
+            if ($method === 'deposit') {
+                $depositId = $approval->new_values['customer_deposit_id']
+                    ?? ($sale->approval_state['customer_deposit_id'] ?? null);
+                $deposit = $depositId === null
+                    ? null
+                    : \App\Models\CustomerDeposit::query()->find((int) $depositId);
+                if ($deposit === null) {
+                    throw new ApiException('INVALID_DEPOSIT', 'The selected customer deposit no longer exists.', 422);
+                }
+                app(CustomerDepositService::class)->applyToSale($approver, $deposit, $sale);
+            } elseif ($method === 'credit' && $sale->customer !== null) {
                 $this->ledger->charge($sale->customer, (float) $sale->total, 'Credit sale '.$sale->reference, $sale->reference);
             } else {
                 Payment::create([

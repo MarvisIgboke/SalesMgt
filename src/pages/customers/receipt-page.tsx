@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { customerReceiptApi } from '@/lib/api/endpoints/customer-invoices'
 import { downloadCustomerReceiptPdf } from '@/features/customers/customer-receipt'
 import { PremiumReceiptDocument } from '@/features/customers/invoice-document-card'
+import { printPremiumDocument } from '@/features/customers/print-document'
 
 export function CustomerReceiptPage() {
   const { id } = useParams()
@@ -24,21 +25,7 @@ export function CustomerReceiptPage() {
 
   const doc = receipt.data.data
 
-  const printReceipt = () => {
-    const style = document.createElement('style')
-    style.id = 'receipt-print-style'
-    style.innerHTML = `
-      @media print {
-        body * { visibility: hidden !important; }
-        .receipt-print, .receipt-print * { visibility: visible !important; }
-        .receipt-print { position: absolute !important; left: 0; top: 0; width: 100%; box-shadow: none !important; border: none !important; }
-        @page { margin: 12mm; }
-      }
-    `
-    document.head.appendChild(style)
-    window.print()
-    window.setTimeout(() => document.getElementById('receipt-print-style')?.remove(), 1000)
-  }
+  const printReceipt = () => printPremiumDocument('receipt-print')
 
   return (
     <div className="animate-fade-in space-y-4">

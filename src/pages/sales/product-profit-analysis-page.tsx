@@ -5,12 +5,14 @@ import {
   ArrowUpRight,
   BadgePercent,
   Download,
+  Image as ImageIcon,
   Package,
   Printer,
   Search,
   TrendingUp,
   Wallet,
 } from 'lucide-react'
+import { downloadAccountingImage, downloadAccountingPdf } from '@/features/accounting/accounting-document'
 import { PageHeader } from '@/components/common/page-header'
 import { CardActions } from '@/components/common/card-actions'
 import { LoadingState } from '@/components/common/loading-state'
@@ -20,7 +22,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { CardList, ListCard } from '@/components/common/card-list'
-import { profitAnalysisApi, type ProductProfitRow } from '@/lib/api/endpoints/profit-analysis'
+import { profitAnalysisApi, type ProductProfitAnalysis, type ProductProfitRow } from '@/lib/api/endpoints/profit-analysis'
 import { cn, formatCurrency, formatDate, formatNumber, triggerDownload } from '@/lib/utils'
 
 export function ProductProfitAnalysisPage() {
@@ -61,8 +63,11 @@ export function ProductProfitAnalysisPage() {
     triggerDownload(new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' }), 'product-profit-analysis.csv')
   }
 
+  const exportLines = buildExportLines(data, rows)
   const actions = [
     { label: 'Print', icon: <Printer className="h-3.5 w-3.5" />, onClick: () => window.print() },
+    { label: 'PDF', icon: <Download className="h-3.5 w-3.5" />, onClick: () => downloadAccountingPdf(exportLines, 'product-profit-analysis') },
+    { label: 'Image', icon: <ImageIcon className="h-3.5 w-3.5" />, onClick: () => void downloadAccountingImage(exportLines, 'product-profit-analysis') },
     { label: 'CSV', icon: <Download className="h-3.5 w-3.5" />, onClick: exportCsv },
   ]
 
@@ -209,6 +214,27 @@ export function ProductProfitAnalysisPage() {
       )}
     </div>
   )
+}
+
+function buildExportLines(data?: ProductProfitAnalysis, rows: ProductProfitRow[] = []): string[] {
+  if (! data) return ['PRODUCT PROFIT ANALYSIS', 'No data available.']
+  return [
+    'PRODUCT PROFIT ANALYSIS',
+    `Period: ${formatDate(data.filters.from)} - ${formatDate(data.filters.to)}`,
+    '',
+    `Total Revenue: ${formatCurrency(data.stats.total_revenue)}`,
+    `Total Cost: ${formatCurrency(data.stats.total_cost)}`,
+    `Total Profit: ${formatCurrency(data.stats.total_profit)}`,
+    `Profit Margin: ${data.stats.profit_margin_pct}%`,
+    `Units Sold: ${formatNumber(data.stats.units_sold)} | Products: ${formatNumber(data.stats.products_sold)}`,
+    `Avg Profit / Unit: ${formatCurrency(data.stats.avg_profit_per_unit)}`,
+    '',
+    'PROFIT BY DEPARTMENT',
+    ...data.departments.map((dept) => `${dept.label}: profit ${formatCurrency(dept.profit)} | revenue ${formatCurrency(dept.revenue)} | cost ${formatCurrency(dept.cost)}`),
+    '',
+    'PRODUCT BREAKDOWN',
+    ...rows.map((row) => `${row.sku ?? '—'} ${row.product_name} (${row.department_name}): ${formatNumber(row.units_sold)} units | revenue ${formatCurrency(row.revenue)} | cost ${formatCurrency(row.cost)} | profit ${formatCurrency(row.profit)} | margin ${row.margin_pct}%`),
+  ]
 }
 
 function StatTile({
