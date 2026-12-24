@@ -75,13 +75,13 @@ export const customerDepositApi = {
 
   get: (id: number) => http.get<ApiEnvelope<CustomerDeposit>>(`/customer-deposits/${id}`),
 
-  create: (input: { customer_id: number; branch_id?: number; amount: number; method?: string; notes?: string }) =>
+  create: (input: { customer_id: number; branch_id?: number; customer_session_id?: number; amount: number; method?: string; notes?: string }) =>
     http.post<ApiEnvelope<CustomerDeposit>>('/customer-deposits', input),
 
-  deduct: (id: number, input: { amount: number; sale_id?: number; description?: string }) =>
+  deduct: (id: number, input: { amount: number; customer_session_id?: number; sale_id?: number; description?: string }) =>
     http.post<ApiEnvelope<CustomerDepositLedgerEntry>>(`/customer-deposits/${id}/deduct`, input),
 
-  refund: (id: number, input: { amount: number; description?: string }) =>
+  refund: (id: number, input: { amount: number; customer_session_id?: number; description?: string }) =>
     http.post<ApiEnvelope<{ entry: CustomerDepositLedgerEntry; receipt_id: number; receipt_reference: string }>>(
       `/customer-deposits/${id}/refund`,
       input,

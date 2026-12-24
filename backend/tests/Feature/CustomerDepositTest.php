@@ -224,6 +224,53 @@ class CustomerDepositTest extends TestCase
         $this->assertEquals(4600, (float) CustomerDeposit::findOrFail($deposit['id'])->available_balance);
     }
 
+    public function test_deposit_operations_can_be_pinned_to_the_viewed_session(): void
+    {
+        [$admin, $branch, $customer, $headers] = $this->boot();
+        $sessionA = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-sessions', ['customer_id' => $customer->id, 'branch_id' => $branch->id])
+            ->assertOk()->json('data');
+        $otherBranch = Branch::query()->whereKeyNot($branch->id)->firstOrFail();
+        $sessionB = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-sessions', ['customer_id' => $customer->id, 'branch_id' => $otherBranch->id])
+            ->assertOk()->json('data');
+
+        $this->assertNotSame($sessionA['id'], $sessionB['id']);
+
+        $deposit = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-deposits', [
+                'customer_id' => $customer->id, 'amount' => 2000, 'method' => 'cash',
+                'customer_session_id' => $sessionA['id'],
+            ])->assertOk()->json('data');
+        $this->assertSame($sessionA['id'], $deposit['opened_session_id']);
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-deposits/'.$deposit['id'].'/deduct', [
+                'amount' => 500, 'customer_session_id' => $sessionA['id'],
+            ])->assertOk();
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-deposits/'.$deposit['id'].'/refund', [
+                'amount' => 1500, 'customer_session_id' => $sessionA['id'],
+            ])->assertOk();
+
+        $entries = CustomerDepositLedgerEntry::query()->where('customer_deposit_id', $deposit['id'])->get();
+        $this->assertCount(3, $entries);
+        foreach ($entries as $entry) {
+            $this->assertSame((int) $sessionA['id'], (int) $entry->customer_session_id);
+        }
+
+        // A session belonging to another customer is rejected.
+        $otherCustomer = Customer::create(['business_id' => (int) $branch->business_id, 'name' => 'Other QA Customer']);
+        $foreignSession = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-sessions', ['customer_id' => $otherCustomer->id, 'branch_id' => $branch->id])
+            ->assertOk()->json('data');
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-deposits', [
+                'customer_id' => $customer->id, 'amount' => 100, 'customer_session_id' => $foreignSession['id'],
+            ])->assertStatus(422)->assertJsonPath('code', 'INVALID_SESSION');
+    }
+
     /** @return array{0: User, 1: Branch, 2: Customer, 3: array<string, string>} */
     private function boot(): array
     {

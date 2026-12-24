@@ -36,6 +36,7 @@ A deposit is **prepaid money held for a customer**. Receiving a deposit does **n
 3. To use the deposit:
    - **At POS checkout**: choose **Deposit** as the payment method and select one of the customer's active deposits.
    - **From the Deposits page**: click **Deduct** to draw down an amount (optionally linked to a sale).
+   - **From the open Customer Session Detail page**: use the *Customer deposits* panel to record a deposit, view that session's deposit ledger, deduct or refund without leaving the session; entries are pinned to the session you are viewing.
 4. Every funding, deduction and refund appears in the **Deposit Ledger** tab with signed amounts and a running deposit balance. **Refund** returns unused funds and issues a refund receipt.
 5. Unused balances **carry forward** to the customer's next open session.
 

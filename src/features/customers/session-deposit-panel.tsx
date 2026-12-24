@@ -77,6 +77,7 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }:
     mutationFn: () => customerDepositApi.create({
       customer_id: customerId,
       branch_id: branchId ?? undefined,
+      customer_session_id: sessionId,
       amount: Number(amount),
       method,
       notes: description || undefined,
@@ -92,6 +93,7 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }:
   const deduct = useMutation({
     mutationFn: () => customerDepositApi.deduct(deducting!.id, {
       amount: Number(amount),
+      customer_session_id: sessionId,
       description: description || undefined,
     }),
     onSuccess: () => {
@@ -105,6 +107,7 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }:
   const refund = useMutation({
     mutationFn: () => customerDepositApi.refund(refunding!.id, {
       amount: Number(amount),
+      customer_session_id: sessionId,
       description: description || undefined,
     }),
     onSuccess: (res) => {

@@ -46,6 +46,7 @@ class CustomerDepositController extends Controller
         $data = $request->validate([
             'customer_id' => ['required', 'integer', 'exists:customers,id'],
             'branch_id' => ['nullable', 'integer'],
+            'customer_session_id' => ['nullable', 'integer', 'exists:customer_sessions,id'],
             'amount' => ['required', 'numeric', 'min:0.01'],
             'method' => ['nullable', 'string', 'max:30'],
             'notes' => ['nullable', 'string', 'max:1000'],
@@ -62,6 +63,7 @@ class CustomerDepositController extends Controller
         $this->authorize($request, 'customer_deposit.deduct');
         $data = $request->validate([
             'amount' => ['required', 'numeric', 'min:0.01'],
+            'customer_session_id' => ['nullable', 'integer', 'exists:customer_sessions,id'],
             'sale_id' => ['nullable', 'integer', 'exists:sales,id'],
             'description' => ['nullable', 'string', 'max:255'],
         ]);
@@ -77,6 +79,7 @@ class CustomerDepositController extends Controller
         $this->authorize($request, 'customer_deposit.refund');
         $data = $request->validate([
             'amount' => ['required', 'numeric', 'min:0.01'],
+            'customer_session_id' => ['nullable', 'integer', 'exists:customer_sessions,id'],
             'description' => ['nullable', 'string', 'max:255'],
         ]);
 

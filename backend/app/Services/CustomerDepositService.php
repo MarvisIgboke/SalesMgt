@@ -29,7 +29,7 @@ class CustomerDepositService
     {
         $customer = Customer::query()->findOrFail((int) $data['customer_id']);
         $branchId = isset($data['branch_id']) ? (int) $data['branch_id'] : TenantContext::branchId();
-        $session = $this->assertOpenSession($customer, $branchId);
+        $session = $this->resolveSession($customer, $data, $branchId);
         $amount = round((float) ($data['amount'] ?? 0), 2);
         if ($amount <= 0) {
             throw new ApiException('INVALID_AMOUNT', 'Deposit amount must be greater than zero.', 422);
@@ -91,7 +91,7 @@ class CustomerDepositService
             throw new ApiException('INVALID_AMOUNT', 'Deduction amount must be greater than zero.', 422);
         }
 
-        $session = $this->assertOpenSession($deposit->customer);
+        $session = $this->resolveSession($deposit->customer, $data);
         $saleId = isset($data['sale_id']) ? (int) $data['sale_id'] : null;
         if ($saleId !== null) {
             $sale = Sale::query()->findOrFail($saleId);
@@ -226,7 +226,7 @@ class CustomerDepositService
                 throw new ApiException('INSUFFICIENT_DEPOSIT', 'Refund exceeds available deposit balance.', 422);
             }
 
-            $session = CustomerSessionService::openFor($locked->customer, $locked->branch_id === null ? null : (int) $locked->branch_id);
+            $session = $this->resolveSession($locked->customer, $data, $locked->branch_id === null ? null : (int) $locked->branch_id, false);
             $balanceAfter = round((float) $locked->available_balance - $amount, 2);
             $locked->forceFill([
                 'available_balance' => $balanceAfter,
@@ -313,6 +313,28 @@ class CustomerDepositService
             'total_refunded' => round((float) (clone $query)->sum('total_refunded'), 2),
             'available_balance' => round((float) (clone $query)->sum('available_balance'), 2),
         ];
+    }
+
+    private function resolveSession(
+        Customer $customer,
+        array $data,
+        ?int $branchId = null,
+        bool $required = true,
+    ): ?CustomerSession {
+        if (! empty($data['customer_session_id'])) {
+            $session = CustomerSession::query()->find((int) $data['customer_session_id']);
+            if ($session === null || (int) $session->customer_id !== (int) $customer->id || $session->status !== 'open') {
+                throw new ApiException('INVALID_SESSION', 'Select an open session belonging to this customer.', 422);
+            }
+            if ($branchId !== null && $session->branch_id !== null && (int) $session->branch_id !== $branchId) {
+                throw new ApiException('INVALID_SESSION', 'The selected session belongs to another branch.', 422);
+            }
+
+            return $session;
+        }
+
+        return $required ? $this->assertOpenSession($customer, $branchId)
+            : CustomerSessionService::openFor($customer, $branchId);
     }
 
     private function assertOpenSession(Customer $customer, ?int $branchId = null): CustomerSession
