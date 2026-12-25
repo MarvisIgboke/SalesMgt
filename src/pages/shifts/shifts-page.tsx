@@ -84,7 +84,7 @@ export function ShiftsPage() {
     <div className="animate-fade-in">
       <PageHeader
         title="Shifts"
-        description="The Store Manager opens the store shift and assigns reps; each Sales Rep opens their own sale on the shift."
+        description="The Store Manager or Business Admin opens the store shift and assigns reps; each Sales Rep opens their own sale on the shift."
       />
       {canManage ? (
         <ManagerView />

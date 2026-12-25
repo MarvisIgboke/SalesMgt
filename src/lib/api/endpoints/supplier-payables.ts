@@ -189,6 +189,8 @@ type InvoiceInput = {
   due_date?: string
   currency?: string
   notes?: string
+  source?: 'manual' | 'goods_receipt' | 'purchase_order'
+  source_reference?: string
   purchase_order_id?: number
   items?: Array<{ description?: string; product_id?: number; source_type?: string; source_id?: number; sku?: string; quantity: number; unit_price: number; tax_rate?: number; discount?: number }>
 }

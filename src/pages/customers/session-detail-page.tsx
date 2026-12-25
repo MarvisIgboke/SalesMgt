@@ -50,8 +50,27 @@ export function CustomerSessionDetailPage() {
     queryFn: () => customerSessionApi.eligibleItems(sessionId),
     enabled: attachOpen,
   })
+  const session = detail.data?.data.session
+  const eligibleCredits = useQuery({
+    queryKey: ['invoice', 'eligible', session?.customer_id],
+    queryFn: () => customerInvoiceApi.eligibleCredits(session!.customer_id),
+    enabled: invoiceOpen && !!session,
+  })
+  const sessionSaleIds = new Set(
+    (detail.data?.data.items ?? [])
+      .filter((item) => item.transaction_type === 'sale')
+      .map((item) => item.source_id),
+  )
+  const creditItems = (eligibleCredits.data?.data ?? [])
+    .filter((item) => sessionSaleIds.has(item.id))
+  const selectedTotal = creditItems
+    .filter((item) => selected.includes(item.source_id ?? item.id))
+    .reduce((sum, item) => sum + Number(item.amount ?? 0), 0)
 
-  const reload = () => void queryClient.invalidateQueries({ queryKey: ['customer-session', sessionId] })
+  const reload = () => {
+    void queryClient.invalidateQueries({ queryKey: ['customer-session', sessionId] })
+    void queryClient.invalidateQueries({ queryKey: ['customer-invoices'] })
+  }
 
   const attach = useMutation({
     mutationFn: (item: CustomerSessionEligibleItem) => customerSessionApi.attach(sessionId, {
@@ -77,13 +96,21 @@ export function CustomerSessionDetailPage() {
   })
   const invoice = useMutation({
     mutationFn: () => customerInvoiceApi.create({
-      customer_id: data?.session.customer_id ?? 0,
+      customer_id: session?.customer_id ?? 0,
       customer_session_id: sessionId,
       items: selected.map((saleId) => ({ source_type: 'sale', source_id: saleId })),
     }),
-    onSuccess: (res) => { toast.success('Credit invoice issued'); setInvoiceOpen(false); setSelected([]); navigate(`/customers/invoices/${res.data.id}`) },
+    onSuccess: (res) => {
+      toast.success('Credit invoice issued')
+      setInvoiceOpen(false); setSelected([]); reload()
+      navigate(`/customers/invoices/${res.data.id}`)
+    },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not issue invoice'),
   })
+  const toggleCredit = (item: CustomerSessionEligibleItem) => {
+    const id = item.source_id ?? item.id
+    setSelected((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])
+  }
 
   const exportReport = () => {
     const report = data?.report
@@ -174,7 +201,7 @@ export function CustomerSessionDetailPage() {
           <div className="flex items-center justify-between px-4 pb-3">
             <p className="text-sm font-semibold">Grouped transactions</p>
             {isOpen && can('customer_invoice.issue') && saleItems.length > 0 && (
-              <Button variant="outline" size="sm" onClick={() => { setSelected(saleItems.map((i) => i.source_id)); setInvoiceOpen(true) }}>
+              <Button variant="outline" size="sm" onClick={() => { setSelected([]); setInvoiceOpen(true) }}>
                 Issue credit invoice
               </Button>
             )}
@@ -247,9 +274,48 @@ export function CustomerSessionDetailPage() {
       </Dialog>
 
       <Dialog open={invoiceOpen} onOpenChange={setInvoiceOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto">
           <DialogHeader><DialogTitle>Issue credit invoice</DialogTitle></DialogHeader>
-          <p className="text-sm text-muted-foreground">Invoice {selected.length} selected credit sale(s) from this session.</p>
+          <p className="text-sm text-muted-foreground">Select outstanding credit sales from this session to invoice.</p>
+          {eligibleCredits.isLoading && <LoadingState rows={3} />}
+          <div className="space-y-2">
+            {creditItems.length > 0 && (
+              <div className="flex justify-end">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setSelected(selected.length === creditItems.length ? [] : creditItems.map((item) => item.source_id ?? item.id))}
+                >
+                  {selected.length === creditItems.length ? 'Clear selection' : 'Select all'}
+                </Button>
+              </div>
+            )}
+            {creditItems.map((item) => {
+              const id = item.source_id ?? item.id
+              const checked = selected.includes(id)
+              return (
+                <label
+                  key={id}
+                  className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border p-3 text-sm ${checked ? 'border-primary bg-primary/10' : 'border-border bg-surface'}`}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <input type="checkbox" checked={checked} onChange={() => toggleCredit(item)} className="accent-primary" />
+                    <span className="min-w-0">
+                      <span className="block truncate font-mono text-xs">{item.reference}</span>
+                      <span className="block truncate text-[10px] text-muted-foreground">{item.description}</span>
+                    </span>
+                  </span>
+                  <span className="shrink-0 font-mono text-xs font-semibold">{formatCurrency(item.amount)}</span>
+                </label>
+              )
+            })}
+            {!eligibleCredits.isLoading && creditItems.length === 0 && (
+              <p className="rounded-xl border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
+                No outstanding credit sales in this session. Only unpaid credit sales can be invoiced.
+              </p>
+            )}
+          </div>
+          <p className="text-right font-mono text-sm font-bold">Selected: {formatCurrency(selectedTotal)} · {selected.length} items</p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setInvoiceOpen(false)}>Cancel</Button>
             <Button loading={invoice.isPending} disabled={selected.length === 0} onClick={() => invoice.mutate()}>

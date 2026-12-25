@@ -87,12 +87,12 @@ export function SupplierInvoiceDetailPage() {
 
   return (
     <div className="animate-fade-in space-y-4">
-      <PageHeader title={inv.reference} description={`${inv.supplier_name ?? 'Supplier'} · invoice ${inv.invoice_number}`}>
+      <PageHeader title={inv.reference} description={`${inv.supplier_name ?? 'Supplier'}${inv.invoice_number ? ` · invoice ${inv.invoice_number}` : ''}`}>
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={inv.status} />
           <Button variant="outline" size="sm" onClick={() => navigate('/suppliers/payables')}><ArrowLeft className="h-4 w-4" /> Payables</Button>
-          <Button variant="outline" size="sm" onClick={() => setPrintPreview(true)}><FileText className="h-4 w-4" /> View document</Button>
-          <Button variant="outline" size="sm" onClick={() => void print()}><Printer className="h-4 w-4" /> Print</Button>
+          <Button variant="outline" size="sm" onClick={() => setPrintPreview(true)} loading={doc.isLoading}><FileText className="h-4 w-4" /> View document</Button>
+          <Button variant="outline" size="sm" onClick={() => void print()} disabled={!doc.data}><Printer className="h-4 w-4" /> Print</Button>
           <Button variant="outline" size="sm" onClick={exportPdf} disabled={!doc.data}><Download className="h-4 w-4" /> PDF</Button>
           <Button variant="outline" size="sm" onClick={() => void exportImage()} disabled={!doc.data}><ImageIcon className="h-4 w-4" /> Image</Button>
         </div>
@@ -156,9 +156,30 @@ export function SupplierInvoiceDetailPage() {
         )}
       </div>
 
-      {printPreview && doc.data?.data && (
-        <SupplierDocumentView document={toDocument(doc.data.data, user?.name, user?.roles[0], business)} />
+      {!printPreview && doc.data?.data && (
+        <div className="hidden print:block">
+          <SupplierDocumentView document={toDocument(doc.data.data, user?.name, user?.roles[0], business)} />
+        </div>
       )}
+
+      <Dialog open={printPreview} onOpenChange={setPrintPreview}>
+        <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+          <DialogHeader><DialogTitle>Invoice document · {inv.reference}</DialogTitle></DialogHeader>
+          {doc.isLoading && <LoadingState rows={5} />}
+          {doc.isError && <ErrorState error={doc.error} onRetry={() => doc.refetch()} />}
+          {doc.data?.data && (
+            <>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={() => void print()}><Printer className="h-4 w-4" /> Print</Button>
+                <Button variant="outline" size="sm" onClick={exportPdf}><Download className="h-4 w-4" /> PDF</Button>
+                <Button variant="outline" size="sm" onClick={() => void exportImage()}><ImageIcon className="h-4 w-4" /> Image</Button>
+              </div>
+              <SupplierDocumentView document={toDocument(doc.data.data, user?.name, user?.roles[0], business)} />
+            </>
+          )}
+          <DialogFooter><Button variant="outline" onClick={() => setPrintPreview(false)}>Close</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
         <DialogContent className="max-w-sm">

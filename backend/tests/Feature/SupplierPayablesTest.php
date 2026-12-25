@@ -125,6 +125,43 @@ class SupplierPayablesTest extends TestCase
         $this->assertEquals(3, $invoice->items[0]->quantity);
     }
 
+    public function test_supplier_invoice_can_be_generated_from_po_without_supplier(): void
+    {
+        [$admin, $supplier, $headers] = $this->boot();
+        $branch = Branch::query()->where('code', 'HQ')->firstOrFail();
+        $product = \App\Models\Product::query()->firstOrFail();
+        $order = \App\Models\PurchaseOrder::create([
+            'business_id' => $branch->business_id, 'branch_id' => $branch->id,
+            'reference' => 'SINV-PO-NO-SUP', 'supplier_id' => null, 'status' => 'completed',
+            'total' => 4800, 'created_by' => $admin->id,
+        ]);
+        \App\Models\PurchaseItem::create([
+            'purchase_order_id' => $order->id, 'product_id' => $product->id,
+            'quantity' => 2, 'unit_cost' => 2400, 'line_total' => 4800,
+        ]);
+
+        $invoiceId = (int) $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/supplier-invoices', [
+                'supplier_id' => $supplier->id,
+                'purchase_order_id' => $order->id,
+                'source' => 'purchase_order',
+                'source_reference' => $order->reference,
+            ])->assertOk()->assertJsonPath('data.status', 'draft')->json('data.id');
+
+        $invoice = SupplierInvoice::query()->with('items')->findOrFail($invoiceId);
+        $this->assertSame($order->id, (int) $invoice->purchase_order_id);
+        $this->assertEquals(4800, $invoice->amount);
+        $this->assertCount(1, $invoice->items);
+        $this->assertSame('purchase_item', $invoice->items[0]->source_type);
+
+        // Already-invoiced PO items are not pulled a second time.
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/supplier-invoices', [
+                'supplier_id' => $supplier->id,
+                'purchase_order_id' => $order->id,
+            ])->assertStatus(422)->assertJsonPath('code', 'NO_ITEMS');
+    }
+
     public function test_over_allocation_is_rejected(): void
     {
         [$admin, $supplier, $headers] = $this->boot();

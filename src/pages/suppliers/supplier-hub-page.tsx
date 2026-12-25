@@ -1,12 +1,15 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
   ArrowUpRight,
   Ban,
+  Calendar,
   CheckCircle2,
   Clock3,
+  Copy,
   Eye,
+  FilePlus2,
   FileText,
   ImageIcon,
   Landmark,
@@ -17,9 +20,11 @@ import {
   Search,
   Store,
   Wallet,
+  X,
 } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { CardActions, type CardAction } from '@/components/common/card-actions'
+import { LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
@@ -32,7 +37,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
-  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -45,8 +50,13 @@ import {
   suppliersApi,
   type Supplier,
   type SupplierInput,
+  type SupplierPaymentRecord,
+  type SupplierPurchase,
 } from '@/lib/api/endpoints/suppliers'
 import { purchasingApi, type PurchaseOrder } from '@/lib/api/endpoints/purchasing'
+import type { ApiEnvelope } from '@/lib/api/types'
+import { inventoryApi, type ExpiryBatch } from '@/lib/api/endpoints/inventory'
+import { supplierPayableApi, type SupplierInvoice } from '@/lib/api/endpoints/supplier-payables'
 import { productsApi } from '@/lib/api/endpoints/products'
 import { productUnitsApi } from '@/lib/api/endpoints/product-units'
 import { useAppStore } from '@/stores/app'
@@ -55,6 +65,7 @@ import {
   downloadAccountingPdf,
   purchaseOrderLines,
 } from '@/features/accounting/accounting-document'
+import { debounce, triggerDownload } from '@/lib/utils'
 import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
@@ -75,12 +86,14 @@ type Drawer =
 export function SupplierHubPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { canAny } = usePermissions()
+  const { can, canAny } = usePermissions()
   const branches = useAppStore((s) => s.branches)
   const defaultBranchId = useAppStore((s) => s.context?.branch?.id)
   const canCreateSupplier = canAny('suppliers.create', 'purchases.create')
+  const canCreateInvoice = can('purchases.create')
   const canToggle = canAny('suppliers.toggle', 'purchases.create')
 
+  const [tab, setTab] = useState('suppliers')
   const [from, setFrom] = useState(DEFAULT_FROM)
   const [to, setTo] = useState(DEFAULT_TO)
   const [supplierSearch, setSupplierSearch] = useState('')
@@ -89,7 +102,18 @@ export function SupplierHubPage() {
   const [paymentStatus, setPaymentStatus] = useState('all')
   const [supplierPage, setSupplierPage] = useState(1)
   const [poPage, setPoPage] = useState(1)
+  const [batchPage, setBatchPage] = useState(1)
+  const [payablePage, setPayablePage] = useState(1)
+  const [payableStatus, setPayableStatus] = useState('all')
+  const [payableSupplier, setPayableSupplier] = useState('all')
+  const [batchSearch, setBatchSearch] = useState('')
+  const [batchFrom, setBatchFrom] = useState('')
+  const [batchTo, setBatchTo] = useState('')
   const [supplierFilter, setSupplierFilter] = useState('all')
+  const batchSearchDebounced = useRef(debounce((value: string) => {
+    setBatchPage(1)
+    setBatchSearch(value)
+  }, 300))
   const [createOpen, setCreateOpen] = useState(false)
   const [poDialogOpen, setPoDialogOpen] = useState(false)
   const [poSupplier, setPoSupplier] = useState('')
@@ -105,6 +129,11 @@ export function SupplierHubPage() {
   const [poImportFile, setPoImportFile] = useState<File | null>(null)
   const [poImportResult, setPoImportResult] = useState<{ imported: number; failed: number; errors: string[] } | null>(null)
   const [drawer, setDrawer] = useState<Drawer>(null)
+  const [invoicePo, setInvoicePo] = useState<PurchaseOrder | null>(null)
+  const [invoiceSupplier, setInvoiceSupplier] = useState('')
+  const [invoiceNumber, setInvoiceNumber] = useState('')
+  const [invoiceDueDate, setInvoiceDueDate] = useState('')
+  const [invoiceNotes, setInvoiceNotes] = useState('')
   const [form, setForm] = useState<SupplierInput>({ name: '', contact_name: '', phone: '', email: '', address: '', description: '' })
 
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['supplier-hub'] })
@@ -137,6 +166,28 @@ export function SupplierHubPage() {
     }),
     placeholderData: (prev) => prev,
   })
+  const poBatches = useQuery({
+    queryKey: ['supplier-hub', 'po-batches', batchPage, batchSearch, batchFrom, batchTo],
+    queryFn: () => inventoryApi.batches({
+      page: batchPage,
+      per_page: LIST_PAGE_SIZE,
+      search: batchSearch || undefined,
+      date_from: batchFrom || undefined,
+      date_to: batchTo || undefined,
+    }),
+    placeholderData: (prev) => prev,
+  })
+  const payables = useQuery({
+    queryKey: ['supplier-hub', 'payables', payablePage, payableStatus, payableSupplier, from, to],
+    queryFn: () => supplierPayableApi.invoices({
+      page: payablePage,
+      per_page: LIST_PAGE_SIZE,
+      status: payableStatus === 'all' ? undefined : payableStatus,
+      supplier_id: payableSupplier === 'all' ? undefined : Number(payableSupplier),
+      ...dateParams,
+    }),
+    placeholderData: (prev) => prev,
+  })
 
   const drawerData = useQuery<unknown>({
     queryKey: ['supplier-hub', 'drawer', drawer?.kind, drawer && 'supplier' in drawer ? drawer.supplier.id : drawer && 'order' in drawer ? drawer.order.id : null],
@@ -146,6 +197,7 @@ export function SupplierHubPage() {
       if (drawer.kind === 'supplier-payments') return suppliersApi.payments(drawer.supplier.id)
       if (drawer.kind === 'supplier-ledger') return suppliersApi.ledger(drawer.supplier.id)
       if (drawer.kind === 'supplier-pos') return suppliersApi.purchases(drawer.supplier.id)
+      if (drawer.kind === 'po-detail') return purchasingApi.order(drawer.order.id)
       if (drawer.kind === 'po-payments') return purchasingApi.poPayments(drawer.order.id)
       if (drawer.kind === 'po-ledger') return purchasingApi.poLedger(drawer.order.id)
       return null
@@ -155,6 +207,31 @@ export function SupplierHubPage() {
   const products = useQuery({
     queryKey: ['supplier-hub', 'products'],
     queryFn: () => productsApi.list({ per_page: 100 }),
+  })
+  const supplierPicker = useQuery({
+    queryKey: ['supplier-hub', 'supplier-picker'],
+    queryFn: () => suppliersApi.list({ per_page: 100 }),
+    enabled: invoicePo !== null || tab === 'payables',
+  })
+
+  const generateInvoice = useMutation({
+    mutationFn: () => supplierPayableApi.createInvoice({
+      supplier_id: Number(invoiceSupplier),
+      purchase_order_id: invoicePo!.id,
+      source: 'purchase_order',
+      source_reference: invoicePo!.reference,
+      invoice_number: invoiceNumber || undefined,
+      due_date: invoiceDueDate || undefined,
+      notes: invoiceNotes || undefined,
+    }),
+    onSuccess: (res) => {
+      toast.success(`Supplier invoice ${res.data.reference} generated as draft.`)
+      setInvoicePo(null); setInvoiceNumber(''); setInvoiceDueDate(''); setInvoiceNotes('')
+      void queryClient.invalidateQueries({ queryKey: ['supplier-hub'] })
+      void queryClient.invalidateQueries({ queryKey: ['supplier-payables'] })
+      navigate(`/suppliers/invoices/${res.data.id}`)
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not generate supplier invoice'),
   })
 
   const createPo = useMutation({
@@ -235,6 +312,56 @@ export function SupplierHubPage() {
       toast.success('PO image downloaded')
     } catch {
       toast.error('Could not export image')
+    }
+  }
+
+  const exportBatchList = async (format: 'csv' | 'pdf' | 'image') => {
+    try {
+      const res = await inventoryApi.batches({
+        per_page: 500,
+        search: batchSearch || undefined,
+        date_from: batchFrom || undefined,
+        date_to: batchTo || undefined,
+      })
+      const rows = res.data
+      const lines = [
+        'PO BATCH LIST',
+        `Batch No: ${batchSearch || 'all'} · Stocked: ${batchFrom || 'any'} to ${batchTo || 'any'}`,
+        `Batches: ${rows.length}`,
+        '',
+        'BATCH NO,PO REF,PRODUCT,SKU,SUPPLIER,VAULT,BRANCH,QTY,UNIT COST,VALUE,STOCKED ON,EXPIRY,FRESHNESS,STATUS',
+        ...rows.map((row) => [
+          row.batch_number ?? '',
+          row.po_reference ?? '',
+          row.product_name,
+          row.sku,
+          row.supplier_name ?? '',
+          row.vault_label ?? row.vault,
+          row.branch_name ?? '',
+          row.quantity_available,
+          row.cost_price,
+          row.value,
+          row.stocked_at ?? '',
+          row.expiry_date ?? '',
+          row.freshness_expiry_date ?? '',
+          row.bucket,
+        ].map((cell) => {
+          const text = String(cell ?? '')
+          return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
+        }).join(',')),
+      ]
+      if (format === 'csv') {
+        triggerDownload(new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' }), 'po-batch-list.csv')
+        toast.success('PO batch list exported as CSV')
+      } else if (format === 'pdf') {
+        downloadAccountingPdf(lines, 'po-batch-list')
+        toast.success('PO batch list exported as PDF')
+      } else {
+        await downloadAccountingImage(lines, 'po-batch-list')
+        toast.success('PO batch list exported as image')
+      }
+    } catch {
+      toast.error('Could not export PO batch list')
     }
   }
 
@@ -323,10 +450,12 @@ export function SupplierHubPage() {
         </>
       )}
 
-      <Tabs defaultValue="suppliers">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="suppliers">Suppliers</TabsTrigger>
           <TabsTrigger value="orders">Purchase Orders</TabsTrigger>
+          <TabsTrigger value="batches">PO Batch List</TabsTrigger>
+          <TabsTrigger value="payables">Payable List</TabsTrigger>
         </TabsList>
 
         <TabsContent value="suppliers" className="space-y-3">
@@ -369,13 +498,22 @@ export function SupplierHubPage() {
                   <div className="grid grid-cols-3 gap-2 font-mono text-xs">
                     <div><p className="text-[9px] uppercase text-muted-foreground">Spend</p><p className="font-bold">{formatCurrency(supplier.total_purchases)}</p></div>
                     <div><p className="text-[9px] uppercase text-muted-foreground">POs</p><p className="font-bold">{supplier.orders_count ?? 0}</p></div>
-                    <div><p className="text-[9px] uppercase text-muted-foreground">Balance</p><p className="font-bold">{formatCurrency(supplier.outstanding_balance)}</p></div>
+                    <div>
+                      <p className="text-[9px] uppercase text-muted-foreground">Payable</p>
+                      <p className={cn('font-bold', Number(supplier.outstanding_balance) > 0 && 'text-warning')}>
+                        {formatCurrency(supplier.outstanding_balance)}
+                      </p>
+                    </div>
                   </div>
                   <CardActions actions={[
                     { label: 'Profile', icon: <ArrowUpRight className="h-3.5 w-3.5" />, onClick: () => navigate(`/suppliers/${supplier.id}`) },
                     {
                       label: 'New PO', icon: <Plus className="h-3.5 w-3.5" />,
                       onClick: () => { setPoSupplier(String(supplier.id)); setPoDialogOpen(true) },
+                    },
+                    {
+                      label: 'Payables', icon: <Wallet className="h-3.5 w-3.5" />,
+                      onClick: () => navigate(`/suppliers/payables?supplier_id=${supplier.id}`),
                     },
                     { label: 'POs', icon: <Package className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'supplier-pos', supplier }) },
                     { label: 'Payments', icon: <Receipt className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'supplier-payments', supplier }) },
@@ -443,6 +581,14 @@ export function SupplierHubPage() {
                   </div>
                   <CardActions actions={[
                     { label: 'Items & details', icon: <Eye className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'po-detail', order }) },
+                    ...(canCreateInvoice ? [{
+                      label: 'Generate invoice', icon: <FilePlus2 className="h-3.5 w-3.5" />,
+                      onClick: () => {
+                        setInvoicePo(order)
+                        setInvoiceSupplier(order.supplier_id ? String(order.supplier_id) : '')
+                        setInvoiceNumber(''); setInvoiceDueDate(''); setInvoiceNotes('')
+                      },
+                    }] : []),
                     { label: 'Print', icon: <Printer className="h-3.5 w-3.5" />, onClick: () => printPo() },
                     {
                       label: 'PDF', icon: <FileText className="h-3.5 w-3.5" />,
@@ -457,6 +603,139 @@ export function SupplierHubPage() {
             ))}
           </div>
           <Pagination page={poPage} lastPage={orders.data?.meta?.last_page ?? 1} total={orders.data?.meta?.total} totalLabel="orders" isFetching={orders.isFetching} onPageChange={setPoPage} />
+        </TabsContent>
+
+        <TabsContent value="batches" className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-52 flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                defaultValue={batchSearch}
+                onChange={(event) => batchSearchDebounced.current(event.target.value)}
+                placeholder="Filter by Batch No or PO reference…"
+                className="pl-9"
+              />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Calendar className="h-4 w-4 text-muted-foreground" />
+              <Input
+                type="date"
+                aria-label="Stocked from"
+                value={batchFrom}
+                onChange={(event) => { setBatchPage(1); setBatchFrom(event.target.value) }}
+                className="w-40"
+              />
+              <span className="text-xs text-muted-foreground">to</span>
+              <Input
+                type="date"
+                aria-label="Stocked to"
+                value={batchTo}
+                onChange={(event) => { setBatchPage(1); setBatchTo(event.target.value) }}
+                className="w-40"
+              />
+            </div>
+            {(batchSearch || batchFrom || batchTo) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setBatchPage(1); setBatchSearch(''); setBatchFrom(''); setBatchTo('')
+                }}
+              >
+                <X className="h-3.5 w-3.5" /> Clear
+              </Button>
+            )}
+            <CardActions
+              actions={[
+                { label: 'Print', icon: <Printer className="h-3.5 w-3.5" />, onClick: () => window.print() },
+                { label: 'PDF', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => void exportBatchList('pdf') },
+                { label: 'Image', icon: <ImageIcon className="h-3.5 w-3.5" />, onClick: () => void exportBatchList('image') },
+                { label: 'CSV', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => void exportBatchList('csv') },
+              ]}
+            />
+          </div>
+
+          {poBatches.isLoading && <LoadingState rows={4} />}
+          {poBatches.isError && <ErrorState error={poBatches.error} onRetry={() => poBatches.refetch()} />}
+          {!poBatches.isLoading && (poBatches.data?.data ?? []).length === 0 && (
+            <EmptyState title="No PO batches" description="Adjust the Batch No or date filter." icon={<Package className="h-6 w-6" />} />
+          )}
+          <div className="space-y-2.5">
+            {(poBatches.data?.data ?? []).map((row) => (
+              <PoBatchCard
+                key={row.id}
+                row={row}
+                onCopy={() => {
+                  void navigator.clipboard?.writeText(row.batch_number ?? row.sku ?? '')
+                  toast.success('Batch reference copied')
+                }}
+              />
+            ))}
+          </div>
+          <Pagination
+            page={poBatches.data?.meta.current_page ?? batchPage}
+            lastPage={poBatches.data?.meta.last_page ?? 1}
+            total={poBatches.data?.meta.total}
+            totalLabel="batches"
+            isFetching={poBatches.isFetching}
+            onPageChange={setBatchPage}
+          />
+        </TabsContent>
+
+        <TabsContent value="payables" className="space-y-3">
+          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3">
+            <StatCard icon={Wallet} label="Total payable" value={formatCurrency(data?.stats.total_payable ?? 0)} />
+            <StatCard icon={FileText} label="Invoices" value={formatNumber(payables.data?.meta.total ?? 0)} />
+            <StatCard icon={Landmark} label="Period" value={`${from} → ${to}`} />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={payableSupplier} onValueChange={(value) => { setPayablePage(1); setPayableSupplier(value) }}>
+              <SelectTrigger className="h-9 w-52"><SelectValue placeholder="All suppliers" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All suppliers</SelectItem>
+                {(supplierPicker.data?.data ?? suppliers.data?.data ?? []).map((supplier) => (
+                  <SelectItem key={supplier.id} value={String(supplier.id)}>{supplier.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={payableStatus} onValueChange={(value) => { setPayablePage(1); setPayableStatus(value) }}>
+              <SelectTrigger className="h-9 w-44"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses</SelectItem>
+                <SelectItem value="draft">Draft</SelectItem>
+                <SelectItem value="submitted">Submitted</SelectItem>
+                <SelectItem value="approved">Approved</SelectItem>
+                <SelectItem value="partially_paid">Part paid</SelectItem>
+                <SelectItem value="paid">Paid</SelectItem>
+                <SelectItem value="overdue">Overdue</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {payables.isLoading && <LoadingState rows={4} />}
+          {payables.isError && <ErrorState error={payables.error} onRetry={() => payables.refetch()} />}
+          {!payables.isLoading && (payables.data?.data ?? []).length === 0 && (
+            <EmptyState title="No payables" description="No supplier invoices match the current filters." icon={<Wallet className="h-6 w-6" />} />
+          )}
+          <div className="space-y-2.5">
+            {(payables.data?.data ?? []).map((invoice) => (
+              <PayableCard
+                key={invoice.id}
+                invoice={invoice}
+                onView={() => navigate(`/suppliers/invoices/${invoice.id}`)}
+                onRecordPayment={() => navigate(`/suppliers/payables?supplier_id=${invoice.supplier_id}`)}
+              />
+            ))}
+          </div>
+          <Pagination
+            page={payables.data?.meta.current_page ?? payablePage}
+            lastPage={payables.data?.meta.last_page ?? 1}
+            total={payables.data?.meta.total}
+            totalLabel="supplier invoices"
+            isFetching={payables.isFetching}
+            onPageChange={setPayablePage}
+          />
         </TabsContent>
       </Tabs>
 
@@ -753,49 +1032,132 @@ export function SupplierHubPage() {
         <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
           <DialogHeader><DialogTitle>{drawerTitle}</DialogTitle></DialogHeader>
           {drawerData.isLoading && <LoadingState rows={4} />}
-          {drawer?.kind === 'po-detail' && (
-            <div className="po-hub-print space-y-3">
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={() => printPo()}><Printer className="h-4 w-4" /> Print</Button>
-                <Button variant="outline" size="sm" onClick={() => downloadAccountingPdf(purchaseOrderLines(drawer.order), `purchase-order-${drawer.order.reference}`)}><FileText className="h-4 w-4" /> PDF</Button>
-                <Button variant="outline" size="sm" onClick={() => void exportPoImage(drawer.order)}><ImageIcon className="h-4 w-4" /> Image</Button>
+          {drawer?.kind === 'po-detail' && (() => {
+            const detailOrder = (drawerData.data as ApiEnvelope<PurchaseOrder> | null | undefined)?.data ?? drawer.order
+            return (
+              <div className="po-hub-print space-y-4">
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" onClick={() => printPo()}><Printer className="h-4 w-4" /> Print</Button>
+                  <Button variant="outline" size="sm" onClick={() => downloadAccountingPdf(purchaseOrderLines(detailOrder), `purchase-order-${detailOrder.reference}`)}><FileText className="h-4 w-4" /> PDF</Button>
+                  <Button variant="outline" size="sm" onClick={() => void exportPoImage(detailOrder)}><ImageIcon className="h-4 w-4" /> Image</Button>
+                </div>
+                <div className="grid grid-cols-2 gap-3 rounded-xl border border-border/70 bg-surface-sunken/60 p-3 text-xs sm:grid-cols-4">
+                  <div><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Supplier</p><p className="mt-0.5 font-semibold">{detailOrder.supplier_name ?? 'No supplier'}</p></div>
+                  <div><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Branch</p><p className="mt-0.5 font-semibold">{detailOrder.branch_name}</p></div>
+                  <div><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Created</p><p className="mt-0.5 font-semibold">{formatDateTime(detailOrder.created_at)}</p></div>
+                  <div><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">PO total</p><p className="mt-0.5 font-mono font-bold text-primary">{formatCurrency(detailOrder.total)}</p></div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge status={detailOrder.status} />
+                  {detailOrder.destination && <Badge variant="outline">{detailOrder.destination === 'direct' ? 'Direct to POS/SALE' : 'To Store vault'}</Badge>}
+                  {detailOrder.approved_by_name && <span className="font-mono text-[10px] text-muted-foreground">Approved by {detailOrder.approved_by_name}</span>}
+                </div>
+                <Table>
+                  <TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Batch No</TableHead><TableHead>Expiry / Freshness</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Total</TableHead></TableRow></TableHeader>
+                  <TableBody>
+                    {(detailOrder.items ?? []).map((item) => (
+                      <TableRow key={item.id}>
+                        <TableCell>{item.product_name ?? `Product #${item.product_id}`}</TableCell>
+                        <TableCell className="font-mono text-[10px]">{item.batch_number ?? '—'}</TableCell>
+                        <TableCell className="font-mono text-[10px]">
+                          {item.expiry_date ? `Exp ${formatDate(item.expiry_date)}` : '—'}
+                          {item.freshness_date ? ` · Fresh ${formatDate(item.freshness_date)}` : ''}
+                        </TableCell>
+                        <TableCell className="text-right font-mono">
+                          {formatNumber(item.quantity)} {item.unit_name ?? ''}
+                          {item.base_quantity != null && item.base_quantity !== item.quantity && (
+                            <span className="block text-[9px] text-muted-foreground">= {formatNumber(item.base_quantity)} base</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right font-mono">{formatCurrency(item.unit_cost)}</TableCell>
+                        <TableCell className="text-right font-mono font-bold">{formatCurrency(item.line_total)}</TableCell>
+                      </TableRow>
+                    ))}
+                    {(detailOrder.items ?? []).length === 0 && !drawerData.isLoading && (
+                      <TableRow><TableCell colSpan={6} className="py-6 text-center text-xs text-muted-foreground">No items on this purchase order.</TableCell></TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+                {detailOrder.notes && <p className="rounded-lg bg-surface-sunken/60 px-3 py-2 text-xs text-muted-foreground">{detailOrder.notes}</p>}
               </div>
-              <Table>
-                <TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Batch No</TableHead><TableHead>Expiry / Freshness</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Total</TableHead></TableRow></TableHeader>
-                <TableBody>
-                  {(drawer.order.items ?? []).map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell>{item.product_name ?? `Product #${item.product_id}`}</TableCell>
-                      <TableCell className="font-mono text-[10px]">{item.batch_number ?? '—'}</TableCell>
-                      <TableCell className="font-mono text-[10px]">
-                        {item.expiry_date ? `Exp ${formatDate(item.expiry_date)}` : '—'}
-                        {item.freshness_date ? ` · Fresh ${formatDate(item.freshness_date)}` : ''}
-                      </TableCell>
-                      <TableCell className="text-right font-mono">
-                        {formatNumber(item.quantity)} {item.unit_name ?? ''}
-                        {item.base_quantity != null && item.base_quantity !== item.quantity && (
-                          <span className="block text-[9px] text-muted-foreground">= {formatNumber(item.base_quantity)} base</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right font-mono">{formatCurrency(item.unit_cost)}</TableCell>
-                      <TableCell className="text-right font-mono font-bold">{formatCurrency(item.line_total)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+            )
+          })()}
+          {drawer?.kind === 'supplier-pos' && (
+            <div className="space-y-2">
+              {((drawerData.data as { data?: SupplierPurchase[] } | undefined)?.data ?? []).map((row) => (
+                <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-surface-elevated p-3.5">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-primary">{row.reference}</span>
+                      <StatusBadge status={row.status} />
+                    </div>
+                    <p className="font-mono text-[10px] text-muted-foreground">
+                      {row.created_at ? formatDateTime(row.created_at) : '—'}
+                      {row.expected_at ? ` · Expected ${formatDate(row.expected_at)}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono text-sm font-bold">{formatCurrency(row.total)}</span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setDrawer({
+                        kind: 'po-detail',
+                        order: {
+                          id: row.id, reference: row.reference, status: row.status, total: row.total,
+                          supplier_id: drawer.supplier.id, supplier_name: drawer.supplier.name,
+                          branch_id: 0, branch_name: '', created_by: '', created_at: row.created_at ?? '',
+                        },
+                      })}
+                    >
+                      <Eye className="h-3.5 w-3.5" /> View items
+                    </Button>
+                  </div>
+                </div>
+              ))}
+              {(drawerData.data as { data?: unknown[] } | undefined)?.data?.length === 0 && (
+                <p className="text-sm text-muted-foreground">No purchase orders for this supplier.</p>
+              )}
             </div>
           )}
-          {Boolean(drawerData.data) && drawer?.kind !== 'po-detail' && (
+          {drawer?.kind === 'supplier-payments' && (
+            <div className="space-y-2">
+              {((drawerData.data as { data?: SupplierPaymentRecord[] } | undefined)?.data ?? []).map((row) => (
+                <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-surface-elevated p-3.5">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-primary">{row.reference ?? `Payment #${row.id}`}</span>
+                      {row.method && <Badge variant="outline">{row.method.replace(/_/g, ' ')}</Badge>}
+                    </div>
+                    <p className="font-mono text-[10px] text-muted-foreground">
+                      {row.created_at ? formatDateTime(row.created_at) : '—'}
+                      {row.notes ? ` · ${row.notes}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono text-sm font-bold text-success">{formatCurrency(row.amount)}</span>
+                    <Button variant="outline" size="sm" onClick={() => { setDrawer(null); navigate(`/suppliers/payments/${row.id}`) }}>
+                      <Eye className="h-3.5 w-3.5" /> View receipt
+                    </Button>
+                  </div>
+                </div>
+              ))}
+              {(drawerData.data as { data?: unknown[] } | undefined)?.data?.length === 0 && (
+                <p className="text-sm text-muted-foreground">No payments recorded for this supplier.</p>
+              )}
+            </div>
+          )}
+          {Boolean(drawerData.data) && drawer?.kind !== 'po-detail' && drawer?.kind !== 'supplier-pos' && drawer?.kind !== 'supplier-payments' && (
             <div className="space-y-1">
               {((drawerData.data as { data?: unknown[] }).data ?? []).length === 0 && (
                 <p className="text-sm text-muted-foreground">No records found.</p>
               )}
               {((drawerData.data as { data?: unknown[] }).data ?? []).map((entry: unknown, index: number) => {
-                const row = entry as { reference?: string; invoice_number?: string; type?: string; amount?: number; created_at?: string; date?: string; method?: string }
+                const row = entry as { reference?: string; invoice_number?: string; type?: string; amount?: number; total?: number; created_at?: string; date?: string; method?: string }
                 return (
                   <div key={index} className="flex items-center justify-between gap-2 rounded-lg border border-border p-2.5 text-xs">
                     <span className="font-mono text-muted-foreground">{row.reference ?? row.invoice_number ?? row.type ?? 'Entry'}</span>
-                    <span className="font-mono font-semibold">{formatCurrency(row.amount ?? 0)}</span>
+                    <span className="font-mono font-semibold">{formatCurrency(row.amount ?? row.total ?? 0)}</span>
                     <span className="font-mono text-[10px] text-muted-foreground">{formatDateTime(row.created_at ?? row.date ?? '')}</span>
                   </div>
                 )
@@ -813,6 +1175,55 @@ export function SupplierHubPage() {
             </div>
           )}
           <DialogFooter><Button variant="outline" onClick={() => setDrawer(null)}>Close</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={invoicePo !== null} onOpenChange={(open) => !open && setInvoicePo(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Generate supplier invoice</DialogTitle>
+            <DialogDescription>
+              Uninvoiced items from {invoicePo?.reference} (PO total {formatCurrency(invoicePo?.total ?? 0)}) are pulled into a draft supplier invoice.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label>Supplier</Label>
+              <Select value={invoiceSupplier} onValueChange={setInvoiceSupplier}>
+                <SelectTrigger><SelectValue placeholder="Select supplier" /></SelectTrigger>
+                <SelectContent>
+                  {(supplierPicker.data?.data ?? []).map((supplier) => (
+                    <SelectItem key={supplier.id} value={String(supplier.id)}>{supplier.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {!invoiceSupplier && <p className="text-[10px] text-warning">This PO has no supplier; choose one to generate the invoice.</p>}
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-1.5">
+                <Label>Invoice number (optional)</Label>
+                <Input value={invoiceNumber} onChange={(event) => setInvoiceNumber(event.target.value)} placeholder="Supplier ref" />
+              </div>
+              <div className="grid gap-1.5">
+                <Label>Due date (optional)</Label>
+                <Input type="date" value={invoiceDueDate} onChange={(event) => setInvoiceDueDate(event.target.value)} />
+              </div>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Notes (optional)</Label>
+              <Input value={invoiceNotes} onChange={(event) => setInvoiceNotes(event.target.value)} placeholder="Invoice remark" />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setInvoicePo(null)}>Cancel</Button>
+            <Button
+              loading={generateInvoice.isPending}
+              disabled={!invoiceSupplier}
+              onClick={() => generateInvoice.mutate()}
+            >
+              Generate invoice
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
@@ -863,5 +1274,91 @@ function PoLineUnits({
         </option>
       ))}
     </select>
+  )
+}
+
+function PoBatchCard({ row, onCopy }: { row: ExpiryBatch; onCopy: () => void }) {
+  const days = row.days_remaining
+  const dayLabel = days === null ? 'No expiry' : days < 0 ? `Expired ${Math.abs(days)}d ago` : days === 0 ? 'Expires today' : `${days}d left`
+
+  return (
+    <Card>
+      <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-xs font-bold text-primary">{row.batch_number ?? '—'}</span>
+            {row.bucket === 'expired'
+              ? <StatusBadge status="expired" />
+              : <Badge variant={row.bucket === 'critical' ? 'destructive' : row.bucket === 'near' ? 'warning' : row.bucket === 'at_risk' ? 'info' : 'success'}>
+                  {row.bucket.replace('_', ' ')}
+                </Badge>}
+            {row.po_reference && <span className="font-mono text-[10px] text-muted-foreground">PO {row.po_reference}</span>}
+            {row.vault_label && <Badge variant="outline">{row.vault_label}</Badge>}
+          </div>
+          <p className="text-sm font-semibold text-foreground">{row.product_name} <span className="font-mono text-[10px] font-normal text-muted-foreground">· {row.sku}</span></p>
+          <p className="font-mono text-[10px] text-muted-foreground">
+            {row.supplier_name ?? 'No supplier'} · {row.branch_name ?? '—'} · Stocked {row.stocked_at ? formatDate(row.stocked_at) : '—'}
+            {row.expiry_date ? ` · Exp ${formatDate(row.expiry_date)} (${dayLabel})` : ` · ${dayLabel}`}
+            {row.freshness_expiry_date ? ` · Freshness until ${formatDate(row.freshness_expiry_date)}` : ''}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1 font-mono text-[10px]">
+            <div><span className="block text-muted-foreground">Qty</span><span className="font-bold text-foreground">{formatNumber(row.quantity_available)}</span></div>
+            <div><span className="block text-muted-foreground">Unit cost</span><span className="font-bold text-foreground">{formatCurrency(row.cost_price)}</span></div>
+            <div className="col-span-2"><span className="block text-muted-foreground">Batch value</span><span className="font-bold text-primary">{formatCurrency(row.value)}</span></div>
+          </div>
+          <CardActions
+            actions={[{ label: 'Copy Batch No', icon: <Copy className="h-3.5 w-3.5" />, onClick: onCopy }]}
+          />
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function PayableCard({
+  invoice,
+  onView,
+  onRecordPayment,
+}: {
+  invoice: SupplierInvoice
+  onView: () => void
+  onRecordPayment: () => void
+}) {
+  return (
+    <Card>
+      <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-xs font-bold text-primary">{invoice.reference}</span>
+            <StatusBadge status={invoice.status} />
+            {invoice.invoice_number && <span className="font-mono text-[10px] text-muted-foreground">{invoice.invoice_number}</span>}
+            {invoice.source_reference && <span className="font-mono text-[10px] text-muted-foreground">· {invoice.source_reference}</span>}
+          </div>
+          <p className="text-sm font-semibold text-foreground">{invoice.supplier_name ?? 'Supplier'}</p>
+          <p className="font-mono text-[10px] text-muted-foreground">
+            Issued {invoice.issue_date ? formatDate(invoice.issue_date) : '—'}
+            {invoice.due_date ? ` · Due ${formatDate(invoice.due_date)}` : ''}
+            {' · Invoiced '}{formatCurrency(invoice.total)}
+            {' · Allocated '}{formatCurrency(invoice.amount_allocated)}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="text-right">
+            <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Payable balance</p>
+            <p className={cn('font-mono text-base font-bold', Number(invoice.balance_due) > 0 ? 'text-warning' : 'text-success')}>
+              {formatCurrency(invoice.balance_due)}
+            </p>
+          </div>
+          <CardActions actions={[
+            { label: 'View invoice', icon: <Eye className="h-3.5 w-3.5" />, onClick: onView },
+            ...(Number(invoice.balance_due) > 0 ? [{
+              label: 'Payables', icon: <Wallet className="h-3.5 w-3.5" />, onClick: onRecordPayment,
+            }] : []),
+          ]} />
+        </div>
+      </CardContent>
+    </Card>
   )
 }

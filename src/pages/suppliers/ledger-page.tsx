@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
 import { BookOpen, Download, FileText, Image as ImageIcon, Printer } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { LoadingState } from '@/components/common/loading-state'
@@ -20,7 +21,8 @@ import { useAppStore } from '@/stores/app'
 import { cn, formatCurrency, formatDate, formatNumber } from '@/lib/utils'
 
 export function SupplierLedgerPage() {
-  const [supplierId, setSupplierId] = useState('')
+  const [searchParams] = useSearchParams()
+  const [supplierId, setSupplierId] = useState(searchParams.get('supplier_id') ?? '')
   const [page, setPage] = useState(1)
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')

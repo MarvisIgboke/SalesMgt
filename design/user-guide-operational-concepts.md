@@ -22,7 +22,9 @@ All products physically reside in one of three vaults per branch:
   2. Business Admin (or a staff with `vault.approve`) approves or rejects from **Pending Transfer Requests**.
   3. On approval, source batch decreases and destination batch increases with the same batch number, expiry and freshness.
 - Moving into or out of **Expired / Damaged / Others** requires a reason.
+- **One-click quarantine**: on *Expiry Manager*, expiring/expired or freshness-overdue cards in POS/SALE or Store show a **Quarantine** action. It opens a prefilled **Move to Expired / Damaged vault** request (quantity + required reason) that goes to the pending transfer queue for Business Admin approval; no stock moves until approved.
 - The dashboard includes per-vault Qty / Amount / Products cards, pending requests, pie/bar/line charts, IN/OUT performance analysis, tabbed batch lists and an All Products list, with print/PDF/image/CSV exports.
+- The **Suppliers & PO Dashboard → PO Batch List** tab shows all PO-generated batches with **Batch No** (or PO reference) and **Stocked date range** filters, plus print/PDF/image/CSV exports.
 
 ---
 

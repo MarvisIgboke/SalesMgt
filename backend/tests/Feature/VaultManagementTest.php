@@ -204,6 +204,42 @@ class VaultManagementTest extends TestCase
         $this->assertSame(0, StockBatch::query()->where('vault', 'expired_damaged')->count());
     }
 
+    public function test_expiry_quarantine_transfer_moves_batch_only_after_approval(): void
+    {
+        [$owner, $headers, $branch, $product] = $this->boot();
+        $expired = now()->subDays(3)->toDateString();
+        $source = $this->seedVaultStock($branch, $product, 'pos_sale', 12, 40, $expired);
+
+        $keeper = User::create([
+            'name' => 'Quarantine Keeper', 'email' => 'quarantine-keeper@demo.local', 'password' => 'password',
+            'business_id' => (int) $owner->business_id, 'branch_ids' => [$branch->id], 'is_active' => true,
+        ]);
+        $keeper->assignRole('Store Manager');
+
+        $transfer = $this->actingAs($keeper, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/vaults/transfers', [
+                'branch_id' => $branch->id,
+                'from_vault' => 'pos_sale',
+                'to_vault' => 'expired_damaged',
+                'reason' => 'Expired stock — move to quarantine',
+                'items' => [['product_id' => $product->id, 'batch_id' => $source->id, 'quantity' => 12]],
+            ])->assertOk()->json('data');
+        $this->assertSame('pending', $transfer['status']);
+        $this->assertSame('expired_damaged', $transfer['to_vault']);
+        $this->assertSame('pos_sale', $source->fresh()->vault);
+
+        $this->actingAs($owner, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/vaults/transfers/'.$transfer['id'].'/decide', ['decision' => 'approved'])
+            ->assertOk()->assertJsonPath('data.status', 'approved');
+
+        $this->assertEquals(0, (float) $source->fresh()->quantity_available);
+        $destination = StockBatch::query()->where('vault', 'expired_damaged')
+            ->where('batch_number', $source->batch_number)->firstOrFail();
+        $this->assertEquals(12, (float) $destination->quantity_available);
+        $this->assertSame($expired, $destination->expiry_date->toDateString());
+        $this->assertSame('Expired stock — move to quarantine', $transfer['reason']);
+    }
+
     public function test_pos_sale_is_blocked_when_pos_vault_is_short(): void
     {
         [$owner, $headers, $branch, $product] = $this->boot();

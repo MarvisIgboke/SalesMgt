@@ -118,6 +118,24 @@ class RoleBasedQaTest extends TestCase
         $this->assertSame(5000.0, (float) $deposit['available_balance']);
     }
 
+    public function test_business_admin_can_open_shift(): void
+    {
+        $branch = Branch::query()->where('code', 'FST')->firstOrFail();
+        $headers = ['Accept' => 'application/json', 'X-Branch-Id' => (string) $branch->id];
+        $admin = User::query()->where('email', 'owner@demo.local')->firstOrFail();
+
+        $shift = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/shifts/open', [
+                'branch_id' => $branch->id,
+                'opening_cash' => 1000,
+            ])->assertOk()->json('data');
+
+        $this->assertSame((int) $admin->id, (int) $shift['user_id']);
+        $this->assertSame((int) $branch->id, (int) $shift['branch_id']);
+        $this->assertSame('open', $shift['status']);
+        $this->assertTrue(\App\Models\Shift::query()->whereKey($shift['id'])->exists());
+    }
+
     public function test_api_workflows_enforce_transfer_deposit_and_admin_boundaries(): void
     {
         $branch = Branch::query()->where('code', 'HQ')->firstOrFail();

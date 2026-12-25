@@ -156,6 +156,53 @@ class CustomerSessionsTest extends TestCase
             ->assertOk()->assertJsonCount(1, 'data');
     }
 
+    public function test_credit_invoice_uses_only_eligible_credit_sales_and_preserves_session_and_currency(): void
+    {
+        [$admin, $branch, $customer, $headers] = $this->boot();
+        $session = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-sessions', ['customer_id' => $customer->id, 'branch_id' => $branch->id])
+            ->assertOk()->json('data');
+
+        $paid = Sale::create([
+            'business_id' => $branch->business_id, 'branch_id' => $branch->id,
+            'reference' => 'SAL-CUST-PAID', 'customer_id' => $customer->id, 'user_id' => $admin->id,
+            'status' => 'completed', 'subtotal' => 400, 'total' => 400,
+            'currency' => 'NGN', 'payment_status' => 'paid', 'paid_amount' => 400,
+        ]);
+        $credit = $this->creditSale($customer, $branch, $admin, 1200);
+
+        foreach ([$paid, $credit] as $sale) {
+            $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+                ->postJson("/api/v1/customer-sessions/{$session['id']}/items", [
+                    'source_type' => 'sale', 'source_id' => $sale->id,
+                ])->assertOk();
+        }
+
+        $eligible = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/customer-invoices/eligible-credits?customer_id='.$customer->id)
+            ->assertOk()->json('data');
+        $this->assertCount(1, $eligible);
+        $this->assertSame($credit->id, $eligible[0]['id']);
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-invoices', [
+                'customer_id' => $customer->id,
+                'customer_session_id' => $session['id'],
+                'items' => [['source_type' => 'sale', 'source_id' => $paid->id]],
+            ])->assertStatus(422)->assertJsonPath('code', 'ITEM_NOT_ELIGIBLE');
+
+        $invoice = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-invoices', [
+                'customer_id' => $customer->id,
+                'customer_session_id' => $session['id'],
+                'items' => [['source_type' => 'sale', 'source_id' => $credit->id]],
+            ])->assertOk()->json('data');
+
+        $this->assertEquals(1200, $invoice['total']);
+        $this->assertSame('NGN', $invoice['currency']);
+        $this->assertSame((int) $session['id'], (int) $invoice['customer_session_id']);
+    }
+
     public function test_payment_confirmation_generates_receipt_and_updates_invoice(): void
     {
         [$admin, $branch, $customer, $headers] = $this->boot();

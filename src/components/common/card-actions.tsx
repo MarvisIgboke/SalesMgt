@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { MoreVertical } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -21,8 +22,43 @@ export function CardActions({
   className?: string
 }) {
   const [open, setOpen] = useState(false)
+  const [position, setPosition] = useState<{ top: number; left: number } | null>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   const visible = actions.slice(0, 3)
   const overflow = actions.slice(3)
+
+  useLayoutEffect(() => {
+    if (! open) return
+
+    const update = () => {
+      const rect = triggerRef.current?.getBoundingClientRect()
+      if (! rect) return
+      const menuHeight = menuRef.current?.offsetHeight ?? Math.min(overflow.length * 40 + 12, 360)
+      const menuWidth = menuRef.current?.offsetWidth ?? 208
+      const gap = 6
+      const spaceBelow = window.innerHeight - rect.bottom
+      const placeAbove = spaceBelow < menuHeight + gap && rect.top > spaceBelow
+      const top = placeAbove
+        ? Math.max(8, rect.top - menuHeight - gap)
+        : Math.max(8, Math.min(rect.bottom + gap, window.innerHeight - menuHeight - 8))
+      const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8))
+      setPosition({ top, left })
+    }
+
+    update()
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    window.addEventListener('resize', update)
+    window.addEventListener('scroll', update, true)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('resize', update)
+      window.removeEventListener('scroll', update, true)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open, overflow.length])
 
   const renderInline = (action: CardAction, index: number) => (
     <Button
@@ -44,6 +80,7 @@ export function CardActions({
       {overflow.length > 0 && (
         <div className="relative">
           <Button
+            ref={triggerRef}
             variant="outline"
             size="sm"
             className="h-9 px-2 shadow-sm"
@@ -53,14 +90,20 @@ export function CardActions({
           >
             <MoreVertical className="h-4 w-4" />
           </Button>
-          {open && (
+          {open && createPortal(
             <>
-              <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />
-              <div className="absolute right-0 top-full z-40 mt-1 min-w-52 rounded-xl border border-border bg-surface-elevated p-1 shadow-2xl">
+              <div className="fixed inset-0 z-50" onClick={() => setOpen(false)} aria-hidden />
+              <div
+                ref={menuRef}
+                role="menu"
+                style={{ top: position?.top ?? -9999, left: position?.left ?? -9999 }}
+                className="fixed z-[60] min-w-52 rounded-xl border border-border bg-surface-elevated p-1 shadow-2xl"
+              >
                 {overflow.map((action, index) => (
                   <button
                     key={`${action.label}-${index}`}
                     type="button"
+                    role="menuitem"
                     disabled={action.disabled || action.loading}
                     onClick={() => {
                       setOpen(false)
@@ -77,7 +120,8 @@ export function CardActions({
                   </button>
                 ))}
               </div>
-            </>
+            </>,
+            document.body,
           )}
         </div>
       )}

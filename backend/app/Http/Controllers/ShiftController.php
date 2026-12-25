@@ -100,8 +100,9 @@ class ShiftController extends Controller
 
         $user = $request->user();
 
-        if (! $user->hasRole('Store Manager')) {
-            throw new ApiException('SHIFT_MANAGER_ONLY', 'Only a Store Manager can open a shift.', 403);
+        // Business Admin is unrestricted across the app and may open shifts in any branch.
+        if (! $user->isBusinessAdmin() && ! $user->hasRole('Store Manager')) {
+            throw new ApiException('SHIFT_MANAGER_ONLY', 'Only a Store Manager or Business Admin can open a shift.', 403);
         }
 
         $data = $request->validate([

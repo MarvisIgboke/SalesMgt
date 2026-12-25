@@ -633,6 +633,19 @@ class InventoryController extends Controller
             $items = $items->where('bucket', $request->query('bucket'))->values();
         }
 
+        $validated = $request->validate([
+            'date_from' => ['nullable', 'date'],
+            'date_to' => ['nullable', 'date'],
+        ]);
+        if (! empty($validated['date_from'])) {
+            $from = Carbon::parse($validated['date_from'])->toDateString();
+            $items = $items->filter(fn (array $row) => ($row['stocked_at'] ?? null) !== null && $row['stocked_at'] >= $from)->values();
+        }
+        if (! empty($validated['date_to'])) {
+            $to = Carbon::parse($validated['date_to'])->toDateString();
+            $items = $items->filter(fn (array $row) => ($row['stocked_at'] ?? null) !== null && $row['stocked_at'] <= $to)->values();
+        }
+
         $perPage = $this->perPage($request);
         $page = max((int) $request->query('page', 1), 1);
 

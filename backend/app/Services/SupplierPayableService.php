@@ -109,16 +109,25 @@ class SupplierPayableService
         $supplier = Supplier::query()->findOrFail((int) $data['supplier_id']);
         $lines = $data['items'] ?? [];
         if ($lines === [] && ! empty($data['purchase_order_id'])) {
-            $lines = collect($this->purchaseItemsForInvoice((int) $supplier->id, (int) $data['purchase_order_id']))
-                ->reject(fn ($item) => $item['invoiced'])
-                ->map(fn ($item) => [
-                    'source_type' => $item['source_type'],
-                    'source_id' => $item['source_id'],
-                    'product_id' => $item['product_id'],
-                    'sku' => $item['sku'],
-                    'description' => $item['description'],
-                    'quantity' => $item['quantity'],
-                    'unit_price' => $item['unit_price'],
+            // A PO may have no supplier assigned yet, so pull its uninvoiced
+            // items directly by PO id rather than filtering by PO.supplier_id.
+            $invoiced = SupplierInvoiceItem::query()
+                ->whereIn('source_type', ['goods_receipt_item', 'purchase_item'])
+                ->pluck('source_id')->all();
+            $lines = PurchaseItem::query()
+                ->with('product')
+                ->where('purchase_order_id', (int) $data['purchase_order_id'])
+                ->orderBy('id')
+                ->get()
+                ->reject(fn (PurchaseItem $item) => in_array((int) $item->id, $invoiced, true))
+                ->map(fn (PurchaseItem $item) => [
+                    'source_type' => 'purchase_item',
+                    'source_id' => (int) $item->id,
+                    'product_id' => $item->product_id === null ? null : (int) $item->product_id,
+                    'sku' => $item->product?->sku,
+                    'description' => $item->product?->name ?? 'Ordered item',
+                    'quantity' => (float) $item->quantity,
+                    'unit_price' => (float) $item->unit_cost,
                     'tax_rate' => 0,
                 ])->all();
         }

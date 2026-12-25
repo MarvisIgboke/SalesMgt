@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
+  Archive,
   Boxes,
   Clock,
   Copy,
@@ -18,13 +19,21 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { CardActions } from '@/components/common/card-actions'
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog'
+import { toast } from '@/components/ui/sonner'
+import { ApiError } from '@/lib/api/errors'
+import { vaultApi, type VaultKey } from '@/lib/api/endpoints/vaults'
+import { usePermissions } from '@/lib/use-permissions'
 import { Pagination } from '@/components/common/pagination'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { ScannerDialog } from '@/features/pos/scanner-dialog'
-import { toast } from '@/components/ui/sonner'
 import { cn, debounce, formatCurrency, formatDate, formatNumber, formatRelative } from '@/lib/utils'
 import { useAppStore } from '@/stores/app'
 import {
@@ -97,8 +106,23 @@ function daysLabel(batch: ExpiryBatch): string {
   return `${batch.days_remaining}d remaining`
 }
 
+function isQuarantineCandidate(row: ExpiryBatch): boolean {
+  const atRisk = row.bucket === 'expired' || row.bucket === 'critical'
+    || row.bucket === 'near' || row.freshness_expired === true
+  return atRisk && (row.vault === 'pos_sale' || row.vault === 'store') && row.quantity_available > 0
+}
+
+function defaultQuarantineReason(row: ExpiryBatch): string {
+  if (row.bucket === 'expired') return `Expired stock (${row.expiry_date ?? 'past expiry'}) — move to quarantine`
+  if (row.freshness_expired) return 'Freshness window overdue — move to quarantine'
+  return 'Near-expiry stock — move to quarantine'
+}
+
 export function ExpiryPage() {
   const branchId = useAppStore((s) => s.context?.branch?.id)
+  const { can } = usePermissions()
+  const queryClient = useQueryClient()
+  const canQuarantine = can('vault.transfer.request')
 
   const [bucket, setBucket] = useState<BucketFilter>('all')
   const [vault, setVault] = useState<'all' | 'pos_sale' | 'store' | 'expired_damaged'>('all')
@@ -106,6 +130,9 @@ export function ExpiryPage() {
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [scannerOpen, setScannerOpen] = useState(false)
+  const [quarantining, setQuarantining] = useState<ExpiryBatch | null>(null)
+  const [quarantineQty, setQuarantineQty] = useState('')
+  const [quarantineReason, setQuarantineReason] = useState('')
 
   const searchDebounced = useRef(
     debounce((value: string) => {
@@ -126,6 +153,30 @@ export function ExpiryPage() {
         vault: vault === 'all' ? undefined : vault,
       }),
     placeholderData: (prev) => prev,
+  })
+
+  const quarantine = useMutation({
+    mutationFn: () => {
+      const row = quarantining!
+      return vaultApi.requestTransfer({
+        branch_id: row.branch_id,
+        from_vault: row.vault as VaultKey,
+        to_vault: 'expired_damaged',
+        reason: quarantineReason.trim(),
+        items: [{
+          product_id: row.product_id,
+          batch_id: row.id,
+          quantity: Number(quarantineQty),
+        }],
+      })
+    },
+    onSuccess: (res) => {
+      toast.success(`Quarantine request ${res.data.reference} sent for approval.`)
+      setQuarantining(null)
+      void queryClient.invalidateQueries({ queryKey: ['expiry'] })
+      void queryClient.invalidateQueries({ queryKey: ['vaults'] })
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not create quarantine request'),
   })
 
   const rows = useMemo(() => batches.data?.data ?? [], [batches.data])
@@ -292,6 +343,12 @@ export function ExpiryPage() {
                 row={row}
                 selected={selected.has(row.id)}
                 onToggle={() => toggle(row.id)}
+                canQuarantine={canQuarantine}
+                onQuarantine={() => {
+                  setQuarantining(row)
+                  setQuarantineQty(String(row.quantity_available))
+                  setQuarantineReason(defaultQuarantineReason(row))
+                }}
               />
             ))}
           </div>
@@ -324,6 +381,52 @@ export function ExpiryPage() {
           setSearch(barcode)
         }}
       />
+
+      <Dialog open={quarantining !== null} onOpenChange={(open) => !open && setQuarantining(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Move to Expired / Damaged vault</DialogTitle>
+            <DialogDescription>
+              Creates a transfer request for Business Admin approval. Stock stays in its current vault until approved.
+            </DialogDescription>
+          </DialogHeader>
+          {quarantining && (
+            <div className="grid gap-3">
+              <div className="rounded-lg bg-surface-sunken p-2.5 font-mono text-[10px] text-muted-foreground">
+                {quarantining.product_name} • {quarantining.batch_number ?? '—'} • {quarantining.vault_label ?? quarantining.vault} → Expired / Damaged / Others
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-1.5">
+                  <Label>Quantity</Label>
+                  <Input
+                    type="number"
+                    min="0.01"
+                    max={quarantining.quantity_available}
+                    step="0.01"
+                    value={quarantineQty}
+                    onChange={(e) => setQuarantineQty(e.target.value)}
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>Reason (required)</Label>
+                  <Input value={quarantineReason} onChange={(e) => setQuarantineReason(e.target.value)} placeholder="Reason for quarantine" />
+                </div>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setQuarantining(null)}>Cancel</Button>
+            <Button
+              variant="destructive"
+              loading={quarantine.isPending}
+              disabled={!quarantineReason.trim() || Number(quarantineQty) <= 0 || Number(quarantineQty) > (quarantining?.quantity_available ?? 0)}
+              onClick={() => quarantine.mutate()}
+            >
+              Request quarantine
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
@@ -528,10 +631,14 @@ function BatchCard({
   row,
   selected,
   onToggle,
+  canQuarantine,
+  onQuarantine,
 }: {
   row: ExpiryBatch
   selected: boolean
   onToggle: () => void
+  canQuarantine: boolean
+  onQuarantine: () => void
 }) {
   const meta = BUCKET_META[row.bucket]
   const expired = row.bucket === 'expired'
@@ -627,16 +734,22 @@ function BatchCard({
       )}
 
       <div className="mt-3">
-        <Button
-          variant="secondary"
-          className="h-9 w-full"
-          onClick={() => {
-            void navigator.clipboard?.writeText(row.batch_number ?? row.sku ?? '')
-            toast.success('Batch reference copied')
-          }}
-        >
-          <Copy className="h-4 w-4" /> Copy Batch No
-        </Button>
+        <CardActions
+          className="justify-stretch [&>button]:flex-1"
+          actions={[
+            {
+              label: 'Copy Batch No', icon: <Copy className="h-4 w-4" />, variant: 'secondary',
+              onClick: () => {
+                void navigator.clipboard?.writeText(row.batch_number ?? row.sku ?? '')
+                toast.success('Batch reference copied')
+              },
+            },
+            ...(canQuarantine && isQuarantineCandidate(row) ? [{
+              label: 'Quarantine', icon: <Archive className="h-4 w-4" />, variant: 'destructive' as const,
+              onClick: onQuarantine,
+            }] : []),
+          ]}
+        />
       </div>
     </div>
   )

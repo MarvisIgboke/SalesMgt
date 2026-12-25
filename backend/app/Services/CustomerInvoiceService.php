@@ -87,6 +87,7 @@ class CustomerInvoiceService
                         'quantity' => 1,
                         'unit_price' => (float) $item['amount'],
                         'line_total' => (float) $item['amount'],
+                        'currency' => $data['currency'] ?? null,
                     ];
                     $total += (float) $item['amount'];
                     continue;
@@ -100,6 +101,7 @@ class CustomerInvoiceService
                     'quantity' => 1,
                     'unit_price' => (float) $credit['amount'],
                     'line_total' => (float) $credit['amount'],
+                    'currency' => $credit['currency'] ?? null,
                 ];
                 $total += (float) $credit['amount'];
             }

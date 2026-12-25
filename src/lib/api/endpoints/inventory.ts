@@ -299,6 +299,8 @@ export const inventoryApi = {
     search?: string
     bucket?: ExpiryRiskBucket
     vault?: string
+    date_from?: string
+    date_to?: string
   }) => http.get<ExpiryBatchesResponse>('/inventory/batches', { params }),
 
   adjustments: (params?: {

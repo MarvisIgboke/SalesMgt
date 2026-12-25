@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { FileText, Plus } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { LoadingState } from '@/components/common/loading-state'
@@ -39,6 +39,8 @@ type LineInput = {
 
 export function SupplierPayablesPage() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const scopedSupplierId = searchParams.get('supplier_id') ?? ''
   const { can } = usePermissions()
   const canCreate = can('purchases.create')
   const queryClient = useQueryClient()
@@ -46,11 +48,13 @@ export function SupplierPayablesPage() {
   const [invPage, setInvPage] = useState(1)
   const [payPage, setPayPage] = useState(1)
   const [notePage, setNotePage] = useState(1)
+  const [ledgerPage, setLedgerPage] = useState(1)
+  const [ledgerSupplier, setLedgerSupplier] = useState(scopedSupplierId)
   const [invoiceOpen, setInvoiceOpen] = useState(false)
   const [paymentOpen, setPaymentOpen] = useState(false)
   const [noteOpen, setNoteOpen] = useState(false)
 
-  const [invSupplier, setInvSupplier] = useState('')
+  const [invSupplier, setInvSupplier] = useState(scopedSupplierId)
   const [poId, setPoId] = useState('')
   const [invNumber, setInvNumber] = useState('')
   const [invIssue, setInvIssue] = useState('')
@@ -68,29 +72,44 @@ export function SupplierPayablesPage() {
     enabled: invoiceOpen && !!invSupplier && !!poId,
   })
 
-  const [paySupplier, setPaySupplier] = useState('')
+  const [paySupplier, setPaySupplier] = useState(scopedSupplierId)
   const [payAmount, setPayAmount] = useState('')
   const [payDate, setPayDate] = useState('')
   const [payMethod, setPayMethod] = useState('cash')
 
-  const [noteSupplier, setNoteSupplier] = useState('')
+  const [noteSupplier, setNoteSupplier] = useState(scopedSupplierId)
   const [noteAmount, setNoteAmount] = useState('')
   const [noteReason, setNoteReason] = useState('')
 
   const suppliers = useQuery({ queryKey: ['suppliers', 'picker'], queryFn: () => suppliersApi.list({ per_page: 100 }) })
   const invoices = useQuery({
-    queryKey: ['supplier', 'invoices', invPage],
-    queryFn: () => supplierPayableApi.invoices({ page: invPage, per_page: LIST_PAGE_SIZE }),
+    queryKey: ['supplier', 'invoices', invPage, scopedSupplierId],
+    queryFn: () => supplierPayableApi.invoices({
+      page: invPage, per_page: LIST_PAGE_SIZE,
+      supplier_id: scopedSupplierId ? Number(scopedSupplierId) : undefined,
+    }),
     placeholderData: (prev) => prev,
   })
   const payments = useQuery({
-    queryKey: ['supplier', 'payments', payPage],
-    queryFn: () => supplierPayableApi.payments({ page: payPage, per_page: LIST_PAGE_SIZE }),
+    queryKey: ['supplier', 'payments', payPage, scopedSupplierId],
+    queryFn: () => supplierPayableApi.payments({
+      page: payPage, per_page: LIST_PAGE_SIZE,
+      supplier_id: scopedSupplierId ? Number(scopedSupplierId) : undefined,
+    }),
     placeholderData: (prev) => prev,
   })
   const notes = useQuery({
-    queryKey: ['supplier', 'credit-notes', notePage],
-    queryFn: () => supplierPayableApi.creditNotes({ page: notePage, per_page: LIST_PAGE_SIZE }),
+    queryKey: ['supplier', 'credit-notes', notePage, scopedSupplierId],
+    queryFn: () => supplierPayableApi.creditNotes({
+      page: notePage, per_page: LIST_PAGE_SIZE,
+      supplier_id: scopedSupplierId ? Number(scopedSupplierId) : undefined,
+    }),
+    placeholderData: (prev) => prev,
+  })
+  const ledger = useQuery({
+    queryKey: ['supplier', 'ledger', ledgerSupplier, ledgerPage],
+    queryFn: () => supplierPayableApi.ledger(Number(ledgerSupplier), { page: ledgerPage, per_page: LIST_PAGE_SIZE }),
+    enabled: !!ledgerSupplier,
     placeholderData: (prev) => prev,
   })
 
@@ -152,7 +171,15 @@ export function SupplierPayablesPage() {
 
   return (
     <div className="animate-fade-in space-y-4">
-      <PageHeader title="Supplier Payables" description="Invoices, part-payments, receipts, credit notes and the supplier ledger.">
+      <PageHeader
+        title="Supplier Payables"
+        description={scopedSupplierId
+          ? `Scoped to ${suppliers.data?.data.find((s) => String(s.id) === scopedSupplierId)?.name ?? `supplier #${scopedSupplierId}`}`
+          : 'Invoices, part-payments, receipts, credit notes and the supplier ledger.'}
+      >
+        {scopedSupplierId && (
+          <Button size="sm" variant="outline" onClick={() => navigate('/suppliers/payables')}>Show all suppliers</Button>
+        )}
         {canCreate && (
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => setNoteOpen(true)}>Credit note</Button>
@@ -240,11 +267,63 @@ export function SupplierPayablesPage() {
 
         <TabsContent value="ledger" className="space-y-3">
           <Card>
-            <CardContent className="pt-4 text-sm text-muted-foreground">
-              Select a supplier ledger from the <strong className="text-foreground">Suppliers</strong> page to view running balances and statements.
+            <CardContent className="flex flex-wrap items-end justify-between gap-3 pt-4">
+              <div className="grid gap-1.5">
+                <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">Supplier ledger</Label>
+                <select
+                  value={ledgerSupplier}
+                  onChange={(e) => { setLedgerSupplier(e.target.value); setLedgerPage(1) }}
+                  className="h-9 w-56 rounded-lg border border-input bg-background px-3 text-sm"
+                >
+                  <option value="">Select a supplier</option>
+                  {(suppliers.data?.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+              </div>
+              {ledgerSupplier && (
+                <Button variant="outline" size="sm" onClick={() => navigate(`/suppliers/ledger?supplier_id=${ledgerSupplier}`)}>
+                  Open statement
+                </Button>
+              )}
             </CardContent>
           </Card>
-          <Button variant="outline" size="sm" onClick={() => navigate('/suppliers')}>Go to suppliers</Button>
+
+          {!ledgerSupplier && (
+            <Card>
+              <CardContent className="pt-4 text-sm text-muted-foreground">
+                Select a supplier to view their running balance ledger and statement.
+              </CardContent>
+            </Card>
+          )}
+          {ledgerSupplier && ledger.isLoading && <LoadingState rows={4} />}
+          {ledgerSupplier && ledger.isError && <ErrorState error={ledger.error} onRetry={() => ledger.refetch()} />}
+          {ledgerSupplier && !ledger.isLoading && (ledger.data?.data ?? []).length === 0 && (
+            <EmptyState title="No ledger entries" description="Invoices and payments will appear here." />
+          )}
+          <CardList>
+            {(ledger.data?.data ?? []).map((row) => (
+              <ListCard
+                key={row.id}
+                title={row.reference ?? row.type.replace(/_/g, ' ')}
+                subtitle={`${formatDate(row.date)} · ${row.description ?? row.type.replace(/_/g, ' ')}`}
+                meta={<span className="font-mono text-sm font-bold">{formatCurrency(row.balance)}</span>}
+                fields={[
+                  { label: 'Debit', value: row.debit > 0 ? formatCurrency(row.debit) : '—', mono: true, tone: 'text-warning' },
+                  { label: 'Credit', value: row.credit > 0 ? formatCurrency(row.credit) : '—', mono: true, tone: 'text-success' },
+                  { label: 'Recorded by', value: row.created_by ?? '—' },
+                ]}
+              />
+            ))}
+          </CardList>
+          {ledgerSupplier && (
+            <Pagination
+              page={ledger.data?.meta?.current_page ?? ledgerPage}
+              lastPage={ledger.data?.meta?.last_page ?? 1}
+              total={ledger.data?.meta?.total}
+              totalLabel="entries"
+              isFetching={ledger.isFetching}
+              onPageChange={setLedgerPage}
+            />
+          )}
         </TabsContent>
       </Tabs>
 
