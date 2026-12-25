@@ -184,6 +184,30 @@ class ExpiryBatchManagerTest extends TestCase
             ->assertStatus(422);
     }
 
+    public function test_batches_can_be_filtered_by_supplier(): void
+    {
+        [$owner, $headers, $branch, $product] = $this->boot();
+        $supplier = Supplier::create(['business_id' => (int) $branch->business_id, 'name' => 'Batch Supplier']);
+
+        \App\Models\StockBatch::create([
+            'business_id' => (int) $branch->business_id, 'branch_id' => $branch->id,
+            'vault' => 'pos_sale', 'product_id' => $product->id, 'supplier_id' => $supplier->id,
+            'batch_number' => 'SUP-BATCH-1', 'quantity_received' => 10, 'quantity_available' => 10,
+            'cost_price' => 100, 'status' => 'available',
+        ]);
+
+        $rows = $this->actingAs($owner, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/inventory/batches?supplier_id='.$supplier->id)
+            ->assertOk()->json('data');
+        $this->assertCount(1, $rows);
+        $this->assertSame('SUP-BATCH-1', $rows[0]['batch_number']);
+        $this->assertSame((int) $supplier->id, (int) $rows[0]['supplier_id']);
+
+        $this->actingAs($owner, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/inventory/batches?supplier_id=999999')
+            ->assertOk()->assertJsonCount(0, 'data');
+    }
+
     /** @return array{0: User, 1: array<string, string>, 2: Branch, 3: Product} */
     private function boot(): array
     {

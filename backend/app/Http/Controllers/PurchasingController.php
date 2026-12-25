@@ -205,7 +205,7 @@ class PurchasingController extends Controller
             'items.*.expiry_date' => ['nullable', 'date'],
             'items.*.freshness_date' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:255'],
-            'destination' => ['nullable', 'in:direct,store'],
+            'destination' => ['nullable', 'in:direct,pos_sale,store'],
             'evidences' => ['nullable', 'array', 'max:5'],
             'evidences.*' => ['file', 'image', 'max:4096'],
         ]);
@@ -267,7 +267,7 @@ class PurchasingController extends Controller
         $this->authorize($request, ['purchases.approve']);
 
         $data = $request->validate([
-            'destination' => ['nullable', 'in:direct,store'],
+            'destination' => ['nullable', 'in:direct,pos_sale,store'],
             'notes' => ['nullable', 'string', 'max:255'],
         ]);
 
@@ -446,6 +446,7 @@ class PurchasingController extends Controller
 
     private function presentOrder(PurchaseOrder $order, bool $withItems = false): array
     {
+        $invoice = $order->relationLoaded('invoices') ? $order->invoices->first() : $order->invoices()->first();
         $payload = [
             'id' => $order->id,
             'reference' => $order->reference,
@@ -455,6 +456,10 @@ class PurchasingController extends Controller
             'branch_name' => $order->branch?->name,
             'status' => $order->status,
             'destination' => $order->destination,
+            'destination_vault' => $order->destination === 'store' ? 'store' : 'pos_sale',
+            'destination_label' => $order->destination === 'store' ? 'Store Vault' : 'POS / SALE Vault',
+            'invoice_id' => $invoice === null ? null : (int) $invoice->id,
+            'invoice_reference' => $invoice?->reference,
             'expected_at' => $order->expected_at?->toDateString(),
             'total' => (float) $order->total,
             'created_by' => $order->creator?->name ?? 'System',

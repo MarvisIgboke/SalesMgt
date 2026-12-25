@@ -251,6 +251,7 @@ Route::get('/purchasing/orders/{order}/payments', [SupplierPayableController::cl
 Route::get('/purchasing/orders/{order}/ledger', [SupplierPayableController::class, 'poLedger'])->whereNumber('order');
 Route::post('/suppliers/{supplier}/toggle', [SupplierController::class, 'toggle'])->whereNumber('supplier');
 Route::get('/suppliers/{supplier}/statement', [SupplierPayableController::class, 'statement'])->whereNumber('supplier');
+Route::get('/suppliers/{supplier}/payable-sheet', [SupplierPayableController::class, 'payableSheet'])->whereNumber('supplier');
 
 // Supplier payables: invoices, part-payments, receipts, credit notes.
 Route::get('/supplier-invoices', [SupplierPayableController::class, 'invoices']);

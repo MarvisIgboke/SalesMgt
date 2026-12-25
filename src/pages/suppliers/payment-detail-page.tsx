@@ -9,6 +9,7 @@ import { StatusBadge } from '@/components/common/status-badge'
 import { CardList, ListCard } from '@/components/common/card-list'
 import { SupplierDocumentView } from '@/components/suppliers/supplier-document-view'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -105,6 +106,17 @@ export function SupplierPaymentDetailPage() {
         <Stat label="Unapplied credit" value={formatCurrency(pay.unapplied_amount)} tone="text-success" />
         <Stat label="Date" value={pay.payment_date ? formatDate(pay.payment_date) : '—'} />
       </div>
+
+      {pay.attachment_path && (
+        <Card>
+          <CardContent className="flex flex-wrap items-center justify-between gap-2 p-4">
+            <span className="flex items-center gap-2 text-sm font-medium"><FileText className="h-4 w-4 text-primary" /> Attached payment document</span>
+            <a href={pay.attachment_path} target="_blank" rel="noreferrer" className="text-xs font-semibold text-primary underline-offset-2 hover:underline">
+              Open document
+            </a>
+          </CardContent>
+        </Card>
+      )}
 
       <section className="space-y-2">
         <h2 className="text-sm font-semibold">Allocations</h2>

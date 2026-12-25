@@ -83,7 +83,9 @@ export interface SupplierPayment {
   bank_reference?: string | null
   status: string
   notes?: string | null
+  attachment_path?: string | null
   receipt_id: number | null
+  receipt_reference?: string | null
   allocations?: SupplierAllocation[]
 }
 
@@ -207,7 +209,7 @@ type PaymentInput = {
 }
 
 export const supplierPayableApi = {
-  invoices: (params?: { supplier_id?: number; status?: string; from?: string; to?: string; page?: number; per_page?: number }) =>
+  invoices: (params?: { supplier_id?: number; purchase_order_id?: number; status?: string; from?: string; to?: string; page?: number; per_page?: number }) =>
     http.get<Paginated<SupplierInvoice>>('/supplier-invoices', { params }),
 
   createInvoice: (input: InvoiceInput) =>
@@ -236,7 +238,7 @@ export const supplierPayableApi = {
   payments: (params?: { supplier_id?: number; status?: string; page?: number; per_page?: number }) =>
     http.get<Paginated<SupplierPayment>>('/supplier-payments', { params }),
 
-  recordPayment: (input: PaymentInput) =>
+  recordPayment: (input: PaymentInput | FormData) =>
     http.post<ApiEnvelope<SupplierPayment>>('/supplier-payments', input),
 
   payment: (id: number) => http.get<ApiEnvelope<SupplierPayment>>(`/supplier-payments/${id}`),
@@ -267,4 +269,28 @@ export const supplierPayableApi = {
 
   statement: (supplierId: number, params?: { from?: string; to?: string }) =>
     http.get<ApiEnvelope<SupplierStatement>>(`/suppliers/${supplierId}/statement`, { params }),
+
+  payableSheet: (supplierId: number) =>
+    http.get<ApiEnvelope<{
+      supplier: { id: number; name: string }
+      totals: {
+        po_total: number
+        invoiced: number
+        paid: number
+        balance_due: number
+        po_count: number
+        invoice_count: number
+        po_without_invoice: number
+        payment_count: number
+        receipt_count: number
+      }
+      rows: Array<SupplierLedgerEntry & {
+        purchase_order_id?: number | null
+        po_reference?: string | null
+        invoice_reference?: string | null
+        payment_reference?: string | null
+        receipt_reference?: string | null
+        attachment_path?: string | null
+      }>
+    }>>(`/suppliers/${supplierId}/payable-sheet`),
 }

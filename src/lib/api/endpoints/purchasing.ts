@@ -15,6 +15,10 @@ export interface PurchaseOrder {
   created_at: string
   notes?: string | null
   destination?: 'direct' | 'store' | null
+  destination_vault?: 'pos_sale' | 'store'
+  destination_label?: string
+  invoice_id?: number | null
+  invoice_reference?: string | null
   decision_notes?: string | null
   approved_by_name?: string | null
   approved_at?: string | null

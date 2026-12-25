@@ -33,6 +33,11 @@ export interface SupplierPurchase {
   reference: string
   status: string
   total: number
+  destination?: 'direct' | 'store' | null
+  destination_vault?: 'pos_sale' | 'store'
+  destination_label?: string
+  invoice_id?: number | null
+  invoice_reference?: string | null
   expected_at?: string | null
   created_at?: string
 }

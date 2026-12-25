@@ -26,6 +26,7 @@ class SupplierPayableController extends Controller
         $paginator = SupplierInvoice::query()
             ->with(['supplier', 'items'])
             ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', (int) $request->query('supplier_id')))
+            ->when($request->filled('purchase_order_id'), fn ($q) => $q->where('purchase_order_id', (int) $request->query('purchase_order_id')))
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->query('status')))
             ->when($request->filled('from'), fn ($q) => $q->whereDate('issue_date', '>=', $request->query('from')))
             ->when($request->filled('to'), fn ($q) => $q->whereDate('issue_date', '<=', $request->query('to')))
@@ -41,7 +42,7 @@ class SupplierPayableController extends Controller
 
         $data = $request->validate([
             'supplier_id' => ['required', 'integer', 'exists:suppliers,id'],
-            'purchase_order_id' => ['nullable', 'integer', 'exists:purchase_orders,id'],
+            'purchase_order_id' => ['required', 'integer', 'exists:purchase_orders,id'],
             'invoice_number' => ['nullable', 'string', 'max:80'],
             'source' => ['nullable', 'in:manual,goods_receipt,purchase_order'],
             'source_reference' => ['nullable', 'string', 'max:80'],
@@ -74,7 +75,7 @@ class SupplierPayableController extends Controller
 
         $data = $request->validate([
             'supplier_id' => ['required', 'integer', 'exists:suppliers,id'],
-            'purchase_order_id' => ['nullable', 'integer', 'exists:purchase_orders,id'],
+            'purchase_order_id' => ['required', 'integer', 'exists:purchase_orders,id'],
         ]);
 
         return ApiResponse::success($this->payables->purchaseItemsForInvoice(
@@ -171,10 +172,16 @@ class SupplierPayableController extends Controller
             'bank_reference' => ['nullable', 'string', 'max:100'],
             'currency' => ['nullable', 'string', 'max:8'],
             'notes' => ['nullable', 'string', 'max:500'],
+            'attachment' => ['nullable', 'file', 'max:5120'],
+            'attachment_path' => ['nullable', 'string', 'max:255'],
             'allocations' => ['nullable', 'array'],
             'allocations.*.supplier_invoice_id' => ['required_with:allocations', 'integer', 'exists:supplier_invoices,id'],
             'allocations.*.amount' => ['required_with:allocations', 'numeric', 'min:0.01'],
         ]);
+
+        if ($request->hasFile('attachment')) {
+            $data['attachment_path'] = '/storage/'.$request->file('attachment')->store('payment-documents', 'public');
+        }
 
         return ApiResponse::success(
             $this->payables->recordPayment($request->user(), $data)->present(true),
@@ -358,5 +365,14 @@ class SupplierPayableController extends Controller
             $request->filled('from') ? $request->query('from') : null,
             $request->filled('to') ? $request->query('to') : null,
         ));
+    }
+
+    public function payableSheet(Request $request, int $supplier)
+    {
+        abort_unless($request->user()->canAny(['purchases.create', 'purchases.approve', 'audit.view']), 403);
+
+        $model = Supplier::query()->findOrFail($supplier);
+
+        return ApiResponse::success($this->payables->payableSheet($model));
     }
 }

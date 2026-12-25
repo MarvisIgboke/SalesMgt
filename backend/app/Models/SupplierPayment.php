@@ -14,7 +14,7 @@ class SupplierPayment extends Model
     protected $fillable = [
         'supplier_id', 'business_id', 'purchase_order_id', 'invoice_id', 'reference',
         'payment_date', 'amount', 'currency', 'method', 'bank_reference', 'unapplied_amount',
-        'status', 'notes', 'recorded_by', 'approved_by', 'approved_at', 'receipt_id',
+        'status', 'notes', 'attachment_path', 'recorded_by', 'approved_by', 'approved_at', 'receipt_id',
     ];
 
     protected function casts(): array
@@ -65,6 +65,8 @@ class SupplierPayment extends Model
             'recorded_by_name' => $this->recorder?->name,
             'approved_by_name' => $this->approver?->name,
             'receipt_id' => $this->receipt_id === null ? null : (int) $this->receipt_id,
+            'receipt_reference' => $this->receipt?->reference,
+            'attachment_path' => $this->attachment_path,
             'created_at' => $this->created_at?->toIso8601String(),
         ];
 

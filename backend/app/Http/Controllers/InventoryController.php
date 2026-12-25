@@ -535,6 +535,7 @@ class InventoryController extends Controller
             ])
             ->where('quantity_available', '>', 0)
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', (int) $request->query('supplier_id')))
             ->orderBy('expiry_date')
             ->orderBy('id')
             ->get();
@@ -863,6 +864,7 @@ class InventoryController extends Controller
             'vault_label' => VaultService::VAULTS[$vault]['label'] ?? $vault,
             'branch_id' => (int) $batch->branch_id,
             'branch_name' => $batch->branch?->name,
+            'supplier_id' => $batch->supplier_id === null ? null : (int) $batch->supplier_id,
             'supplier_name' => $batch->supplier?->name,
             'quantity_available' => round($quantity, 3),
             'quantity_received' => round((float) $batch->quantity_received, 3),

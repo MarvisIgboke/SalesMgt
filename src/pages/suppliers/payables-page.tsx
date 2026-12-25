@@ -76,6 +76,7 @@ export function SupplierPayablesPage() {
   const [payAmount, setPayAmount] = useState('')
   const [payDate, setPayDate] = useState('')
   const [payMethod, setPayMethod] = useState('cash')
+  const [payAttachment, setPayAttachment] = useState<File | null>(null)
 
   const [noteSupplier, setNoteSupplier] = useState(scopedSupplierId)
   const [noteAmount, setNoteAmount] = useState('')
@@ -143,15 +144,24 @@ export function SupplierPayablesPage() {
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not create invoice'),
   })
   const recordPayment = useMutation({
-    mutationFn: () => supplierPayableApi.recordPayment({
-      supplier_id: Number(paySupplier),
-      amount: Number(payAmount),
-      payment_date: payDate || undefined,
-      method: payMethod,
-    }),
+    mutationFn: () => {
+      const base = {
+        supplier_id: Number(paySupplier),
+        amount: Number(payAmount),
+        payment_date: payDate || undefined,
+        method: payMethod,
+      }
+      if (! payAttachment) return supplierPayableApi.recordPayment(base)
+      const form = new FormData()
+      Object.entries(base).forEach(([key, value]) => {
+        if (value !== undefined) form.append(key, String(value))
+      })
+      form.append('attachment', payAttachment)
+      return supplierPayableApi.recordPayment(form)
+    },
     onSuccess: (res) => {
-      toast.success('Payment recorded')
-      setPaymentOpen(false); setPayAmount('')
+      toast.success('Payment recorded and receipt issued')
+      setPaymentOpen(false); setPayAmount(''); setPayAttachment(null)
       reload()
       navigate(`/suppliers/payments/${res.data.id}`)
     },
@@ -438,7 +448,16 @@ export function SupplierPayablesPage() {
                 <option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option><option value="card">Card</option><option value="wallet">Wallet</option>
               </select>
             </div>
-            <p className="font-mono text-[10px] text-muted-foreground">Allocate this payment to invoices on the next screen.</p>
+            <div className="grid gap-1.5">
+              <Label>Attach document (optional)</Label>
+              <Input
+                type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"
+                onChange={(e) => setPayAttachment(e.target.files?.[0] ?? null)}
+              />
+              {payAttachment && <p className="font-mono text-[10px] text-primary">{payAttachment.name}</p>}
+            </div>
+            <p className="font-mono text-[10px] text-muted-foreground">Confirming generates one receipt for this payment; allocate it to invoices on the next screen.</p>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPaymentOpen(false)}>Cancel</Button>

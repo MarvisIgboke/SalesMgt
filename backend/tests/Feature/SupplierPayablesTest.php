@@ -22,41 +22,26 @@ class SupplierPayablesTest extends TestCase
         $this->seed(\Database\Seeders\DatabaseSeeder::class);
     }
 
-    public function test_worked_example_part_payment_overpayment_and_credit_note(): void
+    public function test_balance_sheet_payments_and_credit_note_without_invoice_allocations(): void
     {
         [$admin, $supplier, $headers] = $this->boot();
 
-        // Invoice 120,000 → approved.
+        // Invoice 120,000 generated from PO -> 1 approved invoice, Dr 120,000.
         $invoiceId = $this->createInvoice($admin, $headers, $supplier, 120000);
-        $this->submitAndApprove($admin, $headers, $invoiceId);
-
-        $invoice = SupplierInvoice::query()->findOrFail($invoiceId);
-        $this->assertEquals(120000, $invoice->balance_due);
         $this->assertEquals(120000, (float) SupplierAccount::query()->where('supplier_id', $supplier->id)->value('balance'));
         $this->assertEquals(120000, (float) SupplierLedgerEntry::query()->where('supplier_id', $supplier->id)->sum('debit'));
 
-        // Pay 50,000 → balance 70,000, receipt #1.
-        $this->pay($admin, $headers, $supplier, 50000, [[$invoiceId, 50000]]);
-        $invoice->refresh();
-        $this->assertEquals(50000, $invoice->amount_allocated);
-        $this->assertEquals(70000, $invoice->balance_due);
-        $this->assertSame('partially_paid', $invoice->status);
+        // Pay 50,000 -> payable 70,000, receipt #1.
+        $this->pay($admin, $headers, $supplier, 50000);
+        $this->assertEquals(70000, (float) SupplierAccount::query()->where('supplier_id', $supplier->id)->value('balance'));
         $this->assertSame(1, SupplierReceipt::query()->count());
 
-        // Pay 80,000 → 70,000 to invoice, 10,000 unapplied credit, receipt #2.
-        $this->pay($admin, $headers, $supplier, 80000, [[$invoiceId, 70000]]);
-        $invoice->refresh();
-        $this->assertEquals(0, $invoice->balance_due);
-        $this->assertSame('paid', $invoice->status);
+        // Pay 80,000 -> payable -10,000, receipt #2.
+        $this->pay($admin, $headers, $supplier, 80000);
         $this->assertSame(2, SupplierReceipt::query()->count());
 
-        $account = SupplierAccount::query()->where('supplier_id', $supplier->id)->firstOrFail();
-        $this->assertEquals(-10000, (float) $account->balance);
-        $this->assertEquals(10000, (float) $account->credit_balance);
-
-        // New invoice 40,000; credit note 10,000 applied to it.
+        // New PO/Invoice 40,000 -> payable 30,000; credit note 10,000 -> payable 20,000.
         $invoice2Id = $this->createInvoice($admin, $headers, $supplier, 40000);
-        $this->submitAndApprove($admin, $headers, $invoice2Id);
         $this->assertEquals(30000, (float) SupplierAccount::query()->where('supplier_id', $supplier->id)->value('balance'));
 
         $noteId = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
@@ -71,12 +56,8 @@ class SupplierPayablesTest extends TestCase
             ->postJson("/api/v1/supplier-credit-notes/{$noteId}/approve")
             ->assertOk();
 
-        $invoice2 = SupplierInvoice::query()->findOrFail($invoice2Id);
-        $this->assertEquals(10000, $invoice2->amount_allocated);
-        $this->assertEquals(30000, $invoice2->balance_due);
-        $account->refresh();
+        $account = SupplierAccount::query()->where('supplier_id', $supplier->id)->firstOrFail();
         $this->assertEquals(20000, (float) $account->balance);
-        $this->assertEquals(0, (float) $account->credit_balance);
         $this->assertEquals(
             (float) $account->balance,
             (float) SupplierLedgerEntry::query()->where('supplier_id', $supplier->id)->orderByDesc('id')->value('balance_after'),
@@ -146,7 +127,7 @@ class SupplierPayablesTest extends TestCase
                 'purchase_order_id' => $order->id,
                 'source' => 'purchase_order',
                 'source_reference' => $order->reference,
-            ])->assertOk()->assertJsonPath('data.status', 'draft')->json('data.id');
+            ])->assertOk()->assertJsonPath('data.status', 'approved')->json('data.id');
 
         $invoice = SupplierInvoice::query()->with('items')->findOrFail($invoiceId);
         $this->assertSame($order->id, (int) $invoice->purchase_order_id);
@@ -159,14 +140,13 @@ class SupplierPayablesTest extends TestCase
             ->postJson('/api/v1/supplier-invoices', [
                 'supplier_id' => $supplier->id,
                 'purchase_order_id' => $order->id,
-            ])->assertStatus(422)->assertJsonPath('code', 'NO_ITEMS');
+            ])->assertStatus(422)->assertJsonPath('code', 'INVOICE_ALREADY_EXISTS');
     }
 
-    public function test_over_allocation_is_rejected(): void
+    public function test_payment_allocations_are_disabled(): void
     {
         [$admin, $supplier, $headers] = $this->boot();
         $invoiceId = $this->createInvoice($admin, $headers, $supplier, 50000);
-        $this->submitAndApprove($admin, $headers, $invoiceId);
 
         $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->postJson('/api/v1/supplier-payments', [
@@ -174,7 +154,7 @@ class SupplierPayablesTest extends TestCase
                 'amount' => 60000,
                 'method' => 'cash',
                 'allocations' => [['supplier_invoice_id' => $invoiceId, 'amount' => 60000]],
-            ])->assertStatus(422)->assertJsonPath('code', 'OVER_ALLOCATION');
+            ])->assertStatus(422)->assertJsonPath('code', 'ALLOCATIONS_DISABLED');
     }
 
     public function test_payment_history_per_invoice_and_receipt_document(): void
@@ -182,13 +162,12 @@ class SupplierPayablesTest extends TestCase
         [$admin, $supplier, $headers] = $this->boot();
         $invoiceId = $this->createInvoice($admin, $headers, $supplier, 90000);
         $this->submitAndApprove($admin, $headers, $invoiceId);
-        $this->pay($admin, $headers, $supplier, 40000, [[$invoiceId, 40000]]);
+        $this->pay($admin, $headers, $supplier, 40000);
 
         $history = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->getJson("/api/v1/supplier-invoices/{$invoiceId}/payments")
             ->assertOk()->json('data');
-        $this->assertCount(1, $history);
-        $this->assertEquals(40000, $history[0]['amount']);
+        $this->assertCount(0, $history);
 
         $receipt = SupplierReceipt::query()->firstOrFail();
         $document = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
@@ -197,7 +176,7 @@ class SupplierPayablesTest extends TestCase
 
         $this->assertSame('Supplier Payment Receipt', $document['document_name']);
         $this->assertSame($supplier->name, $document['supplier']['name']);
-        $this->assertCount(1, $document['allocations']);
+        $this->assertCount(0, $document['allocations']);
         $this->assertEquals(40000, $document['amount']);
     }
 
@@ -238,6 +217,46 @@ class SupplierPayablesTest extends TestCase
         $this->assertCount(1, $statement['invoices']);
     }
 
+    public function test_one_po_to_one_invoice_one_payment_to_one_receipt_and_payable_sheet(): void
+    {
+        [$admin, $supplier, $headers] = $this->boot();
+        $invoiceId = $this->createInvoice($admin, $headers, $supplier, 50000);
+        $invoice = SupplierInvoice::query()->findOrFail($invoiceId);
+
+        // A second invoice for the same PO is blocked.
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/supplier-invoices', [
+                'supplier_id' => $supplier->id,
+                'purchase_order_id' => $invoice->purchase_order_id,
+            ])->assertStatus(422)->assertJsonPath('code', 'INVOICE_ALREADY_EXISTS');
+
+        // Payment with an attached document produces exactly one receipt.
+        $payment = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/supplier-payments', [
+                'supplier_id' => $supplier->id,
+                'amount' => 20000,
+                'method' => 'bank_transfer',
+                'attachment_path' => '/storage/payment-documents/proof.pdf',
+            ])->assertOk()->json('data');
+        $this->assertSame('/storage/payment-documents/proof.pdf', $payment['attachment_path']);
+        $this->assertNotEmpty($payment['receipt_id']);
+        $this->assertSame(1, SupplierReceipt::query()->count());
+
+        $sheet = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/suppliers/{$supplier->id}/payable-sheet")
+            ->assertOk()->json('data');
+        $this->assertEquals(50000, $sheet['totals']['po_total']);
+        $this->assertEquals(50000, $sheet['totals']['invoiced']);
+        $this->assertEquals(20000, $sheet['totals']['paid']);
+        $this->assertEquals(30000, $sheet['totals']['balance_due']);
+        $this->assertSame(1, $sheet['totals']['invoice_count']);
+        $this->assertSame(0, $sheet['totals']['po_without_invoice']);
+        $this->assertSame(1, $sheet['totals']['receipt_count']);
+        $this->assertCount(2, $sheet['rows']);
+        $this->assertNotEmpty($sheet['rows'][0]['po_reference']);
+        $this->assertNotEmpty($sheet['rows'][1]['receipt_reference']);
+    }
+
     /** @return array{0: User, 1: Supplier, 2: array<string, string>} */
     private function boot(): array
     {
@@ -259,36 +278,46 @@ class SupplierPayablesTest extends TestCase
 
     private function createInvoice(User $admin, array $headers, Supplier $supplier, float $amount): int
     {
+        $order = \App\Models\PurchaseOrder::create([
+            'business_id' => $supplier->business_id,
+            'branch_id' => Branch::query()->where('code', 'HQ')->firstOrFail()->id,
+            'reference' => 'PO-INV-'.strtoupper(substr(bin2hex(random_bytes(3)), 0, 6)),
+            'supplier_id' => $supplier->id,
+            'status' => 'completed',
+            'destination' => 'pos_sale',
+            'total' => $amount,
+            'created_by' => $admin->id,
+        ]);
+        \App\Models\PurchaseItem::create([
+            'purchase_order_id' => $order->id,
+            'product_id' => \App\Models\Product::query()->firstOrFail()->id,
+            'quantity' => 1,
+            'unit_cost' => $amount,
+            'line_total' => $amount,
+        ]);
+
         return (int) $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->postJson('/api/v1/supplier-invoices', [
                 'supplier_id' => $supplier->id,
+                'purchase_order_id' => $order->id,
                 'invoice_number' => 'SUP-'.random_int(1000, 9999),
                 'issue_date' => now()->toDateString(),
                 'due_date' => now()->addDays(30)->toDateString(),
-                'items' => [
-                    ['description' => 'Goods', 'quantity' => 1, 'unit_price' => $amount, 'tax_rate' => 0],
-                ],
-            ])->assertOk()->json('data.id');
+            ])->assertOk()->assertJsonPath('data.status', 'approved')->json('data.id');
     }
 
     private function submitAndApprove(User $admin, array $headers, int $invoiceId): void
     {
-        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
-            ->postJson("/api/v1/supplier-invoices/{$invoiceId}/submit")->assertOk();
-        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
-            ->postJson("/api/v1/supplier-invoices/{$invoiceId}/approve")->assertOk();
+        // Invoices are approved and posted to the ledger on generation from a PO.
     }
 
-    private function pay(User $admin, array $headers, Supplier $supplier, float $amount, array $allocations): void
+    private function pay(User $admin, array $headers, Supplier $supplier, float $amount): void
     {
         $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->postJson('/api/v1/supplier-payments', [
                 'supplier_id' => $supplier->id,
                 'amount' => $amount,
                 'method' => 'bank_transfer',
-                'allocations' => array_map(fn ($row) => [
-                    'supplier_invoice_id' => $row[0], 'amount' => $row[1],
-                ], $allocations),
             ])->assertOk();
     }
 }

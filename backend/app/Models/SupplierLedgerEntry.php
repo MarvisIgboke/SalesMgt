@@ -12,7 +12,7 @@ class SupplierLedgerEntry extends Model
 
     protected $fillable = [
         'business_id', 'branch_id', 'supplier_id', 'entry_date', 'type', 'debit', 'credit',
-        'balance_after', 'reference', 'description', 'supplier_invoice_id', 'supplier_payment_id',
+        'balance_after', 'reference', 'description', 'supplier_invoice_id', 'purchase_order_id', 'supplier_payment_id',
         'supplier_receipt_id', 'credit_note_id', 'reversal_of', 'created_by',
     ];
 
@@ -31,6 +31,11 @@ class SupplierLedgerEntry extends Model
     public function invoice(): BelongsTo
     {
         return $this->belongsTo(SupplierInvoice::class, 'supplier_invoice_id');
+    }
+
+    public function purchaseOrder(): BelongsTo
+    {
+        return $this->belongsTo(PurchaseOrder::class, 'purchase_order_id');
     }
 
     public function payment(): BelongsTo
@@ -60,6 +65,12 @@ class SupplierLedgerEntry extends Model
             'credit' => (float) $this->credit,
             'balance' => (float) $this->balance_after,
             'supplier_invoice_id' => $this->supplier_invoice_id,
+            'purchase_order_id' => $this->purchase_order_id,
+            'po_reference' => $this->purchaseOrder?->reference ?? $this->invoice?->source_reference,
+            'invoice_reference' => $this->invoice?->reference,
+            'payment_reference' => $this->payment?->reference,
+            'receipt_reference' => $this->receipt?->reference,
+            'attachment_path' => $this->payment?->attachment_path,
             'supplier_payment_id' => $this->supplier_payment_id,
             'supplier_receipt_id' => $this->supplier_receipt_id,
             'credit_note_id' => $this->credit_note_id,

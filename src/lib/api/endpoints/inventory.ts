@@ -214,6 +214,7 @@ export interface ExpiryBatch {
   vault_label?: string | null
   branch_id: number
   branch_name?: string | null
+  supplier_id?: number | null
   supplier_name?: string | null
   quantity_available: number
   quantity_received: number
@@ -296,6 +297,7 @@ export const inventoryApi = {
     page?: number
     per_page?: number
     branch_id?: number
+    supplier_id?: number
     search?: string
     bucket?: ExpiryRiskBucket
     vault?: string

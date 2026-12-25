@@ -84,9 +84,7 @@ class PurchaseOrderWorkflowService
                 'reference' => $data['reference'] ?? \App\Support\ReferenceGenerator::make('PO'),
                 'supplier_id' => isset($data['supplier_id']) ? (int) $data['supplier_id'] : null,
                 'status' => 'pending_approval',
-                'destination' => in_array($data['destination'] ?? null, ['direct', 'store'], true)
-                    ? $data['destination']
-                    : null,
+                'destination' => $this->normalizeDestination($data['destination'] ?? null),
                 'expected_at' => $data['expected_at'] ?? null,
                 'total' => round($total, 2),
                 'notes' => $data['notes'] ?? null,
@@ -108,14 +106,25 @@ class PurchaseOrderWorkflowService
         });
     }
 
+    /** Map the three-vault destination choice to the persisted PO destination. */
+    private function normalizeDestination(mixed $destination): ?string
+    {
+        if ($destination === 'pos_sale') {
+            return 'direct';
+        }
+
+        return in_array($destination, ['direct', 'store'], true) ? (string) $destination : null;
+    }
+
     /** Approve a PO and immediately apply the chosen destination. */
     public function approve(User $user, PurchaseOrder $order, string $destination, ?string $notes = null): PurchaseOrder
     {
         if (! in_array($order->status, ['pending_approval', 'draft'], true)) {
             throw new ApiException('ORDER_NOT_APPROVABLE', 'Only a pending purchase order can be approved.', 422);
         }
-        if (! in_array($destination, ['direct', 'store'], true)) {
-            throw new ApiException('INVALID_DESTINATION', 'Choose "direct" or "store".', 422);
+        $destination = $this->normalizeDestination($destination);
+        if ($destination === null) {
+            throw new ApiException('INVALID_DESTINATION', 'Choose the POS / SALE Vault or Store Vault.', 422);
         }
 
         return DB::transaction(function () use ($user, $order, $destination, $notes) {
