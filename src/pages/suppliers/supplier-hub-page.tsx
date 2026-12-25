@@ -10,7 +10,6 @@ import {
   Clock3,
   Copy,
   Eye,
-  FilePlus2,
   FileText,
   ImageIcon,
   Landmark,
@@ -59,7 +58,7 @@ import type { ApiEnvelope } from '@/lib/api/types'
 import { inventoryApi, type ExpiryBatch } from '@/lib/api/endpoints/inventory'
 import { supplierPayableApi } from '@/lib/api/endpoints/supplier-payables'
 import { usePoInvoiceAction } from '@/features/suppliers/po-invoice-action'
-import { usePaymentReceiptAction } from '@/features/suppliers/payment-receipt-action'
+import { LedgerEntryCard } from '@/features/suppliers/ledger-entry-card'
 import { productsApi } from '@/lib/api/endpoints/products'
 import { productUnitsApi } from '@/lib/api/endpoints/product-units'
 import { useAppStore } from '@/stores/app'
@@ -832,35 +831,18 @@ export function SupplierHubPage() {
                 return (
                   <div className="space-y-2.5">
                     {rows.map((entry) => (
-                      <div key={`${entry.supplier_id}-${entry.id}`} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/80 bg-surface-elevated px-4 py-3">
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Badge variant={entry.debit > 0 ? 'warning' : 'success'}>{entry.type.replace(/_/g, ' ')}</Badge>
-                            <span className="font-mono text-[10px] font-semibold text-primary">{entry.supplier_name}</span>
-                            {entry.po_reference && <span className="font-mono text-[10px] text-muted-foreground">{entry.po_reference}</span>}
-                            {entry.invoice_reference && <span className="font-mono text-[10px] text-muted-foreground">· {entry.invoice_reference}</span>}
-                            {entry.payment_reference && <span className="font-mono text-[10px] text-muted-foreground">· {entry.payment_reference}</span>}
-                            {entry.receipt_reference && <span className="font-mono text-[10px] text-success">· {entry.receipt_reference}</span>}
-                          </div>
-                          <p className="font-mono text-[10px] text-muted-foreground">{formatDate(entry.date ?? '')} · {entry.description}</p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-3">
-                          {entry.supplier_invoice_id && (
-                            <Button variant="ghost" size="sm" onClick={() => navigate(`/suppliers/invoices/${entry.supplier_invoice_id}`)}>
-                              <Eye className="h-3.5 w-3.5" /> View invoice
-                            </Button>
-                          )}
-                          {entry.supplier_payment_id && (
-                            <Button variant="ghost" size="sm" onClick={() => navigate(`/suppliers/payments/${entry.supplier_payment_id}`)}>
-                              <Receipt className="h-3.5 w-3.5" /> View receipt
-                            </Button>
-                          )}
-                          <span className={cn('font-mono font-bold', entry.debit > 0 ? 'text-warning' : 'text-success')}>
-                            {entry.debit > 0 ? `Dr ${formatCurrency(entry.debit)}` : `Cr ${formatCurrency(entry.credit)}`}
-                          </span>
-                          <span className="font-mono font-bold text-foreground">Bal {formatCurrency(entry.balance)}</span>
-                        </div>
-                      </div>
+                      <LedgerEntryCard
+                        key={`${entry.supplier_id}-${entry.id}`}
+                        entry={entry}
+                        maxBalance={Math.max(...rows.map((row) => Number(row.balance ?? 0)), 1)}
+                        showSupplier
+                        onViewInvoice={entry.supplier_invoice_id
+                          ? () => navigate(`/suppliers/invoices/${entry.supplier_invoice_id}`)
+                          : undefined}
+                        receiptAction={entry.supplier_payment_id
+                          ? { label: 'View receipt', onClick: () => navigate(`/suppliers/payments/${entry.supplier_payment_id}`) }
+                          : null}
+                      />
                     ))}
                   </div>
                 )
@@ -1430,85 +1412,6 @@ function PoBatchCard({ row, onCopy }: { row: ExpiryBatch; onCopy: () => void }) 
             <Calendar className="h-3 w-3" /> Stocked {row.stocked_at ? formatDate(row.stocked_at) : '—'} · {row.branch_name ?? '—'}
           </span>
           <CardActions actions={[{ label: 'Copy Batch No', icon: <Copy className="h-3.5 w-3.5" />, onClick: onCopy }]} />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function PayableCard({
-  invoice,
-  onView,
-  onRecordPayment,
-}: {
-  invoice: SupplierInvoice
-  onView: () => void
-  onRecordPayment: () => void
-}) {
-  const total = Math.max(Number(invoice.total ?? 0), 0.01)
-  const allocated = Math.min(100, Math.max(0, (Number(invoice.amount_allocated ?? 0) / total) * 100))
-  const outstanding = Number(invoice.balance_due ?? 0) > 0
-
-  return (
-    <div className="relative overflow-hidden rounded-2xl border border-border/80 bg-surface-elevated shadow-[0_10px_30px_-20px_rgba(0,0,0,0.4)] transition-colors hover:border-primary/40">
-      <div className={cn('absolute inset-y-0 left-0 w-1', outstanding ? 'bg-warning' : 'bg-success')} />
-      <div className="space-y-3.5 p-4 pl-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className={cn('grid h-10 w-10 shrink-0 place-items-center rounded-xl', outstanding ? 'bg-warning/12 text-warning' : 'bg-success/12 text-success')}>
-              {outstanding ? <Wallet className="h-5 w-5" /> : <CheckCircle2 className="h-5 w-5" />}
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-xs font-bold tracking-tight text-primary">{invoice.reference}</span>
-                <StatusBadge status={invoice.status} />
-                {invoice.invoice_number && <span className="font-mono text-[10px] text-muted-foreground">· {invoice.invoice_number}</span>}
-              </div>
-              <p className="mt-0.5 truncate text-sm font-semibold text-foreground">{invoice.supplier_name ?? 'Supplier'}</p>
-              <p className="font-mono text-[10px] text-muted-foreground">
-                Issued {invoice.issue_date ? formatDate(invoice.issue_date) : '—'}
-                {invoice.due_date ? ` · Due ${formatDate(invoice.due_date)}` : ''}
-                {invoice.source_reference ? ` · ${invoice.source_reference}` : ''}
-              </p>
-            </div>
-          </div>
-          <div className="text-right">
-            <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Payable balance</p>
-            <p className={cn('mt-0.5 font-mono text-xl font-extrabold tracking-tight', outstanding ? 'text-warning' : 'text-success')}>
-              {formatCurrency(invoice.balance_due)}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken" title="Settlement progress">
-          <div className="bg-success transition-all" style={{ width: `${allocated}%` }} />
-          <div className="flex-1 bg-warning/70" />
-        </div>
-
-        <dl className="grid grid-cols-3 gap-2 rounded-xl border border-border/60 bg-surface-sunken/60 px-3 py-2.5">
-          <div>
-            <dt className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Invoiced</dt>
-            <dd className="mt-0.5 font-mono text-xs font-bold text-foreground">{formatCurrency(invoice.total)}</dd>
-          </div>
-          <div>
-            <dt className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Allocated</dt>
-            <dd className="mt-0.5 font-mono text-xs font-bold text-success">{formatCurrency(invoice.amount_allocated)}</dd>
-          </div>
-          <div>
-            <dt className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Outstanding</dt>
-            <dd className={cn('mt-0.5 font-mono text-xs font-bold', outstanding ? 'text-warning' : 'text-success')}>
-              {formatCurrency(invoice.balance_due)}
-            </dd>
-          </div>
-        </dl>
-
-        <div className="flex flex-wrap items-center justify-end gap-1 border-t border-border/60 pt-3">
-          <CardActions actions={[
-            { label: 'View invoice', icon: <Eye className="h-3.5 w-3.5" />, onClick: onView },
-            ...(outstanding ? [{
-              label: 'Payables', icon: <Wallet className="h-3.5 w-3.5" />, onClick: onRecordPayment,
-            }] : []),
-          ]} />
         </div>
       </div>
     </div>

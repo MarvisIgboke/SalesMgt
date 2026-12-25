@@ -73,6 +73,7 @@ class SupplierLedgerEntry extends Model
             'attachment_path' => $this->payment?->attachment_path,
             'supplier_payment_id' => $this->supplier_payment_id,
             'supplier_receipt_id' => $this->supplier_receipt_id,
+            'receipt_id' => $this->supplier_receipt_id,
             'credit_note_id' => $this->credit_note_id,
             'created_by' => $this->creator?->name,
         ];

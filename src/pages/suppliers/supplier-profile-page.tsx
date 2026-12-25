@@ -16,7 +16,6 @@ import {
   Package,
   Phone,
   Plus,
-  Receipt,
   Save,
   Store,
   Wallet,
@@ -51,6 +50,7 @@ import { cn, formatCurrency, formatDate, formatDateTime, formatNumber } from '@/
 import { NewPoDialog } from '@/features/suppliers/new-po-dialog'
 import { usePoInvoiceAction } from '@/features/suppliers/po-invoice-action'
 import { usePaymentReceiptAction } from '@/features/suppliers/payment-receipt-action'
+import { LedgerEntryCard } from '@/features/suppliers/ledger-entry-card'
 
 export function SupplierProfilePage() {
   const { id } = useParams()
@@ -348,7 +348,7 @@ export function SupplierProfilePage() {
             items={payRows}
             grid
             render={(pay) => <PaymentDetailCard key={pay.id} payment={pay as SupplierPayment}
-              receiptAction={paymentReceipt.actionFor(pay as SupplierPayment)} />}
+              receiptAction={paymentReceipt.actionFor(pay as SupplierPayment) ?? undefined} />}
           />
         </TabsContent>
 
@@ -394,34 +394,17 @@ export function SupplierProfilePage() {
                   </p>
                 )}
                 {payableSheet.data?.data.rows.map((entry) => (
-                  <div key={entry.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-surface-elevated px-3.5 py-2.5 text-xs">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant={entry.debit > 0 ? 'warning' : 'success'}>{entry.type.replace(/_/g, ' ')}</Badge>
-                        {entry.po_reference && <span className="font-mono text-[10px] text-primary">{entry.po_reference}</span>}
-                        {entry.invoice_reference && <span className="font-mono text-[10px] text-muted-foreground">· {entry.invoice_reference}</span>}
-                        {entry.payment_reference && <span className="font-mono text-[10px] text-muted-foreground">· {entry.payment_reference}</span>}
-                        {entry.receipt_reference && <span className="font-mono text-[10px] text-success">· {entry.receipt_reference}</span>}
-                      </div>
-                      <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">{formatDate(entry.date ?? '')} · {entry.description}</p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-3">
-                      {entry.supplier_invoice_id && (
-                        <Button variant="ghost" size="sm" onClick={() => navigate(`/suppliers/invoices/${entry.supplier_invoice_id}`)}>
-                          <Eye className="h-3.5 w-3.5" /> View invoice
-                        </Button>
-                      )}
-                      {entry.supplier_payment_id && (
-                        <Button variant="ghost" size="sm" onClick={() => navigate(`/suppliers/payments/${entry.supplier_payment_id}`)}>
-                          <Receipt className="h-3.5 w-3.5" /> View receipt
-                        </Button>
-                      )}
-                      <span className={cn('font-mono font-bold', entry.debit > 0 ? 'text-warning' : 'text-success')}>
-                        {entry.debit > 0 ? `Dr ${formatCurrency(entry.debit)}` : `Cr ${formatCurrency(entry.credit)}`}
-                      </span>
-                      <span className="font-mono font-bold text-foreground">Bal {formatCurrency(entry.balance)}</span>
-                    </div>
-                  </div>
+                  <LedgerEntryCard
+                    key={entry.id}
+                    entry={entry}
+                    maxBalance={Math.max(...payableSheet.data.data.rows.map((row) => Number(row.balance ?? 0)), 1)}
+                    onViewInvoice={entry.supplier_invoice_id
+                      ? () => navigate(`/suppliers/invoices/${entry.supplier_invoice_id}`)
+                      : undefined}
+                    receiptAction={entry.supplier_payment_id
+                      ? { label: 'View receipt', onClick: () => navigate(`/suppliers/payments/${entry.supplier_payment_id}`) }
+                      : null}
+                  />
                 ))}
               </div>
             </CardContent>

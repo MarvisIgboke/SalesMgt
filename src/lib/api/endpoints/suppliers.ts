@@ -47,6 +47,12 @@ export interface SupplierPaymentRecord {
   amount: number
   method?: string | null
   reference?: string | null
+  status?: string | null
+  payment_date?: string | null
+  bank_reference?: string | null
+  attachment_path?: string | null
+  receipt_id?: number | null
+  receipt_reference?: string | null
   notes?: string | null
   created_at?: string
 }
