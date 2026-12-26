@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock3,
   Copy,
+  Download,
   Eye,
   FileText,
   ImageIcon,
@@ -19,12 +20,14 @@ import {
   Receipt,
   Search,
   Store,
+  Table2,
   Wallet,
   X,
 } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { CardActions, type CardAction } from '@/components/common/card-actions'
 import { LIST_PAGE_SIZE } from '@/components/common/card-list'
+import { ViewSwitch } from '@/components/common/view-switch'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
@@ -58,7 +61,7 @@ import type { ApiEnvelope } from '@/lib/api/types'
 import { inventoryApi, type ExpiryBatch } from '@/lib/api/endpoints/inventory'
 import { supplierPayableApi } from '@/lib/api/endpoints/supplier-payables'
 import { usePoInvoiceAction } from '@/features/suppliers/po-invoice-action'
-import { LedgerEntryCard } from '@/features/suppliers/ledger-entry-card'
+import { LedgerEntryCard, type LedgerEntryView } from '@/features/suppliers/ledger-entry-card'
 import { downloadPoImportTemplate } from '@/features/suppliers/po-import-template'
 import { productsApi } from '@/lib/api/endpoints/products'
 import { productUnitsApi } from '@/lib/api/endpoints/product-units'
@@ -98,6 +101,10 @@ export function SupplierHubPage() {
   const poInvoice = usePoInvoiceAction(undefined, () => void queryClient.invalidateQueries({ queryKey: ['supplier-hub'] }))
 
   const [tab, setTab] = useState('suppliers')
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
+  const [globalSupplier, setGlobalSupplier] = useState('all')
+  const [globalFrom, setGlobalFrom] = useState('')
+  const [globalTo, setGlobalTo] = useState('')
   const [from, setFrom] = useState(DEFAULT_FROM)
   const [to, setTo] = useState(DEFAULT_TO)
   const [supplierSearch, setSupplierSearch] = useState('')
@@ -108,10 +115,7 @@ export function SupplierHubPage() {
   const [poPage, setPoPage] = useState(1)
   const [batchPage, setBatchPage] = useState(1)
   const [payableType, setPayableType] = useState('all')
-  const [payableSupplier, setPayableSupplier] = useState('all')
   const [batchSearch, setBatchSearch] = useState('')
-  const [batchFrom, setBatchFrom] = useState('')
-  const [batchTo, setBatchTo] = useState('')
   const [supplierFilter, setSupplierFilter] = useState('all')
   const batchSearchDebounced = useRef(debounce((value: string) => {
     setBatchPage(1)
@@ -153,38 +157,40 @@ export function SupplierHubPage() {
     placeholderData: (prev) => prev,
   })
   const orders = useQuery({
-    queryKey: ['supplier-hub', 'orders', poPage, poStatus, paymentStatus, poSearch, from, to],
+    queryKey: ['supplier-hub', 'orders', poPage, poStatus, paymentStatus, poSearch, from, to, globalSupplier, globalFrom, globalTo],
     queryFn: () => purchasingApi.orders({
       page: poPage,
       per_page: 15,
       status: poStatus === 'all' ? undefined : poStatus,
       payment_status: paymentStatus === 'all' ? undefined : paymentStatus as 'paid' | 'unpaid',
       search: poSearch || undefined,
-      ...dateParams,
+      supplier_id: globalSupplier === 'all' ? undefined : Number(globalSupplier),
+      from: globalFrom || undefined,
+      to: globalTo || undefined,
     }),
     placeholderData: (prev) => prev,
   })
   const poBatches = useQuery({
-    queryKey: ['supplier-hub', 'po-batches', batchPage, batchSearch, batchFrom, batchTo],
+    queryKey: ['supplier-hub', 'po-batches', batchPage, batchSearch, globalSupplier, globalFrom, globalTo],
     queryFn: () => inventoryApi.batches({
       page: batchPage,
       per_page: LIST_PAGE_SIZE,
       search: batchSearch || undefined,
-      date_from: batchFrom || undefined,
-      date_to: batchTo || undefined,
+      supplier_id: globalSupplier === 'all' ? undefined : Number(globalSupplier),
+      date_from: globalFrom || undefined,
+      date_to: globalTo || undefined,
     }),
     placeholderData: (prev) => prev,
   })
   const payableSupplierList = useQuery({
     queryKey: ['supplier-hub', 'payable-suppliers'],
     queryFn: () => suppliersApi.list({ per_page: 100 }),
-    enabled: tab === 'payables',
   })
   const payableSheets = useQueries({
     queries: (payableSupplierList.data?.data ?? []).map((supplier) => ({
       queryKey: ['supplier-hub', 'payable-sheet', supplier.id],
       queryFn: () => supplierPayableApi.payableSheet(supplier.id),
-      enabled: tab === 'payables',
+      enabled: tab === 'payables' || tab === 'spreadsheet',
     })),
   })
   const sheetRows = payableSheets.flatMap((q) => {
@@ -202,7 +208,72 @@ export function SupplierHubPage() {
       balance_due: acc.balance_due + t.balance_due,
     }
   }, { po_total: 0, invoiced: 0, paid: 0, balance_due: 0 })
-
+  const matchesGlobalSupplier = (supplierId?: number | null, supplierName?: string | null): boolean => {
+    if (globalSupplier === 'all') return true
+    if (supplierId !== undefined && supplierId !== null && String(supplierId) === globalSupplier) return true
+    const selected = (payableSupplierList.data?.data ?? []).find((s) => String(s.id) === globalSupplier)
+    return !!selected && !!supplierName && selected.name === supplierName
+  }
+  const inGlobalDate = (date?: string | null): boolean => {
+    const day = (date ?? '').slice(0, 10)
+    return (!globalFrom || day >= globalFrom) && (!globalTo || day <= globalTo)
+  }
+  const buildGlobalExportLines = (): string[] => {
+    const title = `SUPPLIERS / PO — ${tab.toUpperCase()}`
+    const scope = `Supplier: ${globalSupplier === 'all' ? 'All' : (payableSupplierList.data?.data.find((s) => String(s.id) === globalSupplier)?.name ?? globalSupplier)} | Date: ${globalFrom || 'start'} → ${globalTo || 'today'}`
+    const lines = [title, scope, '']
+    if (tab === 'suppliers') {
+      lines.push('SUPPLIER,CONTACT,PHONE,STATUS,POs,SPEND,PAYABLE')
+      for (const s of (suppliers.data?.data ?? []).filter((s) => matchesGlobalSupplier(s.id) && inGlobalDate(s.created_at))) {
+        lines.push([s.name, s.contact_name ?? '', s.phone ?? '', s.is_active ? 'Active' : 'Disabled', s.orders_count ?? 0, s.total_purchases, s.outstanding_balance].join(','))
+      }
+    } else if (tab === 'orders') {
+      lines.push('PO REF,SUPPLIER,BRANCH,VAULT,STATUS,INVOICE,TOTAL,CREATED')
+      for (const o of (orders.data?.data ?? []).filter((o) => matchesGlobalSupplier(o.supplier_id, o.supplier_name) && inGlobalDate(o.created_at))) {
+        lines.push([o.reference, o.supplier_name ?? '', o.branch_name, o.destination_label ?? '', o.status, o.invoice_reference ?? '', o.total, o.created_at ?? ''].join(','))
+      }
+    } else if (tab === 'batches') {
+      lines.push('BATCH NO,PRODUCT,SKU,PO REF,VAULT,BRANCH,QTY,COST,VALUE,EXPIRY')
+      for (const b of (poBatches.data?.data ?? []).filter((b) => matchesGlobalSupplier(b.supplier_id, b.supplier_name) && inGlobalDate(b.stocked_at))) {
+        lines.push([b.batch_number ?? '', b.product_name, b.sku, b.po_reference ?? '', b.vault_label ?? '', b.branch_name ?? '', b.quantity_available, b.cost_price, b.value, b.expiry_date ?? ''].join(','))
+      }
+    } else {
+      lines.push('DATE / TIME,SUPPLIER,TYPE,REFERENCES,DEBIT,CREDIT,BALANCE')
+      for (const r of sheetRows.filter((r) => matchesGlobalSupplier(r.supplier_id, r.supplier_name) && inGlobalDate(r.created_at ?? r.date))) {
+        lines.push([formatDateTime(r.created_at ?? r.date ?? ''), r.supplier_name, r.type.replace(/_/g, ' '), [r.po_reference, r.invoice_reference, r.payment_reference, r.receipt_reference].filter(Boolean).join(' '), r.debit, r.credit, r.balance].join(','))
+      }
+    }
+    return lines
+  }
+  const supplierRows = (suppliers.data?.data ?? []).filter((s) => matchesGlobalSupplier(s.id) && inGlobalDate(s.created_at))
+  const orderRows = (orders.data?.data ?? []).filter((o) => matchesGlobalSupplier(o.supplier_id, o.supplier_name) && inGlobalDate(o.created_at))
+  const batchRowsFiltered = (poBatches.data?.data ?? []).filter((b) => matchesGlobalSupplier(b.supplier_id, b.supplier_name) && inGlobalDate(b.stocked_at))
+  const globalSheetRows = sheetRows.filter((r) => matchesGlobalSupplier(r.supplier_id, r.supplier_name) && inGlobalDate(r.created_at ?? r.date))
+  const filteredSupplierStats = {
+    count: supplierRows.length,
+    active: supplierRows.filter((s) => s.is_active).length,
+    spend: supplierRows.reduce((s, row) => s + Number(row.total_purchases ?? 0), 0),
+    payable: supplierRows.reduce((s, row) => s + Number(row.outstanding_balance ?? 0), 0),
+  }
+  const filteredOrderValue = orderRows.reduce((s, row) => s + Number(row.total ?? 0), 0)
+  const filteredBatchStats = {
+    value: batchRowsFiltered.reduce((s, row) => s + Number(row.value ?? 0), 0),
+    quantity: batchRowsFiltered.reduce((s, row) => s + Number(row.quantity_available ?? 0), 0),
+    atRisk: batchRowsFiltered.filter((row) => ['expired', 'critical', 'near'].includes(row.bucket)).length,
+    overdueFreshness: batchRowsFiltered.filter((row) => row.freshness_expired).length,
+  }
+  const filteredSheetTotals = (() => {
+    const latest = new Map<number, number>()
+    for (const row of globalSheetRows) latest.set(row.supplier_id, Number(row.balance ?? 0))
+    return {
+      po_total: sheetTotals.po_total && globalSupplier === 'all' && !globalFrom && !globalTo
+        ? sheetTotals.po_total
+        : filteredOrderValue,
+      invoiced: globalSheetRows.reduce((s, r) => s + Number(r.debit ?? 0), 0),
+      paid: globalSheetRows.reduce((s, r) => s + Number(r.credit ?? 0), 0),
+      balance_due: [...latest.values()].reduce((s, v) => s + v, 0),
+    }
+  })()
   const drawerData = useQuery<unknown>({
     queryKey: ['supplier-hub', 'drawer', drawer?.kind, drawer && 'supplier' in drawer ? drawer.supplier.id : drawer && 'order' in drawer ? drawer.order.id : null],
     enabled: drawer !== null,
@@ -311,18 +382,16 @@ export function SupplierHubPage() {
     notes: poNotes,
   })
 
-  const exportBatchList = async (format: 'csv' | 'pdf' | 'image') => {
+  const exportBatchList = async () => {
     try {
       const res = await inventoryApi.batches({
         per_page: 500,
         search: batchSearch || undefined,
-        date_from: batchFrom || undefined,
-        date_to: batchTo || undefined,
       })
       const rows = res.data
       const lines = [
         'PO BATCH LIST',
-        `Batch No: ${batchSearch || 'all'} · Stocked: ${batchFrom || 'any'} to ${batchTo || 'any'}`,
+        `Batch No: ${batchSearch || 'all'}`,
         `Batches: ${rows.length}`,
         '',
         'BATCH NO,PO REF,PRODUCT,SKU,SUPPLIER,VAULT,BRANCH,QTY,UNIT COST,VALUE,STOCKED ON,EXPIRY,FRESHNESS,STATUS',
@@ -346,16 +415,8 @@ export function SupplierHubPage() {
           return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
         }).join(',')),
       ]
-      if (format === 'csv') {
-        triggerDownload(new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' }), 'po-batch-list.csv')
-        toast.success('PO batch list exported as CSV')
-      } else if (format === 'pdf') {
-        downloadAccountingPdf(lines, 'po-batch-list')
-        toast.success('PO batch list exported as PDF')
-      } else {
-        await downloadAccountingImage(lines, 'po-batch-list')
-        toast.success('PO batch list exported as image')
-      }
+      triggerDownload(new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' }), 'po-batch-list.csv')
+      toast.success('PO batch list exported as CSV')
     } catch {
       toast.error('Could not export PO batch list')
     }
@@ -446,15 +507,63 @@ export function SupplierHubPage() {
         </>
       )}
 
+      <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-primary/20 bg-surface-elevated px-4 py-3 shadow-[0_12px_34px_-26px_rgba(0,0,0,0.45)]">
+        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-primary">Global filter</span>
+        <select
+          aria-label="Global supplier filter"
+          value={globalSupplier}
+          onChange={(e) => { setGlobalSupplier(e.target.value); setSupplierPage(1); setPoPage(1); setBatchPage(1) }}
+          className="h-9 w-56 rounded-lg border border-input bg-background px-3 text-sm"
+        >
+          <option value="all">All suppliers</option>
+          {(payableSupplierList.data?.data ?? []).map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+        </select>
+        <Calendar className="h-4 w-4 text-primary" />
+        <Input type="date" aria-label="Global from date" value={globalFrom} onChange={(e) => { setGlobalFrom(e.target.value); setSupplierPage(1); setPoPage(1); setBatchPage(1) }} className="h-9 w-40 text-xs" />
+        <span className="text-xs text-muted-foreground">→</span>
+        <Input type="date" aria-label="Global to date" value={globalTo} onChange={(e) => { setGlobalTo(e.target.value); setSupplierPage(1); setPoPage(1); setBatchPage(1) }} className="h-9 w-40 text-xs" />
+        {(globalSupplier !== 'all' || globalFrom || globalTo) && (
+          <Button variant="ghost" size="sm" onClick={() => { setGlobalSupplier('all'); setGlobalFrom(''); setGlobalTo(''); setSupplierPage(1); setPoPage(1); setBatchPage(1) }}>
+            <X className="h-3.5 w-3.5" /> Clear all
+          </Button>
+        )}
+        <div className="ml-auto flex items-center gap-2">
+          <ViewSwitch value={viewMode} onChange={setViewMode} />
+          <CardActions
+            actions={[
+              { label: 'Print', icon: <Printer className="h-3.5 w-3.5" />, onClick: () => window.print() },
+              { label: 'PDF', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => downloadAccountingPdf(buildGlobalExportLines(), `suppliers-${tab}`) },
+              { label: 'Image', icon: <ImageIcon className="h-3.5 w-3.5" />, onClick: () => void downloadAccountingImage(buildGlobalExportLines(), `suppliers-${tab}`) },
+            ]}
+          />
+        </div>
+      </div>
+
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="suppliers">Suppliers</TabsTrigger>
           <TabsTrigger value="orders">Purchase Orders</TabsTrigger>
           <TabsTrigger value="batches">PO Batch List</TabsTrigger>
           <TabsTrigger value="payables">Payable List</TabsTrigger>
+          <TabsTrigger value="spreadsheet">Spreadsheet</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="suppliers" className="space-y-3">
+        <TabsContent value="suppliers" className="space-y-4">
+          <SummaryHeader
+            icon={<Store className="h-5 w-5" />}
+            title="Suppliers"
+            count={suppliers.data?.meta.total ?? 0}
+            subtitle="Vendor directory, purchase spend and outstanding payable"
+            accent="from-primary via-info to-success"
+            heroLabel="Total payable"
+            heroValue={formatCurrency(filteredSupplierStats.payable)}
+            heroTone="text-warning"
+            ribbon={[
+              { label: 'Total suppliers', value: formatNumber(filteredSupplierStats.count) },
+              { label: 'Active suppliers', value: formatNumber(filteredSupplierStats.active) },
+              { label: 'Total spend', value: formatCurrency(filteredSupplierStats.spend) },
+            ]}
+          />
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative flex-1 min-w-52">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -474,76 +583,151 @@ export function SupplierHubPage() {
 
           {suppliers.isLoading && <LoadingState rows={4} />}
           {suppliers.isError && <ErrorState error={suppliers.error} onRetry={() => suppliers.refetch()} />}
-          {!suppliers.isLoading && (suppliers.data?.data ?? []).length === 0 && (
+          {!suppliers.isLoading && supplierRows.length === 0 && (
             <EmptyState title="No suppliers" description="Add your first supplier to start tracking spend." icon={<Store className="h-6 w-6" />} />
           )}
-          <div className="grid gap-3 lg:grid-cols-2">
-            {(suppliers.data?.data ?? []).map((supplier) => (
-              <Card
-                key={supplier.id}
-                role="link"
-                tabIndex={0}
-                aria-label={`Open ${supplier.name} details`}
-                onClick={() => navigate(`/suppliers/${supplier.id}`)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault()
-                    navigate(`/suppliers/${supplier.id}`)
-                  }
-                }}
-                className="cursor-pointer transition-all hover:border-primary/50 hover:shadow-[0_12px_32px_-24px_rgba(0,0,0,0.5)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-              >
-                <CardContent className="space-y-3 pt-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-foreground">{supplier.name}</p>
-                      <p className="text-xs text-muted-foreground">{supplier.contact_name ?? '—'} · {supplier.phone ?? 'No phone'}</p>
-                      {supplier.description && (
-                        <p className="mt-1 line-clamp-2 text-xs text-foreground/80">{supplier.description}</p>
-                      )}
+          {viewMode === 'cards' ? (
+            <div className="grid gap-3 lg:grid-cols-2">
+              {supplierRows.map((supplier) => (
+                <Card
+                  key={supplier.id}
+                  role="link"
+                  tabIndex={0}
+                  aria-label={`Open ${supplier.name} details`}
+                  onClick={() => navigate(`/suppliers/${supplier.id}`)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      navigate(`/suppliers/${supplier.id}`)
+                    }
+                  }}
+                  className="cursor-pointer transition-all hover:border-primary/50 hover:shadow-[0_12px_32px_-24px_rgba(0,0,0,0.5)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                >
+                  <CardContent className="space-y-3 pt-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-foreground">{supplier.name}</p>
+                        <p className="text-xs text-muted-foreground">{supplier.contact_name ?? '—'} · {supplier.phone ?? 'No phone'}</p>
+                        {supplier.description && (
+                          <p className="mt-1 line-clamp-2 text-xs text-foreground/80">{supplier.description}</p>
+                        )}
+                      </div>
+                      <Badge variant={supplier.is_active ? 'success' : 'outline'}>{supplier.is_active ? 'Active' : 'Disabled'}</Badge>
                     </div>
-                    <Badge variant={supplier.is_active ? 'success' : 'outline'}>{supplier.is_active ? 'Active' : 'Disabled'}</Badge>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 font-mono text-xs">
-                    <div><p className="text-[9px] uppercase text-muted-foreground">Spend</p><p className="font-bold">{formatCurrency(supplier.total_purchases)}</p></div>
-                    <div><p className="text-[9px] uppercase text-muted-foreground">POs</p><p className="font-bold">{supplier.orders_count ?? 0}</p></div>
-                    <div>
-                      <p className="text-[9px] uppercase text-muted-foreground">Payable</p>
-                      <p className={cn('font-bold', Number(supplier.outstanding_balance) > 0 && 'text-warning')}>
+                    <div className="grid grid-cols-3 gap-2 font-mono text-xs">
+                      <div><p className="text-[9px] uppercase text-muted-foreground">Spend</p><p className="font-bold">{formatCurrency(supplier.total_purchases)}</p></div>
+                      <div><p className="text-[9px] uppercase text-muted-foreground">POs</p><p className="font-bold">{supplier.orders_count ?? 0}</p></div>
+                      <div>
+                        <p className="text-[9px] uppercase text-muted-foreground">Payable</p>
+                        <p className={cn('font-bold', Number(supplier.outstanding_balance) > 0 && 'text-warning')}>
+                          {formatCurrency(supplier.outstanding_balance)}
+                        </p>
+                      </div>
+                    </div>
+                    <div onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+                      <CardActions actions={[
+                        { label: 'Profile', icon: <ArrowUpRight className="h-3.5 w-3.5" />, onClick: () => navigate(`/suppliers/${supplier.id}`) },
+                        {
+                          label: 'New PO', icon: <Plus className="h-3.5 w-3.5" />,
+                          onClick: () => { setPoSupplier(String(supplier.id)); setPoDialogOpen(true) },
+                        },
+                        {
+                          label: 'Payables', icon: <Wallet className="h-3.5 w-3.5" />,
+                          onClick: () => navigate(`/suppliers/payables?supplier_id=${supplier.id}`),
+                        },
+                        { label: 'POs', icon: <Package className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'supplier-pos', supplier }) },
+                        { label: 'Payments', icon: <Receipt className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'supplier-payments', supplier }) },
+                        { label: 'Ledger', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'supplier-ledger', supplier }) },
+                        ...(canToggle ? [{
+                          label: supplier.is_active ? 'Disable' : 'Enable',
+                          icon: supplier.is_active ? <Ban className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />,
+                          loading: toggleSupplier.isPending,
+                          onClick: () => toggleSupplier.mutate(supplier.id),
+                        }] : []),
+                      ] satisfies CardAction[]} />
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-border/80 bg-surface-elevated">
+              <Table>
+                <TableHeader><TableRow className="bg-surface-sunken/70">
+                  <TableHead className="font-mono text-[10px] uppercase">Supplier</TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase">Contact</TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase">Phone / Email</TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase">Status</TableHead>
+                  <TableHead className="text-right font-mono text-[10px] uppercase">Spend</TableHead>
+                  <TableHead className="text-right font-mono text-[10px] uppercase">POs</TableHead>
+                  <TableHead className="text-right font-mono text-[10px] uppercase">Payable</TableHead>
+                  <TableHead className="text-right font-mono text-[10px] uppercase">Actions</TableHead>
+                </TableRow></TableHeader>
+                <TableBody>
+                  {supplierRows.map((supplier) => (
+                    <TableRow key={supplier.id} className="hover:bg-surface-sunken/40">
+                      <TableCell className="whitespace-nowrap">
+                        <button type="button" className="text-left font-semibold text-primary hover:underline" onClick={() => navigate(`/suppliers/${supplier.id}`)}>
+                          {supplier.name}
+                        </button>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{supplier.contact_name ?? '—'}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {supplier.phone ?? '—'}{supplier.email ? ` · ${supplier.email}` : ''}
+                      </TableCell>
+                      <TableCell><Badge variant={supplier.is_active ? 'success' : 'outline'}>{supplier.is_active ? 'Active' : 'Disabled'}</Badge></TableCell>
+                      <TableCell className="text-right font-mono text-xs font-bold">{formatCurrency(supplier.total_purchases)}</TableCell>
+                      <TableCell className="text-right font-mono text-xs font-bold">{formatNumber(supplier.orders_count ?? 0)}</TableCell>
+                      <TableCell className={cn('text-right font-mono text-xs font-bold', Number(supplier.outstanding_balance) > 0 && 'text-warning')}>
                         {formatCurrency(supplier.outstanding_balance)}
-                      </p>
-                    </div>
-                  </div>
-                  <div onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
-                  <CardActions actions={[
-                    { label: 'Profile', icon: <ArrowUpRight className="h-3.5 w-3.5" />, onClick: () => navigate(`/suppliers/${supplier.id}`) },
-                    {
-                      label: 'New PO', icon: <Plus className="h-3.5 w-3.5" />,
-                      onClick: () => { setPoSupplier(String(supplier.id)); setPoDialogOpen(true) },
-                    },
-                    {
-                      label: 'Payables', icon: <Wallet className="h-3.5 w-3.5" />,
-                      onClick: () => navigate(`/suppliers/payables?supplier_id=${supplier.id}`),
-                    },
-                    { label: 'POs', icon: <Package className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'supplier-pos', supplier }) },
-                    { label: 'Payments', icon: <Receipt className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'supplier-payments', supplier }) },
-                    { label: 'Ledger', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'supplier-ledger', supplier }) },
-                    ...(canToggle ? [{
-                      label: supplier.is_active ? 'Disable' : 'Enable',
-                      icon: supplier.is_active ? <Ban className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />,
-                      loading: toggleSupplier.isPending,
-                      onClick: () => toggleSupplier.mutate(supplier.id),
-                    }] : []),
-                  ] satisfies CardAction[]} />
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <CardActions iconOnly actions={[
+                          { label: 'Profile', icon: <ArrowUpRight className="h-3.5 w-3.5" />, onClick: () => navigate(`/suppliers/${supplier.id}`) },
+                          {
+                            label: 'New PO', icon: <Plus className="h-3.5 w-3.5" />,
+                            onClick: () => { setPoSupplier(String(supplier.id)); setPoDialogOpen(true) },
+                          },
+                          {
+                            label: 'Payables', icon: <Wallet className="h-3.5 w-3.5" />,
+                            onClick: () => navigate(`/suppliers/payables?supplier_id=${supplier.id}`),
+                          },
+                          { label: 'POs', icon: <Package className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'supplier-pos', supplier }) },
+                          { label: 'Payments', icon: <Receipt className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'supplier-payments', supplier }) },
+                          { label: 'Ledger', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'supplier-ledger', supplier }) },
+                          ...(canToggle ? [{
+                            label: supplier.is_active ? 'Disable' : 'Enable',
+                            icon: supplier.is_active ? <Ban className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />,
+                            loading: toggleSupplier.isPending,
+                            onClick: () => toggleSupplier.mutate(supplier.id),
+                          }] : []),
+                        ] satisfies CardAction[]} />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
           <Pagination page={supplierPage} lastPage={suppliers.data?.meta?.last_page ?? 1} total={suppliers.data?.meta?.total} totalLabel="suppliers" isFetching={suppliers.isFetching} onPageChange={setSupplierPage} />
         </TabsContent>
 
-        <TabsContent value="orders" className="space-y-3">
+        <TabsContent value="orders" className="space-y-4">
+          <SummaryHeader
+            icon={<Package className="h-5 w-5" />}
+            title="Purchase Orders"
+            count={orders.data?.meta.total ?? 0}
+            subtitle="1 PO → 1 Invoice · assigned to POS / SALE or Store vault"
+            accent="from-primary via-info to-success"
+            heroLabel="PO value"
+            heroValue={formatCurrency(filteredOrderValue)}
+            heroTone="text-primary"
+            ribbon={[
+              { label: 'Total POs', value: formatNumber(orders.data?.meta.total ?? orderRows.length) },
+              { label: 'Invoiced (this page)', value: formatNumber(orderRows.filter((o) => o.invoice_id).length) },
+              { label: 'Pending approval', value: formatNumber(orderRows.filter((o) => o.status === 'pending_approval').length) },
+            ]}
+          />
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative flex-1 min-w-52">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -572,40 +756,74 @@ export function SupplierHubPage() {
 
           {orders.isLoading && <LoadingState rows={4} />}
           {orders.isError && <ErrorState error={orders.error} onRetry={() => orders.refetch()} />}
-          {!orders.isLoading && (orders.data?.data ?? []).length === 0 && (
+          {!orders.isLoading && orderRows.length === 0 && (
             <EmptyState title="No purchase orders" description="Adjust filters or raise a new order." icon={<Package className="h-6 w-6" />} />
           )}
-          <div className="grid gap-3 lg:grid-cols-2">
-            {(orders.data?.data ?? []).map((order) => (
-              <Card key={order.id}>
-                <CardContent className="space-y-3 pt-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-mono font-semibold text-foreground">{order.reference}</p>
-                      <p className="text-xs text-muted-foreground">{order.supplier_name ?? 'No supplier'} · {order.branch_name}</p>
+          {viewMode === 'cards' ? (
+            <div className="grid gap-3 lg:grid-cols-2">
+              {orderRows.map((order) => (
+                <Card key={order.id}>
+                  <CardContent className="space-y-3 pt-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-mono font-semibold text-foreground">{order.reference}</p>
+                        <p className="text-xs text-muted-foreground">{order.supplier_name ?? 'No supplier'} · {order.branch_name}</p>
+                      </div>
+                      <StatusBadge status={order.status} />
                     </div>
-                    <StatusBadge status={order.status} />
-                  </div>
-                  <div className="flex items-center justify-between font-mono text-xs">
-                    <span className="text-muted-foreground">{formatDate(order.created_at)}</span>
-                    <span className="font-bold text-foreground">{formatCurrency(order.total)}</span>
-                  </div>
-                  <CardActions actions={[
-                    { label: 'Items & details', icon: <Eye className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'po-detail', order }) },
-                    ...(canCreateInvoice ? [poInvoice.actionFor(order)] : []),
-                    { label: 'Print', icon: <Printer className="h-3.5 w-3.5" />, onClick: () => printPo() },
-                    {
-                      label: 'PDF', icon: <FileText className="h-3.5 w-3.5" />,
-                      onClick: () => downloadAccountingPdf(purchaseOrderLines(order), `purchase-order-${order.reference}`),
-                    },
-                    { label: 'Image', icon: <ImageIcon className="h-3.5 w-3.5" />, onClick: () => void exportPoImage(order) },
-                    { label: 'Payments', icon: <Receipt className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'po-payments', order }) },
-                    { label: 'Ledger', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'po-ledger', order }) },
-                  ] satisfies CardAction[]} />
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+                    <div className="flex items-center justify-between font-mono text-xs">
+                      <span className="text-muted-foreground">{formatDate(order.created_at)}</span>
+                      <span className="font-bold text-foreground">{formatCurrency(order.total)}</span>
+                    </div>
+                    <CardActions actions={[
+                      { label: 'Items & details', icon: <Eye className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'po-detail', order }) },
+                      ...(canCreateInvoice ? [poInvoice.actionFor(order)] : []),
+                      { label: 'Payments', icon: <Receipt className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'po-payments', order }) },
+                      { label: 'Ledger', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'po-ledger', order }) },
+                    ] satisfies CardAction[]} />
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-border/80 bg-surface-elevated">
+              <Table>
+                <TableHeader><TableRow className="bg-surface-sunken/70">
+                  <TableHead className="font-mono text-[10px] uppercase">PO Ref</TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase">Supplier</TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase">Branch</TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase">Vault</TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase">Status</TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase">Invoice</TableHead>
+                  <TableHead className="text-right font-mono text-[10px] uppercase">Total</TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase">Created</TableHead>
+                  <TableHead className="text-right font-mono text-[10px] uppercase">Actions</TableHead>
+                </TableRow></TableHeader>
+                <TableBody>
+                  {orderRows.map((order) => (
+                    <TableRow key={order.id} className="hover:bg-surface-sunken/40">
+                      <TableCell className="whitespace-nowrap font-mono text-xs font-bold text-primary">{order.reference}</TableCell>
+                      <TableCell className="whitespace-nowrap text-xs">{order.supplier_name ?? 'No supplier'}</TableCell>
+                      <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{order.branch_name}</TableCell>
+                      <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{order.destination_label ?? (order.destination === 'store' ? 'Store Vault' : 'POS / SALE Vault')}</TableCell>
+                      <TableCell><StatusBadge status={order.status} /></TableCell>
+                      <TableCell className="whitespace-nowrap font-mono text-[10px] text-muted-foreground">{order.invoice_reference ?? '—'}</TableCell>
+                      <TableCell className="text-right font-mono text-xs font-bold">{formatCurrency(order.total)}</TableCell>
+                      <TableCell className="whitespace-nowrap font-mono text-[10px] text-muted-foreground">{formatDate(order.created_at)}</TableCell>
+                      <TableCell className="text-right">
+                        <CardActions iconOnly actions={[
+                          { label: 'Items & details', icon: <Eye className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'po-detail', order }) },
+                          ...(canCreateInvoice ? [poInvoice.actionFor(order)] : []),
+                          { label: 'Payments', icon: <Receipt className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'po-payments', order }) },
+                          { label: 'Ledger', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'po-ledger', order }) },
+                        ] satisfies CardAction[]} />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
           <Pagination page={poPage} lastPage={orders.data?.meta?.last_page ?? 1} total={orders.data?.meta?.total} totalLabel="orders" isFetching={orders.isFetching} onPageChange={setPoPage} />
         </TabsContent>
 
@@ -631,7 +849,7 @@ export function SupplierHubPage() {
                 <div className="rounded-2xl border border-primary/20 bg-primary/5 px-4 py-2.5 text-right">
                   <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Stock value</p>
                   <p className="mt-0.5 font-mono text-xl font-extrabold tracking-tight text-primary">
-                    {formatCurrency(poBatches.data?.meta.summary.all.value ?? 0)}
+                    {formatCurrency(filteredBatchStats.value)}
                   </p>
                 </div>
               </div>
@@ -642,7 +860,7 @@ export function SupplierHubPage() {
                   <div className="min-w-0 text-center">
                     <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Units in stock</p>
                     <p className="mt-0.5 truncate font-mono text-sm font-bold text-foreground">
-                      {formatNumber(poBatches.data?.meta.summary.all.quantity ?? 0)}
+                      {formatNumber(filteredBatchStats.quantity)}
                     </p>
                   </div>
                 </div>
@@ -651,7 +869,7 @@ export function SupplierHubPage() {
                   <div className="min-w-0 text-center">
                     <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Expiring / expired</p>
                     <p className="mt-0.5 truncate font-mono text-sm font-bold text-warning">
-                      {formatNumber((poBatches.data?.meta.summary.expired.count ?? 0) + (poBatches.data?.meta.summary.critical.count ?? 0) + (poBatches.data?.meta.summary.near.count ?? 0))}
+                      {formatNumber(filteredBatchStats.atRisk)}
                     </p>
                   </div>
                 </div>
@@ -660,7 +878,7 @@ export function SupplierHubPage() {
                   <div className="min-w-0 text-center">
                     <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Freshness overdue</p>
                     <p className="mt-0.5 truncate font-mono text-sm font-bold text-info">
-                      {formatNumber(poBatches.data?.meta.summary.overdue_freshness.count ?? 0)}
+                      {formatNumber(filteredBatchStats.overdueFreshness)}
                     </p>
                   </div>
                 </div>
@@ -676,43 +894,15 @@ export function SupplierHubPage() {
                     className="h-10 pl-9"
                   />
                 </div>
-                <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-surface px-3 py-1.5">
-                  <Calendar className="h-4 w-4 text-primary" />
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Stocked</span>
-                  <Input
-                    type="date"
-                    aria-label="Stocked from"
-                    value={batchFrom}
-                    onChange={(event) => { setBatchPage(1); setBatchFrom(event.target.value) }}
-                    className="h-8 w-36 border-0 bg-transparent px-0 text-xs"
-                  />
-                  <span className="text-xs text-muted-foreground">→</span>
-                  <Input
-                    type="date"
-                    aria-label="Stocked to"
-                    value={batchTo}
-                    onChange={(event) => { setBatchPage(1); setBatchTo(event.target.value) }}
-                    className="h-8 w-36 border-0 bg-transparent px-0 text-xs"
-                  />
-                </div>
-                {(batchSearch || batchFrom || batchTo) && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setBatchPage(1); setBatchSearch(''); setBatchFrom(''); setBatchTo('')
-                    }}
-                  >
+                {batchSearch && (
+                  <Button variant="ghost" size="sm" onClick={() => { setBatchPage(1); setBatchSearch('') }}>
                     <X className="h-3.5 w-3.5" /> Clear
                   </Button>
                 )}
-                <div className="ml-auto">
+                <div className="ml-auto flex items-center gap-2">
                   <CardActions
                     actions={[
-                      { label: 'Print', icon: <Printer className="h-3.5 w-3.5" />, onClick: () => window.print() },
-                      { label: 'PDF', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => void exportBatchList('pdf') },
-                      { label: 'Image', icon: <ImageIcon className="h-3.5 w-3.5" />, onClick: () => void exportBatchList('image') },
-                      { label: 'CSV', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => void exportBatchList('csv') },
+                      { label: 'CSV', icon: <FileText className="h-3.5 w-3.5" />, onClick: exportBatchList },
                     ]}
                   />
                 </div>
@@ -720,23 +910,68 @@ export function SupplierHubPage() {
 
               {poBatches.isLoading && <LoadingState rows={4} />}
               {poBatches.isError && <ErrorState error={poBatches.error} onRetry={() => poBatches.refetch()} />}
-              {!poBatches.isLoading && (poBatches.data?.data ?? []).length === 0 && (
+              {!poBatches.isLoading && batchRowsFiltered.length === 0 && (
                 <div className="rounded-2xl border border-dashed border-border bg-surface-sunken/40 py-6">
                   <EmptyState title="No PO batches" description="Adjust the Batch No or date filter." icon={<Boxes className="h-6 w-6" />} />
                 </div>
               )}
-              <div className="grid gap-3.5 md:grid-cols-2">
-                {(poBatches.data?.data ?? []).map((row) => (
-                  <PoBatchCard
-                    key={row.id}
-                    row={row}
-                    onCopy={() => {
-                      void navigator.clipboard?.writeText(row.batch_number ?? row.sku ?? '')
-                      toast.success('Batch reference copied')
-                    }}
-                  />
-                ))}
-              </div>
+              {viewMode === 'cards' ? (
+                <div className="grid gap-3.5 md:grid-cols-2">
+                  {batchRowsFiltered.map((row) => (
+                    <PoBatchCard
+                      key={row.id}
+                      row={row}
+                      onCopy={() => {
+                        void navigator.clipboard?.writeText(row.batch_number ?? row.sku ?? '')
+                        toast.success('Batch reference copied')
+                      }}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-2xl border border-border/80 bg-surface-elevated">
+                  <Table>
+                    <TableHeader><TableRow className="bg-surface-sunken/70">
+                      <TableHead className="font-mono text-[10px] uppercase">Batch No</TableHead>
+                      <TableHead className="font-mono text-[10px] uppercase">Product / SKU</TableHead>
+                      <TableHead className="font-mono text-[10px] uppercase">PO Ref</TableHead>
+                      <TableHead className="font-mono text-[10px] uppercase">Vault</TableHead>
+                      <TableHead className="font-mono text-[10px] uppercase">Branch</TableHead>
+                      <TableHead className="text-right font-mono text-[10px] uppercase">Qty</TableHead>
+                      <TableHead className="text-right font-mono text-[10px] uppercase">Cost</TableHead>
+                      <TableHead className="text-right font-mono text-[10px] uppercase">Value</TableHead>
+                      <TableHead className="font-mono text-[10px] uppercase">Expiry / Freshness</TableHead>
+                      <TableHead className="font-mono text-[10px] uppercase">Status</TableHead>
+                      <TableHead className="text-right font-mono text-[10px] uppercase">Action</TableHead>
+                    </TableRow></TableHeader>
+                    <TableBody>
+                      {batchRowsFiltered.map((row) => (
+                        <TableRow key={row.id} className="hover:bg-surface-sunken/40">
+                          <TableCell className="whitespace-nowrap font-mono text-xs font-bold text-primary">{row.batch_number ?? '—'}</TableCell>
+                          <TableCell className="text-xs">{row.product_name} <span className="font-mono text-[10px] text-muted-foreground">· {row.sku}</span></TableCell>
+                          <TableCell className="whitespace-nowrap font-mono text-[10px] text-muted-foreground">{row.po_reference ?? '—'}</TableCell>
+                          <TableCell className="whitespace-nowrap text-xs">{row.vault_label ?? row.vault}</TableCell>
+                          <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{row.branch_name ?? '—'}</TableCell>
+                          <TableCell className="text-right font-mono text-xs font-bold">{formatNumber(row.quantity_available)}</TableCell>
+                          <TableCell className="text-right font-mono text-xs">{formatCurrency(row.cost_price)}</TableCell>
+                          <TableCell className="text-right font-mono text-xs font-bold text-primary">{formatCurrency(row.value)}</TableCell>
+                          <TableCell className="whitespace-nowrap font-mono text-[10px] text-muted-foreground">
+                            {row.expiry_date ? `Exp ${formatDate(row.expiry_date)}` : 'No expiry'}
+                            {row.freshness_expiry_date ? ` · Fresh ${formatDate(row.freshness_expiry_date)}` : ''}
+                          </TableCell>
+                          <TableCell><Badge variant={row.bucket === 'expired' || row.bucket === 'critical' ? 'destructive' : row.bucket === 'near' ? 'warning' : 'success'}>{row.bucket.replace('_', ' ')}</Badge></TableCell>
+                          <TableCell className="text-right">
+                            <CardActions iconOnly actions={[{ label: 'Copy Batch No', icon: <Copy className="h-3.5 w-3.5" />, onClick: () => {
+                              void navigator.clipboard?.writeText(row.batch_number ?? row.sku ?? '')
+                              toast.success('Batch reference copied')
+                            } }]} />
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
               <Pagination
                 page={poBatches.data?.meta.current_page ?? batchPage}
                 lastPage={poBatches.data?.meta.last_page ?? 1}
@@ -762,7 +997,7 @@ export function SupplierHubPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-base font-semibold tracking-tight text-foreground">Ledger &amp; Payable</h2>
                       <span className="rounded-full bg-warning/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-warning">
-                        {formatNumber(sheetRows.length)} entries
+                        {formatNumber(globalSheetRows.length)} entries
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-muted-foreground">One balance sheet: PO / Invoice charges vs Payment / Receipt credits</p>
@@ -771,7 +1006,7 @@ export function SupplierHubPage() {
                 <div className="text-right">
                   <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Amount payable to suppliers</p>
                   <p className="mt-0.5 font-mono text-2xl font-extrabold tracking-tight text-warning">
-                    {formatCurrency(sheetTotals.balance_due || (data?.stats.total_payable ?? 0))}
+                    {formatCurrency(filteredSheetTotals.balance_due)}
                   </p>
                 </div>
               </div>
@@ -781,35 +1016,26 @@ export function SupplierHubPage() {
                   <Package className="h-3.5 w-3.5 text-primary" />
                   <div className="min-w-0 text-center">
                     <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Total POs</p>
-                    <p className="mt-0.5 truncate font-mono text-sm font-bold text-foreground">{formatCurrency(sheetTotals.po_total)}</p>
+                    <p className="mt-0.5 truncate font-mono text-sm font-bold text-foreground">{formatCurrency(filteredSheetTotals.po_total)}</p>
                   </div>
                 </div>
                 <div className="flex items-center justify-center gap-2 px-2">
                   <FileText className="h-3.5 w-3.5 text-info" />
                   <div className="min-w-0 text-center">
                     <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Invoiced (Dr)</p>
-                    <p className="mt-0.5 truncate font-mono text-sm font-bold text-info">{formatCurrency(sheetTotals.invoiced)}</p>
+                    <p className="mt-0.5 truncate font-mono text-sm font-bold text-info">{formatCurrency(filteredSheetTotals.invoiced)}</p>
                   </div>
                 </div>
                 <div className="flex items-center justify-center gap-2 px-2">
                   <CheckCircle2 className="h-3.5 w-3.5 text-success" />
                   <div className="min-w-0 text-center">
                     <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Paid (Cr)</p>
-                    <p className="mt-0.5 truncate font-mono text-sm font-bold text-success">{formatCurrency(sheetTotals.paid)}</p>
+                    <p className="mt-0.5 truncate font-mono text-sm font-bold text-success">{formatCurrency(filteredSheetTotals.paid)}</p>
                   </div>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-border/70 bg-surface-sunken/50 p-3">
-                <Select value={payableSupplier} onValueChange={setPayableSupplier}>
-                  <SelectTrigger className="h-10 w-56"><SelectValue placeholder="All suppliers" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All suppliers</SelectItem>
-                    {(payableSupplierList.data?.data ?? []).map((supplier) => (
-                      <SelectItem key={supplier.id} value={String(supplier.id)}>{supplier.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
                 <Select value={payableType} onValueChange={setPayableType}>
                   <SelectTrigger className="h-10 w-48"><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -818,18 +1044,15 @@ export function SupplierHubPage() {
                     <SelectItem value="payment">Payment / Receipt (Cr)</SelectItem>
                   </SelectContent>
                 </Select>
-                {(payableSupplier !== 'all' || payableType !== 'all') && (
-                  <Button variant="ghost" size="sm" onClick={() => { setPayableSupplier('all'); setPayableType('all') }}>
+                {payableType !== 'all' && (
+                  <Button variant="ghost" size="sm" onClick={() => setPayableType('all')}>
                     <X className="h-3.5 w-3.5" /> Clear
                   </Button>
                 )}
               </div>
 
               {(() => {
-                const rows = sheetRows.filter((row) =>
-                  (payableSupplier === 'all' || String(row.supplier_id) === payableSupplier)
-                  && (payableType === 'all' || row.type === payableType),
-                )
+                const rows = globalSheetRows.filter((row) => payableType === 'all' || row.type === payableType)
                 if (rows.length === 0) {
                   return (
                     <div className="rounded-2xl border border-dashed border-border bg-surface-sunken/40 py-6">
@@ -837,7 +1060,7 @@ export function SupplierHubPage() {
                     </div>
                   )
                 }
-                return (
+                return viewMode === 'cards' ? (
                   <div className="space-y-2.5">
                     {rows.map((entry) => (
                       <LedgerEntryCard
@@ -854,10 +1077,181 @@ export function SupplierHubPage() {
                       />
                     ))}
                   </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-2xl border border-border/80 bg-surface-elevated">
+                    <Table>
+                      <TableHeader><TableRow className="bg-surface-sunken/70">
+                        <TableHead className="font-mono text-[10px] uppercase">Date / Time</TableHead>
+                        <TableHead className="font-mono text-[10px] uppercase">Supplier</TableHead>
+                        <TableHead className="font-mono text-[10px] uppercase">Type</TableHead>
+                        <TableHead className="font-mono text-[10px] uppercase">References</TableHead>
+                        <TableHead className="text-right font-mono text-[10px] uppercase">Debit (Dr)</TableHead>
+                        <TableHead className="text-right font-mono text-[10px] uppercase">Credit (Cr)</TableHead>
+                        <TableHead className="text-right font-mono text-[10px] uppercase">Balance due</TableHead>
+                        <TableHead className="text-right font-mono text-[10px] uppercase">Actions</TableHead>
+                      </TableRow></TableHeader>
+                      <TableBody>
+                        {rows.map((entry) => (
+                          <TableRow key={`${entry.supplier_id}-${entry.id}`} className="hover:bg-surface-sunken/40">
+                            <TableCell className="whitespace-nowrap font-mono text-[10px] text-muted-foreground">{formatDateTime(entry.created_at ?? entry.date ?? '')}</TableCell>
+                            <TableCell className="whitespace-nowrap text-xs font-semibold">{entry.supplier_name}</TableCell>
+                            <TableCell><Badge variant={Number(entry.debit) > 0 ? 'warning' : 'success'}>{entry.type.replace(/_/g, ' ')}</Badge></TableCell>
+                            <TableCell className="font-mono text-[10px] text-muted-foreground">
+                              {[entry.po_reference, entry.invoice_reference, entry.payment_reference, entry.receipt_reference].filter(Boolean).join(' · ') || '—'}
+                            </TableCell>
+                            <TableCell className={cn('text-right font-mono text-xs font-bold', Number(entry.debit) > 0 ? 'text-warning' : 'text-muted-foreground/40')}>
+                              {Number(entry.debit) > 0 ? formatCurrency(entry.debit) : '—'}
+                            </TableCell>
+                            <TableCell className={cn('text-right font-mono text-xs font-bold', Number(entry.credit) > 0 ? 'text-success' : 'text-muted-foreground/40')}>
+                              {Number(entry.credit) > 0 ? formatCurrency(entry.credit) : '—'}
+                            </TableCell>
+                            <TableCell className="text-right font-mono text-xs font-bold text-foreground">{formatCurrency(entry.balance)}</TableCell>
+                            <TableCell className="text-right">
+                              <CardActions iconOnly actions={[
+                                ...(entry.supplier_invoice_id ? [{
+                                  label: 'View invoice', icon: <Eye className="h-3.5 w-3.5" />,
+                                  onClick: () => navigate(`/suppliers/invoices/${entry.supplier_invoice_id}`),
+                                }] : []),
+                                ...(entry.supplier_payment_id ? [{
+                                  label: 'View receipt', icon: <Receipt className="h-3.5 w-3.5" />,
+                                  onClick: () => navigate(`/suppliers/payments/${entry.supplier_payment_id}`),
+                                }] : []),
+                              ]} />
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
                 )
               })()}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="spreadsheet" className="pt-1">
+          {(() => {
+            const filtered = globalSheetRows
+            const totalDebit = filtered.reduce((s, r) => s + Number(r.debit ?? 0), 0)
+            const totalCredit = filtered.reduce((s, r) => s + Number(r.credit ?? 0), 0)
+            const latestBySupplier = new Map<number, number>()
+            for (const row of filtered) latestBySupplier.set(row.supplier_id, Number(row.balance ?? 0))
+            const closingBalance = [...latestBySupplier.values()].reduce((s, v) => s + v, 0)
+
+            return (
+              <Card className="overflow-hidden border-primary/20 shadow-[0_18px_50px_-30px_rgba(0,0,0,0.45)]">
+                <div className="h-1 bg-gradient-to-r from-primary via-info to-success" />
+                <CardContent className="space-y-4 p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="flex items-center gap-3.5">
+                      <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary/12 text-primary ring-1 ring-primary/20">
+                        <Table2 className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h2 className="text-base font-semibold tracking-tight text-foreground">Spreadsheet</h2>
+                        <p className="mt-0.5 text-xs text-muted-foreground">Debit &amp; credit accounting table for all PO / Invoice and Payment / Receipt entries</p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="text-right">
+                        <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Balance due</p>
+                        <p className={cn('mt-0.5 font-mono text-xl font-extrabold tracking-tight', closingBalance > 0 ? 'text-warning' : 'text-success')}>
+                          {formatCurrency(closingBalance)}
+                        </p>
+                      </div>
+                      <div className="flex gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={filtered.length === 0}
+                          onClick={() => {
+                            const lines = [
+                              'Date / Time,Supplier,Reference,Description,Type,Debit,Credit,Balance',
+                              ...filtered.map((r) => [
+                                formatDateTime(r.created_at ?? r.date ?? ''),
+                                r.supplier_name ?? '',
+                                r.reference ?? '',
+                                r.description ?? '',
+                                r.type.replace(/_/g, ' '),
+                                r.debit, r.credit, r.balance,
+                              ].map((c) => {
+                                const text = String(c ?? '')
+                                return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
+                              }).join(',')),
+                              `TOTAL,,,,,${totalDebit},${totalCredit},${closingBalance}`,
+                            ]
+                            triggerDownload(
+                              new Blob(['\uFEFF', lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' }),
+                              `salesmgt-supplier-spreadsheet-${Date.now()}.csv`,
+                            )
+                            toast.success('Spreadsheet exported as CSV')
+                          }}
+                        >
+                          <Download className="h-4 w-4" /> CSV
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 divide-x divide-border/70 rounded-2xl border border-border/70 bg-surface-sunken/70 px-4 py-3">
+                    <div className="text-center"><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Entries</p><p className="mt-0.5 font-mono text-sm font-bold text-foreground">{formatNumber(filtered.length)}</p></div>
+                    <div className="text-center"><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Total Debit (Dr)</p><p className="mt-0.5 font-mono text-sm font-bold text-warning">{formatCurrency(totalDebit)}</p></div>
+                    <div className="text-center"><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Total Credit (Cr)</p><p className="mt-0.5 font-mono text-sm font-bold text-success">{formatCurrency(totalCredit)}</p></div>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-2xl border border-border/70">
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="bg-surface-sunken/70">
+                          <TableHead className="w-10 font-mono text-[10px] uppercase tracking-wider">#</TableHead>
+                          <TableHead className="whitespace-nowrap font-mono text-[10px] uppercase tracking-wider">Date / Time</TableHead>
+                          <TableHead className="font-mono text-[10px] uppercase tracking-wider">Supplier</TableHead>
+                          <TableHead className="font-mono text-[10px] uppercase tracking-wider">Reference</TableHead>
+                          <TableHead className="font-mono text-[10px] uppercase tracking-wider">Description</TableHead>
+                          <TableHead className="text-right font-mono text-[10px] uppercase tracking-wider">Debit (Dr)</TableHead>
+                          <TableHead className="text-right font-mono text-[10px] uppercase tracking-wider">Credit (Cr)</TableHead>
+                          <TableHead className="text-right font-mono text-[10px] uppercase tracking-wider">Balance</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {filtered.length === 0 && (
+                          <TableRow><TableCell colSpan={8} className="py-10 text-center text-xs text-muted-foreground">No supplier transactions in this view.</TableCell></TableRow>
+                        )}
+                        {filtered.map((row, index) => (
+                          <TableRow key={`${row.supplier_id}-${row.id}`} className="hover:bg-surface-sunken/40">
+                            <TableCell className="font-mono text-[10px] text-muted-foreground">{index + 1}</TableCell>
+                            <TableCell className="whitespace-nowrap font-mono text-[10px] text-muted-foreground">{formatDateTime(row.created_at ?? row.date ?? '')}</TableCell>
+                            <TableCell className="whitespace-nowrap text-xs font-semibold text-foreground">{row.supplier_name}</TableCell>
+                            <TableCell className="whitespace-nowrap font-mono text-[11px] font-semibold text-primary">{row.reference ?? row.type.replace(/_/g, ' ')}</TableCell>
+                            <TableCell className="max-w-xs truncate text-xs text-muted-foreground">{row.description ?? '—'}</TableCell>
+                            <TableCell className={cn('text-right font-mono text-xs font-bold', Number(row.debit) > 0 ? 'text-warning' : 'text-muted-foreground/40')}>
+                              {Number(row.debit) > 0 ? formatCurrency(row.debit) : '—'}
+                            </TableCell>
+                            <TableCell className={cn('text-right font-mono text-xs font-bold', Number(row.credit) > 0 ? 'text-success' : 'text-muted-foreground/40')}>
+                              {Number(row.credit) > 0 ? formatCurrency(row.credit) : '—'}
+                            </TableCell>
+                            <TableCell className="text-right font-mono text-xs font-bold text-foreground">{formatCurrency(row.balance)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                      {filtered.length > 0 && (
+                        <tfoot>
+                          <TableRow className="border-t-2 border-primary/30 bg-primary/5">
+                            <TableCell colSpan={5} className="text-xs font-semibold uppercase tracking-wider">Totals</TableCell>
+                            <TableCell className="text-right font-mono text-xs font-extrabold text-warning">{formatCurrency(totalDebit)}</TableCell>
+                            <TableCell className="text-right font-mono text-xs font-extrabold text-success">{formatCurrency(totalCredit)}</TableCell>
+                            <TableCell className={cn('text-right font-mono text-xs font-extrabold', closingBalance > 0 ? 'text-warning' : 'text-success')}>
+                              {formatCurrency(closingBalance)}
+                            </TableCell>
+                          </TableRow>
+                        </tfoot>
+                      )}
+                    </Table>
+                  </div>
+                </CardContent>
+              </Card>
+            )
+          })()}
         </TabsContent>
       </Tabs>
 
@@ -1262,7 +1656,34 @@ export function SupplierHubPage() {
               )}
             </div>
           )}
-          {Boolean(drawerData.data) && drawer?.kind !== 'po-detail' && drawer?.kind !== 'supplier-pos' && drawer?.kind !== 'supplier-payments' && (
+          {drawer?.kind === 'supplier-ledger' && (() => {
+            const rows = ((drawerData.data as { data?: LedgerEntryView[] } | undefined)?.data ?? [])
+            const debit = rows.reduce((sum, row) => sum + Number(row.debit ?? 0), 0)
+            const credit = rows.reduce((sum, row) => sum + Number(row.credit ?? 0), 0)
+            return (
+              <div className="space-y-3">
+                <div className="grid grid-cols-3 divide-x divide-border/70 rounded-2xl border border-border/70 bg-surface-sunken/70 px-3 py-2.5">
+                  <div className="text-center"><p className="font-mono text-[9px] uppercase text-muted-foreground">Debit (Dr)</p><p className="mt-0.5 font-mono text-sm font-bold text-warning">{formatCurrency(debit)}</p></div>
+                  <div className="text-center"><p className="font-mono text-[9px] uppercase text-muted-foreground">Credit (Cr)</p><p className="mt-0.5 font-mono text-sm font-bold text-success">{formatCurrency(credit)}</p></div>
+                  <div className="text-center"><p className="font-mono text-[9px] uppercase text-muted-foreground">Balance due</p><p className="mt-0.5 font-mono text-sm font-bold text-foreground">{formatCurrency(rows[rows.length - 1]?.balance ?? 0)}</p></div>
+                </div>
+                {rows.length === 0 && <p className="text-sm text-muted-foreground">No ledger entries for this supplier.</p>}
+                {rows.map((entry) => (
+                  <LedgerEntryCard
+                    key={entry.id}
+                    entry={entry}
+                    maxBalance={Math.max(...rows.map((row) => Number(row.balance ?? 0)), 1)}
+                    onViewInvoice={entry.supplier_invoice_id ? () => { setDrawer(null); navigate(`/suppliers/invoices/${entry.supplier_invoice_id}`) } : undefined}
+                    receiptAction={entry.supplier_payment_id ? {
+                      label: 'View receipt',
+                      onClick: () => { setDrawer(null); navigate(`/suppliers/payments/${entry.supplier_payment_id}`) },
+                    } : null}
+                  />
+                ))}
+              </div>
+            )
+          })()}
+          {Boolean(drawerData.data) && drawer?.kind !== 'po-detail' && drawer?.kind !== 'supplier-pos' && drawer?.kind !== 'supplier-payments' && drawer?.kind !== 'supplier-ledger' && (
             <div className="space-y-1">
               {((drawerData.data as { data?: unknown[] }).data ?? []).length === 0 && (
                 <p className="text-sm text-muted-foreground">No records found.</p>
@@ -1296,6 +1717,55 @@ export function SupplierHubPage() {
     </div>
   )
 }
+
+function SummaryHeader({
+  icon, title, count, subtitle, accent, heroLabel, heroValue, heroTone, ribbon,
+}: {
+  icon: ReactNode
+  title: string
+  count: number
+  subtitle: string
+  accent: string
+  heroLabel: string
+  heroValue: string
+  heroTone: string
+  ribbon: Array<{ label: string; value: string }>
+}) {
+  return (
+    <Card className="overflow-hidden shadow-[0_18px_50px_-30px_rgba(0,0,0,0.45)]">
+      <div className={cn('h-1 bg-gradient-to-r', accent)} />
+      <CardContent className="space-y-5 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary/12 text-primary ring-1 ring-primary/20">{icon}</div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-semibold tracking-tight text-foreground">{title}</h2>
+                <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
+                  {formatNumber(count)}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>
+            </div>
+          </div>
+          <div className="text-right">
+            <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">{heroLabel}</p>
+            <p className={cn('mt-0.5 font-mono text-2xl font-extrabold tracking-tight', heroTone)}>{heroValue}</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-3 divide-x divide-border/70 rounded-2xl border border-border/70 bg-surface-sunken/70 px-4 py-3">
+          {ribbon.map((item) => (
+            <div key={item.label} className="min-w-0 px-2 text-center">
+              <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{item.label}</p>
+              <p className="mt-0.5 truncate font-mono text-sm font-bold text-foreground">{item.value}</p>
+            </div>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
 
 function StatCard({ icon: Icon, label, value }: { icon: typeof Store; label: string; value: string }) {
   return (

@@ -2,11 +2,12 @@ import type { ReactNode } from 'react'
 import { ArrowDownRight, ArrowUpRight, Calendar, Eye, FileText, Receipt } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { cn, formatCurrency, formatDate } from '@/lib/utils'
+import { cn, formatCurrency, formatDateTime } from '@/lib/utils'
 
 export interface LedgerEntryView {
   id: number
   date?: string | null
+  created_at?: string | null
   type: string
   description?: string | null
   debit: number
@@ -62,7 +63,7 @@ export function LedgerEntryCard({
               <span className="font-mono text-[10px] font-semibold text-primary">{entry.supplier_name}</span>
             )}
             <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
-              <Calendar className="h-3 w-3" /> {formatDate(entry.date ?? '')}
+              <Calendar className="h-3 w-3" /> {formatDateTime(entry.created_at ?? entry.date ?? '')}
             </span>
           </div>
 

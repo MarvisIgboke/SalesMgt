@@ -558,11 +558,13 @@ class SupplierPayableService
     }
 
     /** Balance sheet: PO/Invoice charges vs Payment/Receipt credits and resulting balance due. */
-    public function payableSheet(Supplier $supplier): array
+    public function payableSheet(Supplier $supplier, ?string $from = null, ?string $to = null): array
     {
         $entries = SupplierLedgerEntry::query()
             ->with(['invoice', 'purchaseOrder', 'payment', 'receipt'])
             ->where('supplier_id', $supplier->id)
+            ->when($from !== null, fn ($q) => $q->whereDate('entry_date', '>=', $from))
+            ->when($to !== null, fn ($q) => $q->whereDate('entry_date', '<=', $to))
             ->orderBy('id')->get();
 
         $invoicedPoIds = SupplierInvoice::query()

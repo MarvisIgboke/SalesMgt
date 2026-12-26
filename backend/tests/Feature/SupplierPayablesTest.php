@@ -257,6 +257,26 @@ class SupplierPayablesTest extends TestCase
         $this->assertNotEmpty($sheet['rows'][1]['receipt_reference']);
     }
 
+    public function test_payable_sheet_filters_by_date_range(): void
+    {
+        [$admin, $supplier, $headers] = $this->boot();
+        $this->createInvoice($admin, $headers, $supplier, 50000);
+        $this->pay($admin, $headers, $supplier, 20000);
+
+        $all = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/suppliers/{$supplier->id}/payable-sheet")
+            ->assertOk()->json('data');
+        $this->assertCount(2, $all['rows']);
+        $this->assertEquals(30000, $all['totals']['balance_due']);
+
+        $tomorrow = now()->addDay()->toDateString();
+        $empty = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/suppliers/{$supplier->id}/payable-sheet?from={$tomorrow}")
+            ->assertOk()->json('data');
+        $this->assertCount(0, $empty['rows']);
+        $this->assertEquals(0, $empty['totals']['balance_due']);
+    }
+
     /** @return array{0: User, 1: Supplier, 2: array<string, string>} */
     private function boot(): array
     {

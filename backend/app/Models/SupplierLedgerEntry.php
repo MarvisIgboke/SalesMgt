@@ -58,6 +58,7 @@ class SupplierLedgerEntry extends Model
         return [
             'id' => (int) $this->id,
             'date' => $this->entry_date?->toDateString(),
+            'created_at' => $this->created_at?->toIso8601String(),
             'type' => $this->type,
             'reference' => $this->reference,
             'description' => $this->description,

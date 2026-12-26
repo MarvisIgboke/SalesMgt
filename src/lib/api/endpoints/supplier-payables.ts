@@ -117,6 +117,7 @@ export interface SupplierCreditNote {
 export interface SupplierLedgerEntry {
   id: number
   date: string
+  created_at?: string | null
   type: string
   reference: string | null
   description: string | null
@@ -235,7 +236,7 @@ export const supplierPayableApi = {
   invoicePayments: (id: number) =>
     http.get<ApiEnvelope<SupplierAllocation[]>>(`/supplier-invoices/${id}/payments`),
 
-  payments: (params?: { supplier_id?: number; status?: string; page?: number; per_page?: number }) =>
+  payments: (params?: { supplier_id?: number; status?: string; from?: string; to?: string; page?: number; per_page?: number }) =>
     http.get<Paginated<SupplierPayment>>('/supplier-payments', { params }),
 
   recordPayment: (input: PaymentInput | FormData) =>
@@ -270,7 +271,7 @@ export const supplierPayableApi = {
   statement: (supplierId: number, params?: { from?: string; to?: string }) =>
     http.get<ApiEnvelope<SupplierStatement>>(`/suppliers/${supplierId}/statement`, { params }),
 
-  payableSheet: (supplierId: number) =>
+  payableSheet: (supplierId: number, params?: { from?: string; to?: string }) =>
     http.get<ApiEnvelope<{
       supplier: { id: number; name: string }
       totals: {
@@ -292,5 +293,5 @@ export const supplierPayableApi = {
         receipt_reference?: string | null
         attachment_path?: string | null
       }>
-    }>>(`/suppliers/${supplierId}/payable-sheet`),
+    }>>(`/suppliers/${supplierId}/payable-sheet`, { params }),
 }

@@ -151,7 +151,7 @@ export const suppliersApi = {
   report: (params?: { from?: string; to?: string; branch_id?: number }) =>
     http.get<ApiEnvelope<SupplierReport>>('/suppliers/report', { params }),
 
-  purchases: (id: number, params?: { page?: number; per_page?: number }) =>
+  purchases: (id: number, params?: { page?: number; per_page?: number; from?: string; to?: string }) =>
     http.get<Paginated<SupplierPurchase>>(`/suppliers/${id}/purchases`, { params }),
 
   payments: (id: number, params?: { page?: number; per_page?: number }) =>

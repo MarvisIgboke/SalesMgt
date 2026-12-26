@@ -272,6 +272,8 @@ class SupplierController extends Controller
 
         $paginator = PurchaseOrder::query()
             ->where('supplier_id', $supplier->id)
+            ->when($request->filled('from'), fn ($q) => $q->whereDate('created_at', '>=', $request->query('from')))
+            ->when($request->filled('to'), fn ($q) => $q->whereDate('created_at', '<=', $request->query('to')))
             ->orderByDesc('id')
             ->paginate($this->perPage($request));
 

@@ -154,6 +154,8 @@ class SupplierPayableController extends Controller
             ->with(['supplier', 'allocations'])
             ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', (int) $request->query('supplier_id')))
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->query('status')))
+            ->when($request->filled('from'), fn ($q) => $q->whereDate('payment_date', '>=', $request->query('from')))
+            ->when($request->filled('to'), fn ($q) => $q->whereDate('payment_date', '<=', $request->query('to')))
             ->orderByDesc('id')
             ->paginate((int) $request->query('per_page', 15));
 
@@ -373,6 +375,10 @@ class SupplierPayableController extends Controller
 
         $model = Supplier::query()->findOrFail($supplier);
 
-        return ApiResponse::success($this->payables->payableSheet($model));
+        return ApiResponse::success($this->payables->payableSheet(
+            $model,
+            $request->filled('from') ? (string) $request->query('from') : null,
+            $request->filled('to') ? (string) $request->query('to') : null,
+        ));
     }
 }

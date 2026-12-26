@@ -17,16 +17,18 @@ export interface CardAction {
 export function CardActions({
   actions,
   className,
+  iconOnly = false,
 }: {
   actions: CardAction[]
   className?: string
+  iconOnly?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  const visible = actions.slice(0, 3)
-  const overflow = actions.slice(3)
+  const visible = iconOnly ? [] : actions.slice(0, 3)
+  const overflow = iconOnly ? actions : actions.slice(3)
 
   useLayoutEffect(() => {
     if (! open) return
