@@ -245,11 +245,13 @@ class PurchaseOrderWorkflowService
                 $first = $records[0];
                 $items = [];
                 foreach ($records as $record) {
-                    $product = $this->resolveProduct($record['product'] ?? '');
-                    $quantity = (float) str_replace(',', '', $record['quantity'] ?? '0');
+                    $rawQuantity = trim((string) ($record['quantity'] ?? ''));
+                    // Pre-filled templates include every product; blank or zero quantity means "do not order".
+                    $quantity = (float) str_replace(',', '', $rawQuantity);
                     if ($quantity <= 0) {
-                        throw new ApiException('INVALID_QUANTITY', sprintf('Row %d has an invalid quantity.', $record['__line']));
+                        continue;
                     }
+                    $product = $this->resolveProduct($record['product'] ?? '');
                     $items[] = [
                         'product_id' => (int) $product->id,
                         'quantity' => $quantity,
@@ -261,6 +263,10 @@ class PurchaseOrderWorkflowService
                         'expiry_date' => $record['expiry_date'] ?? null,
                         'freshness_date' => $record['freshness_date'] ?? null,
                     ];
+                }
+
+                if ($items === []) {
+                    continue;
                 }
 
                 $branchId = $this->resolveBranch($first['branch'] ?? '', $defaultBranchId);
@@ -282,6 +288,10 @@ class PurchaseOrderWorkflowService
                 $failed += 1;
                 $errors[] = sprintf('PO %s: %s', $groupKey, $exception->getMessage());
             }
+        }
+
+        if ($imported === 0 && $failed === 0) {
+            throw new ApiException('NO_QUANTITIES', 'Enter a quantity for at least one product.', 422);
         }
 
         return ['imported' => $imported, 'failed' => $failed, 'errors' => array_slice($errors, 0, 20)];

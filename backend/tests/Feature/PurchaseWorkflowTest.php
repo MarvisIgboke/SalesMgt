@@ -144,6 +144,34 @@ class PurchaseWorkflowTest extends TestCase
         $this->assertSame(2, PurchaseOrder::query()->where('status', 'pending_approval')->count());
     }
 
+    public function test_csv_import_skips_blank_quantity_rows_from_prefilled_template(): void
+    {
+        [$owner, $headers, $branch, $product] = $this->boot();
+        $other = \App\Models\Product::query()->whereKeyNot($product->id)->firstOrFail();
+        $csv = "reference,branch,product,quantity,unit_cost\n"
+            ."PO-IMPORT-1,{$branch->name},{$product->sku},3,100\n"
+            ."PO-IMPORT-1,{$branch->name},{$other->sku},,\n"
+            ."PO-IMPORT-1,{$branch->name},{$other->sku},0,100\n"
+            ."PO-IMPORT-1,{$branch->name},{$product->sku},2,100\n";
+
+        $response = $this->actingAs($owner, 'sanctum')->withHeaders($headers)
+            ->post('/api/v1/purchasing/orders/import', [
+                'file' => UploadedFile::fake()->createWithContent('template.csv', $csv),
+            ])->assertOk();
+
+        $this->assertSame(1, $response->json('data.imported'));
+        $order = PurchaseOrder::query()->where('status', 'pending_approval')->firstOrFail();
+        $this->assertSame(2, $order->items()->count());
+        $this->assertEquals(500, (float) $order->total);
+
+        $blank = "reference,branch,product,quantity\n"
+            ."PO-IMPORT-2,{$branch->name},{$product->sku},\n";
+        $this->actingAs($owner, 'sanctum')->withHeaders($headers)
+            ->post('/api/v1/purchasing/orders/import', [
+                'file' => UploadedFile::fake()->createWithContent('blank.csv', $blank),
+            ])->assertStatus(422)->assertJsonPath('code', 'NO_QUANTITIES');
+    }
+
     /** @return array{0: User, 1: array<string, string>, 2: Branch, 3: Product} */
     private function boot(): array
     {

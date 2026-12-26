@@ -63,6 +63,7 @@ import {
   downloadAccountingPdf,
   purchaseOrderLines,
 } from '@/features/accounting/accounting-document'
+import { downloadPoImportTemplate } from '@/features/suppliers/po-import-template'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
 import { usePermissions } from '@/lib/use-permissions'
@@ -615,27 +616,23 @@ export function PurchasingPage() {
             <div className="rounded-xl border border-border bg-muted/30 p-3">
               <p className="mb-1 text-xs font-semibold">Columns</p>
               <p className="font-mono text-[10px] leading-5 text-muted-foreground">
-                reference, supplier, branch, expected_at, notes, product, quantity, unit_cost
+                reference, supplier, branch, expected_at, notes, product, quantity, unit, unit_cost, manufacturing_date, expiry_date, freshness_date
               </p>
-              <p className="mt-1 text-xs text-muted-foreground">Only product and quantity are required. Product may be a name or SKU.</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Pre-filled with all products and auto-filled columns. Enter quantities only; products with 0 or blank quantity are ignored.
+              </p>
               <Button
                 variant="ghost"
                 size="sm"
                 className="mt-2"
-                onClick={() => {
-                  const csv = `reference,supplier,branch,expected_at,notes,product,quantity,unit_cost\nPO-IMPORT-1,,HQ,,Sample import,${products[0]?.sku ?? 'SKU'},10,120\n`
-                  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
-                  const url = URL.createObjectURL(blob)
-                  const link = document.createElement('a')
-                  link.href = url
-                  link.download = 'purchase-order-template.csv'
-                  document.body.appendChild(link)
-                  link.click()
-                  link.remove()
-                  URL.revokeObjectURL(url)
-                }}
+                loading={productsQuery.isLoading}
+                disabled={products.length === 0}
+                onClick={() => downloadPoImportTemplate({
+                  products,
+                  branchName: branches.find((b) => String(b.id) === importBranch)?.name ?? branches[0]?.name ?? '',
+                })}
               >
-                <FileText className="h-3.5 w-3.5" /> Template
+                <FileText className="h-3.5 w-3.5" /> Download pre-filled template
               </Button>
             </div>
             {importResult && (

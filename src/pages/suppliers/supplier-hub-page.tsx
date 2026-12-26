@@ -59,6 +59,7 @@ import { inventoryApi, type ExpiryBatch } from '@/lib/api/endpoints/inventory'
 import { supplierPayableApi } from '@/lib/api/endpoints/supplier-payables'
 import { usePoInvoiceAction } from '@/features/suppliers/po-invoice-action'
 import { LedgerEntryCard } from '@/features/suppliers/ledger-entry-card'
+import { downloadPoImportTemplate } from '@/features/suppliers/po-import-template'
 import { productsApi } from '@/lib/api/endpoints/products'
 import { productUnitsApi } from '@/lib/api/endpoints/product-units'
 import { useAppStore } from '@/stores/app'
@@ -301,6 +302,14 @@ export function SupplierHubPage() {
       toast.error('Could not export image')
     }
   }
+
+  const downloadPoTemplate = () => downloadPoImportTemplate({
+    products: products.data?.data ?? [],
+    branchName: branches.find((b) => String(b.id) === (poBranch || String(defaultBranchId ?? '')))?.name ?? branches[0]?.name ?? '',
+    supplierName: poSupplier ? (suppliers.data?.data ?? []).find((s) => String(s.id) === poSupplier)?.name ?? '' : '',
+    expectedAt: poExpected,
+    notes: poNotes,
+  })
 
   const exportBatchList = async (format: 'csv' | 'pdf' | 'image') => {
     try {
@@ -1068,8 +1077,9 @@ export function SupplierHubPage() {
           {poMode === 'import' && (
             <div className="grid gap-4">
               <p className="text-xs text-muted-foreground">
-                Upload a CSV or Excel file. Columns: reference, supplier, branch, expected_at, notes, product, quantity, unit_cost.
-                Rows sharing a reference become one order.
+                Download the pre-filled template (all products, costs, expiry, branch and supplier auto-filled),
+                enter quantities for the items you want, then upload it back. Blank quantity rows are skipped;
+                rows sharing a reference become one PO.
               </p>
               <div className="grid gap-1.5">
                 <Label>File</Label>
@@ -1095,20 +1105,11 @@ export function SupplierHubPage() {
                 variant="ghost"
                 size="sm"
                 className="justify-start"
-                onClick={() => {
-                  const csv = `reference,supplier,branch,expected_at,notes,product,quantity,unit_cost\nPO-IMPORT-1,,${branches[0]?.name ?? ''},,,${products.data?.data?.[0]?.sku ?? 'SKU'},10,120\n`
-                  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
-                  const url = URL.createObjectURL(blob)
-                  const link = document.createElement('a')
-                  link.href = url
-                  link.download = 'purchase-order-template.csv'
-                  document.body.appendChild(link)
-                  link.click()
-                  link.remove()
-                  URL.revokeObjectURL(url)
-                }}
+                loading={products.isLoading}
+                disabled={!products.data?.data.length}
+                onClick={downloadPoTemplate}
               >
-                <FileText className="h-3.5 w-3.5" /> Download template
+                <FileText className="h-3.5 w-3.5" /> Download pre-filled template
               </Button>
               {poImportResult && (
                 <div className="rounded-xl border border-border p-3 text-sm">

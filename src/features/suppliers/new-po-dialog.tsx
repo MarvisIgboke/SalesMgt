@@ -4,12 +4,14 @@ import {
   Boxes,
   Calendar,
   Check,
+  Download,
   FileText,
   Package,
   Plus,
   ShoppingBag,
   Sparkles,
   Trash2,
+  Upload,
   Wallet,
 } from 'lucide-react'
 import {
@@ -22,6 +24,7 @@ import { productsApi } from '@/lib/api/endpoints/products'
 import { productUnitsApi } from '@/lib/api/endpoints/product-units'
 import { purchasingApi } from '@/lib/api/endpoints/purchasing'
 import { suppliersApi } from '@/lib/api/endpoints/suppliers'
+import { downloadPoImportTemplate } from '@/features/suppliers/po-import-template'
 import { useAppStore } from '@/stores/app'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
@@ -74,12 +77,15 @@ export function NewPoDialog({
   const branches = useAppStore((s) => s.branches)
   const defaultBranchId = useAppStore((s) => s.context?.branch?.id)
 
+  const [mode, setMode] = useState<'manual' | 'import'>('manual')
   const [selectedSupplier, setSelectedSupplier] = useState(supplierId ? String(supplierId) : '')
   const [branchId, setBranchId] = useState(defaultBranchId ? String(defaultBranchId) : '')
   const [destination, setDestination] = useState<'pos_sale' | 'store'>('pos_sale')
   const [expectedAt, setExpectedAt] = useState('')
   const [notes, setNotes] = useState('')
   const [lines, setLines] = useState<PoLine[]>([newLine()])
+  const [importFile, setImportFile] = useState<File | null>(null)
+  const [importResult, setImportResult] = useState<{ imported: number; failed: number; errors: string[] } | null>(null)
 
   const products = useQuery({
     queryKey: ['supplier-profile', 'po-products'],
@@ -124,6 +130,26 @@ export function NewPoDialog({
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not create purchase order'),
   })
 
+  const importOrders = useMutation({
+    mutationFn: () => purchasingApi.importOrders(importFile!, branchId ? Number(branchId) : undefined),
+    onSuccess: (res) => {
+      setImportResult(res.data)
+      if (res.data.imported > 0) {
+        toast.success(`${res.data.imported} purchase order${res.data.imported === 1 ? '' : 's'} imported`)
+        onOpenChange(false)
+        setImportFile(null); setImportResult(null); setMode('manual')
+        void queryClient.invalidateQueries({ queryKey: ['supplier-profile'] })
+        void queryClient.invalidateQueries({ queryKey: ['supplier-hub'] })
+        void queryClient.invalidateQueries({ queryKey: ['purchasing'] })
+        void queryClient.invalidateQueries({ queryKey: ['vaults'] })
+        onCreated?.()
+      } else {
+        toast.error('No orders imported — check the file and quantities')
+      }
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not import purchase orders'),
+  })
+
   const updateLine = (key: number, patch: Partial<PoLine>) =>
     setLines((prev) => prev.map((line) => line.key === key ? { ...line, ...patch } : line))
 
@@ -148,6 +174,24 @@ export function NewPoDialog({
             </div>
           </DialogHeader>
 
+          <div className="flex gap-2 rounded-xl bg-surface-sunken p-1">
+            {(['manual', 'import'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setMode(m)}
+                className={cn(
+                  'flex-1 rounded-lg px-3 py-2 text-xs font-semibold transition-colors',
+                  mode === m ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {m === 'manual' ? 'Manual entry' : 'Import CSV / Excel'}
+              </button>
+            ))}
+          </div>
+
+          {mode === 'manual' && (
+          <>
           {/* Setup */}
           <div className="space-y-4 rounded-2xl border border-border/70 bg-surface-sunken/50 p-4">
             <div className="flex items-center gap-2">
@@ -296,16 +340,80 @@ export function NewPoDialog({
               </div>
             </div>
           </div>
+          </>
+          )}
+
+          {mode === 'import' && (
+            <div className="space-y-4 rounded-2xl border border-border/70 bg-surface-sunken/50 p-4">
+              <p className="text-xs text-muted-foreground">
+                Download the pre-filled template with all products, costs, expiry, branch and supplier auto-filled.
+                Enter quantities for the products you want, then upload it back. Any product with a blank or 0 quantity is ignored.
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  loading={products.isLoading}
+                  disabled={!products.data?.data.length}
+                  onClick={() => downloadPoImportTemplate({
+                    products: products.data?.data ?? [],
+                    branchName: branches.find((b) => String(b.id) === (branchId || String(defaultBranchId ?? '')))?.name ?? branches[0]?.name ?? '',
+                    supplierName,
+                    expectedAt,
+                    notes,
+                  })}
+                >
+                  <Download className="h-4 w-4" /> Download pre-filled template
+                </Button>
+                <div className="grid gap-1.5">
+                  <Label className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Default branch (optional)</Label>
+                  <select
+                    value={branchId || String(defaultBranchId ?? '')}
+                    onChange={(e) => setBranchId(e.target.value)}
+                    className="h-9 w-48 rounded-lg border border-input bg-background px-3 text-xs"
+                  >
+                    <option value="">Use branch column from file</option>
+                    {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div className="grid gap-1.5">
+                <Label className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Upload filled template</Label>
+                <Input
+                  type="file"
+                  accept=".csv,.txt,.xlsx,.xlsm"
+                  onChange={(e) => { setImportFile(e.target.files?.[0] ?? null); setImportResult(null) }}
+                />
+                {importFile && <p className="font-mono text-[10px] text-primary">{importFile.name}</p>}
+              </div>
+              {importResult && (
+                <div className="rounded-xl border border-border bg-surface p-3 text-xs">
+                  <p>Imported: <strong>{importResult.imported}</strong> · Failed: <strong>{importResult.failed}</strong></p>
+                  {importResult.errors.length > 0 && (
+                    <ul className="mt-2 max-h-28 space-y-1 overflow-y-auto font-mono text-[10px] text-destructive">
+                      {importResult.errors.map((error, index) => <li key={index}>{error}</li>)}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
         <DialogFooter className="border-t border-border/70 px-6 py-4">
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button
-            loading={create.isPending}
-            disabled={(!supplierId && !selectedSupplier) || (!branchId && !defaultBranchId) || !lines.some((line) => line.productId)}
-            onClick={() => create.mutate()}
-          >
-            <Package className="h-4 w-4" /> Create purchase order
-          </Button>
+          {mode === 'manual' ? (
+            <Button
+              loading={create.isPending}
+              disabled={(!supplierId && !selectedSupplier) || (!branchId && !defaultBranchId) || !lines.some((line) => line.productId)}
+              onClick={() => create.mutate()}
+            >
+              <Package className="h-4 w-4" /> Create purchase order
+            </Button>
+          ) : (
+            <Button loading={importOrders.isPending} disabled={!importFile} onClick={() => importOrders.mutate()}>
+              <Upload className="h-4 w-4" /> Import orders
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

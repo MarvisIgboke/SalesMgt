@@ -8,6 +8,7 @@ import {
   Boxes,
   Building2,
   Calendar,
+  Download,
   Edit3,
   Eye,
   FileText,
@@ -16,8 +17,10 @@ import {
   Package,
   Phone,
   Plus,
+  Printer,
   Save,
   Store,
+  Table2,
   Wallet,
   X,
 } from 'lucide-react'
@@ -39,6 +42,9 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
 import { BarChart, ChartCard, type ChartDatum } from '@/components/charts/charts'
+import {
+  Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow,
+} from '@/components/ui/table'
 import { suppliersApi, type SupplierInput, type SupplierPurchase } from '@/lib/api/endpoints/suppliers'
 import { supplierPayableApi, type SupplierPayment } from '@/lib/api/endpoints/supplier-payables'
 import { purchasingApi } from '@/lib/api/endpoints/purchasing'
@@ -46,7 +52,7 @@ import { inventoryApi, type ExpiryBatch } from '@/lib/api/endpoints/inventory'
 import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
-import { cn, formatCurrency, formatDate, formatDateTime, formatNumber } from '@/lib/utils'
+import { cn, formatCurrency, formatDate, formatDateTime, formatNumber, triggerDownload } from '@/lib/utils'
 import { NewPoDialog } from '@/features/suppliers/new-po-dialog'
 import { usePoInvoiceAction } from '@/features/suppliers/po-invoice-action'
 import { usePaymentReceiptAction } from '@/features/suppliers/payment-receipt-action'
@@ -236,6 +242,7 @@ export function SupplierProfilePage() {
             <TabsTrigger value="pos">Orders <TabCount value={poRows.length} /></TabsTrigger>
             <TabsTrigger value="payments">Payments <TabCount value={payRows.length} /></TabsTrigger>
             <TabsTrigger value="payables">Ledger &amp; Payable <TabCount value={ledgerRows.length} /></TabsTrigger>
+            <TabsTrigger value="spreadsheet">Spreadsheet <TabCount value={ledgerRows.length} /></TabsTrigger>
             <TabsTrigger value="batches">Batches <TabCount value={batchRows.length} /></TabsTrigger>
           </TabsList>
         </div>
