@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueries, useQueryClient } from '@tanstack/react-query'
 import {
   Boxes,
@@ -355,7 +355,7 @@ export function NewPoDialog({
                               <div><span className="block text-muted-foreground">Expiry</span><span className="font-bold">{line.expiryDate || '—'}</span></div>
                             </div>
                             <div className="mt-3 flex justify-end border-t border-border/60 pt-2">
-                              <CardActions iconOnly actions={[
+                              <CardActions inline iconOnly actions={[
                                 { label: 'Edit line', icon: <Pencil className="h-3.5 w-3.5" />, onClick: () => openEditLine(line) },
                                 { label: 'Remove line', icon: <Trash2 className="h-3.5 w-3.5" />, disabled: lines.length === 1, onClick: () => removeLine(line.key) },
                               ]} />
@@ -390,7 +390,7 @@ export function NewPoDialog({
                                   {line.expiryDate || '—'}{line.freshnessDate ? ` · Fresh ${line.freshnessDate}` : ''}
                                 </TableCell>
                                 <TableCell className="text-right">
-                                  <CardActions iconOnly actions={[
+                                  <CardActions inline iconOnly actions={[
                                     { label: 'Edit line', icon: <Pencil className="h-3.5 w-3.5" />, onClick: () => openEditLine(line) },
                                     { label: 'Remove line', icon: <Trash2 className="h-3.5 w-3.5" />, disabled: lines.length === 1, onClick: () => removeLine(line.key) },
                                   ]} />
@@ -591,17 +591,6 @@ export function NewPoDialog({
   )
 }
 
-function unitLabel(unitId: string): string {
-  const units = window.__poUnitsCache?.[unitId]
-  return units ?? `Unit #${unitId}`
-}
-
-declare global {
-  interface Window {
-    __poUnitsCache?: Record<string, string>
-  }
-}
-
 function LineUnits({ productId, value, onChange }: {
   productId: string
   value: string
@@ -613,8 +602,6 @@ function LineUnits({ productId, value, onChange }: {
     enabled: !!productId,
   })
   const list: ProductUnit[] = units.data?.data ?? []
-  window.__poUnitsCache = Object.assign(window.__poUnitsCache ?? {},
-    Object.fromEntries(list.map((u) => [String(u.id), `${u.name} (×${u.conversion_factor})`])))
 
   return (
     <select

@@ -59,7 +59,7 @@ import {
 import { purchasingApi, type PurchaseOrder } from '@/lib/api/endpoints/purchasing'
 import type { ApiEnvelope } from '@/lib/api/types'
 import { inventoryApi, type ExpiryBatch } from '@/lib/api/endpoints/inventory'
-import { supplierPayableApi } from '@/lib/api/endpoints/supplier-payables'
+import { supplierPayableApi, type SupplierPayment } from '@/lib/api/endpoints/supplier-payables'
 import { usePoInvoiceAction } from '@/features/suppliers/po-invoice-action'
 import { LedgerEntryCard, type LedgerEntryView } from '@/features/suppliers/ledger-entry-card'
 import { downloadPoImportTemplate } from '@/features/suppliers/po-import-template'
@@ -114,6 +114,7 @@ export function SupplierHubPage() {
   const [supplierPage, setSupplierPage] = useState(1)
   const [poPage, setPoPage] = useState(1)
   const [batchPage, setBatchPage] = useState(1)
+  const [paymentsPage, setPaymentsPage] = useState(1)
   const [payableType, setPayableType] = useState('all')
   const [batchSearch, setBatchSearch] = useState('')
   const [supplierFilter, setSupplierFilter] = useState('all')
@@ -182,6 +183,28 @@ export function SupplierHubPage() {
     }),
     placeholderData: (prev) => prev,
   })
+  const payments = useQuery({
+    queryKey: ['supplier-hub', 'payments', paymentsPage, globalSupplier, globalFrom, globalTo],
+    queryFn: () => supplierPayableApi.payments({
+      page: paymentsPage,
+      per_page: LIST_PAGE_SIZE,
+      supplier_id: globalSupplier === 'all' ? undefined : Number(globalSupplier),
+      from: globalFrom || undefined,
+      to: globalTo || undefined,
+    }),
+    enabled: tab === 'payments',
+    placeholderData: (prev) => prev,
+  })
+  const paymentsExport = useQuery({
+    queryKey: ['supplier-hub', 'payments-export', globalSupplier, globalFrom, globalTo],
+    queryFn: () => supplierPayableApi.payments({
+      per_page: 500,
+      supplier_id: globalSupplier === 'all' ? undefined : Number(globalSupplier),
+      from: globalFrom || undefined,
+      to: globalTo || undefined,
+    }),
+    enabled: tab === 'payments',
+  })
   const payableSupplierList = useQuery({
     queryKey: ['supplier-hub', 'payable-suppliers'],
     queryFn: () => suppliersApi.list({ per_page: 100 }),
@@ -237,6 +260,11 @@ export function SupplierHubPage() {
       for (const b of (poBatches.data?.data ?? []).filter((b) => matchesGlobalSupplier(b.supplier_id, b.supplier_name) && inGlobalDate(b.stocked_at))) {
         lines.push([b.batch_number ?? '', b.product_name, b.sku, b.po_reference ?? '', b.vault_label ?? '', b.branch_name ?? '', b.quantity_available, b.cost_price, b.value, b.expiry_date ?? ''].join(','))
       }
+    } else if (tab === 'payments') {
+      lines.push('PAYMENT REF,SUPPLIER,DATE,AMOUNT,METHOD,BANK REF,RECEIPT,STATUS,NOTES')
+      for (const p of (paymentsExport.data?.data ?? paymentRows).filter((p) => matchesGlobalSupplier(p.supplier_id, p.supplier_name) && inGlobalDate(p.payment_date ?? p.created_at))) {
+        lines.push([p.reference, p.supplier_name ?? '', p.payment_date ?? '', p.amount, p.method ?? '', p.bank_reference ?? '', p.receipt_reference ?? '', p.status, p.notes ?? ''].join(','))
+      }
     } else {
       lines.push('DATE / TIME,SUPPLIER,TYPE,REFERENCES,DEBIT,CREDIT,BALANCE')
       for (const r of sheetRows.filter((r) => matchesGlobalSupplier(r.supplier_id, r.supplier_name) && inGlobalDate(r.created_at ?? r.date))) {
@@ -248,6 +276,12 @@ export function SupplierHubPage() {
   const supplierRows = (suppliers.data?.data ?? []).filter((s) => matchesGlobalSupplier(s.id) && inGlobalDate(s.created_at))
   const orderRows = (orders.data?.data ?? []).filter((o) => matchesGlobalSupplier(o.supplier_id, o.supplier_name) && inGlobalDate(o.created_at))
   const batchRowsFiltered = (poBatches.data?.data ?? []).filter((b) => matchesGlobalSupplier(b.supplier_id, b.supplier_name) && inGlobalDate(b.stocked_at))
+  const paymentRows: SupplierPayment[] = (payments.data?.data ?? []).filter((p) => matchesGlobalSupplier(p.supplier_id, p.supplier_name) && inGlobalDate(p.payment_date ?? p.created_at))
+  const filteredPaymentStats = {
+    total: paymentRows.reduce((s, p) => s + Number(p.amount ?? 0), 0),
+    receipts: paymentRows.filter((p) => p.receipt_reference || p.receipt_id).length,
+    suppliers: new Set(paymentRows.map((p) => p.supplier_id)).size,
+  }
   const globalSheetRows = sheetRows.filter((r) => matchesGlobalSupplier(r.supplier_id, r.supplier_name) && inGlobalDate(r.created_at ?? r.date))
   const filteredSupplierStats = {
     count: supplierRows.length,
@@ -512,18 +546,18 @@ export function SupplierHubPage() {
         <select
           aria-label="Global supplier filter"
           value={globalSupplier}
-          onChange={(e) => { setGlobalSupplier(e.target.value); setSupplierPage(1); setPoPage(1); setBatchPage(1) }}
+          onChange={(e) => { setGlobalSupplier(e.target.value); setSupplierPage(1); setPoPage(1); setBatchPage(1); setPaymentsPage(1) }}
           className="h-9 w-56 rounded-lg border border-input bg-background px-3 text-sm"
         >
           <option value="all">All suppliers</option>
           {(payableSupplierList.data?.data ?? []).map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
         </select>
         <Calendar className="h-4 w-4 text-primary" />
-        <Input type="date" aria-label="Global from date" value={globalFrom} onChange={(e) => { setGlobalFrom(e.target.value); setSupplierPage(1); setPoPage(1); setBatchPage(1) }} className="h-9 w-40 text-xs" />
+        <Input type="date" aria-label="Global from date" value={globalFrom} onChange={(e) => { setGlobalFrom(e.target.value); setSupplierPage(1); setPoPage(1); setBatchPage(1); setPaymentsPage(1) }} className="h-9 w-40 text-xs" />
         <span className="text-xs text-muted-foreground">→</span>
-        <Input type="date" aria-label="Global to date" value={globalTo} onChange={(e) => { setGlobalTo(e.target.value); setSupplierPage(1); setPoPage(1); setBatchPage(1) }} className="h-9 w-40 text-xs" />
+        <Input type="date" aria-label="Global to date" value={globalTo} onChange={(e) => { setGlobalTo(e.target.value); setSupplierPage(1); setPoPage(1); setBatchPage(1); setPaymentsPage(1) }} className="h-9 w-40 text-xs" />
         {(globalSupplier !== 'all' || globalFrom || globalTo) && (
-          <Button variant="ghost" size="sm" onClick={() => { setGlobalSupplier('all'); setGlobalFrom(''); setGlobalTo(''); setSupplierPage(1); setPoPage(1); setBatchPage(1) }}>
+          <Button variant="ghost" size="sm" onClick={() => { setGlobalSupplier('all'); setGlobalFrom(''); setGlobalTo(''); setSupplierPage(1); setPoPage(1); setBatchPage(1); setPaymentsPage(1) }}>
             <X className="h-3.5 w-3.5" /> Clear all
           </Button>
         )}
@@ -545,6 +579,7 @@ export function SupplierHubPage() {
           <TabsTrigger value="orders">Purchase Orders</TabsTrigger>
           <TabsTrigger value="batches">PO Batch List</TabsTrigger>
           <TabsTrigger value="payables">Payable List</TabsTrigger>
+          <TabsTrigger value="payments">Payments</TabsTrigger>
           <TabsTrigger value="spreadsheet">Spreadsheet</TabsTrigger>
         </TabsList>
 
@@ -1129,6 +1164,108 @@ export function SupplierHubPage() {
           </Card>
         </TabsContent>
 
+        <TabsContent value="payments" className="space-y-4">
+          <SummaryHeader
+            icon={<Receipt className="h-5 w-5" />}
+            title="Payments"
+            count={payments.data?.meta.total ?? 0}
+            subtitle="All confirmed payments and receipts to suppliers"
+            accent="from-success via-primary to-info"
+            heroLabel="Total paid"
+            heroValue={formatCurrency(filteredPaymentStats.total)}
+            heroTone="text-success"
+            ribbon={[
+              { label: 'Payments', value: formatNumber(paymentRows.length) },
+              { label: 'Receipts issued', value: formatNumber(filteredPaymentStats.receipts) },
+              { label: 'Suppliers paid', value: formatNumber(filteredPaymentStats.suppliers) },
+            ]}
+          />
+          {payments.isLoading && <LoadingState rows={4} />}
+          {payments.isError && <ErrorState error={payments.error} onRetry={() => payments.refetch()} />}
+          {!payments.isLoading && paymentRows.length === 0 && (
+            <EmptyState title="No payments" description="Record a payment from Ledger & Payable or a supplier profile." icon={<Receipt className="h-6 w-6" />} />
+          )}
+          {viewMode === 'cards' ? (
+            <div className="grid gap-3 lg:grid-cols-2">
+              {paymentRows.map((payment) => (
+                <Card key={payment.id}>
+                  <CardContent className="space-y-3 pt-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-mono font-semibold text-primary">{payment.reference}</p>
+                          <Badge variant="success">{payment.status}</Badge>
+                        </div>
+                        <p className="truncate text-sm font-semibold">{payment.supplier_name ?? '—'}</p>
+                      </div>
+                      <p className="shrink-0 font-mono text-base font-extrabold text-success">{formatCurrency(payment.amount)}</p>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 rounded-xl bg-surface-sunken/60 px-3 py-2">
+                      <div><p className="font-mono text-[9px] uppercase text-muted-foreground">Date</p><p className="font-mono text-xs font-bold">{payment.payment_date ? formatDate(payment.payment_date) : '—'}</p></div>
+                      <div><p className="font-mono text-[9px] uppercase text-muted-foreground">Method</p><p className="font-mono text-xs font-bold">{payment.method ?? '—'}</p></div>
+                      <div><p className="font-mono text-[9px] uppercase text-muted-foreground">Receipt</p><p className="truncate font-mono text-xs font-bold">{payment.receipt_reference ?? '—'}</p></div>
+                    </div>
+                    {payment.notes && <p className="truncate text-xs text-muted-foreground">{payment.notes}</p>}
+                    <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-3">
+                      <span className="truncate font-mono text-[10px] text-muted-foreground">
+                        {payment.bank_reference ? `Bank ref ${payment.bank_reference}` : `Recorded by ${payment.recorded_by_name ?? '—'}`}
+                      </span>
+                      <CardActions actions={[
+                        { label: 'View receipt', icon: <Receipt className="h-3.5 w-3.5" />, onClick: () => navigate(`/suppliers/payments/${payment.id}`) },
+                        { label: 'Supplier profile', icon: <ArrowUpRight className="h-3.5 w-3.5" />, onClick: () => navigate(`/suppliers/${payment.supplier_id}`) },
+                      ]} />
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-border/80 bg-surface-elevated">
+              <Table>
+                <TableHeader><TableRow className="bg-surface-sunken/70">
+                  <TableHead className="font-mono text-[10px] uppercase">Payment ref</TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase">Supplier</TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase">Date</TableHead>
+                  <TableHead className="text-right font-mono text-[10px] uppercase">Amount</TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase">Method</TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase">Bank ref</TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase">Receipt</TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase">Status</TableHead>
+                  <TableHead className="text-right font-mono text-[10px] uppercase">Actions</TableHead>
+                </TableRow></TableHeader>
+                <TableBody>
+                  {paymentRows.map((payment) => (
+                    <TableRow key={payment.id} className="hover:bg-surface-sunken/40">
+                      <TableCell className="whitespace-nowrap font-mono text-xs font-bold text-primary">{payment.reference}</TableCell>
+                      <TableCell className="whitespace-nowrap text-xs font-semibold">{payment.supplier_name ?? '—'}</TableCell>
+                      <TableCell className="whitespace-nowrap font-mono text-[10px] text-muted-foreground">{payment.payment_date ? formatDate(payment.payment_date) : '—'}</TableCell>
+                      <TableCell className="text-right font-mono text-xs font-bold text-success">{formatCurrency(payment.amount)}</TableCell>
+                      <TableCell className="whitespace-nowrap font-mono text-[10px] text-muted-foreground">{payment.method ?? '—'}</TableCell>
+                      <TableCell className="whitespace-nowrap font-mono text-[10px] text-muted-foreground">{payment.bank_reference ?? '—'}</TableCell>
+                      <TableCell className="whitespace-nowrap font-mono text-[10px] text-muted-foreground">{payment.receipt_reference ?? '—'}</TableCell>
+                      <TableCell><Badge variant="success">{payment.status}</Badge></TableCell>
+                      <TableCell className="text-right">
+                        <CardActions iconOnly actions={[
+                          { label: 'View receipt', icon: <Receipt className="h-3.5 w-3.5" />, onClick: () => navigate(`/suppliers/payments/${payment.id}`) },
+                          { label: 'Supplier profile', icon: <ArrowUpRight className="h-3.5 w-3.5" />, onClick: () => navigate(`/suppliers/${payment.supplier_id}`) },
+                        ]} />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+          <Pagination
+            page={payments.data?.meta.current_page ?? paymentsPage}
+            lastPage={payments.data?.meta.last_page ?? 1}
+            total={payments.data?.meta.total}
+            totalLabel="payments"
+            isFetching={payments.isFetching}
+            onPageChange={setPaymentsPage}
+          />
+        </TabsContent>
+
         <TabsContent value="spreadsheet" className="pt-1">
           {(() => {
             const filtered = globalSheetRows
@@ -1545,7 +1682,7 @@ export function SupplierHubPage() {
             return (
               <div className="po-hub-print space-y-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <CardActions actions={[poInvoice.actionFor(detailOrder)]} />
+                  <CardActions inline actions={[poInvoice.actionFor(detailOrder)]} />
                   <Button variant="outline" size="sm" onClick={() => printPo()}><Printer className="h-4 w-4" /> Print</Button>
                   <Button variant="outline" size="sm" onClick={() => downloadAccountingPdf(purchaseOrderLines(detailOrder), `purchase-order-${detailOrder.reference}`)}><FileText className="h-4 w-4" /> PDF</Button>
                   <Button variant="outline" size="sm" onClick={() => void exportPoImage(detailOrder)}><ImageIcon className="h-4 w-4" /> Image</Button>

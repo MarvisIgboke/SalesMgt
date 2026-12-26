@@ -232,16 +232,13 @@ function toReceiptDocument(
     user_position: position,
     supplier: data.supplier,
     fields: [
+      { label: 'Payment ref', value: data.payment_reference ?? '—' },
       { label: 'Amount paid', value: data.amount },
       { label: 'Method', value: data.method ?? '—' },
+      { label: 'Bank reference', value: data.bank_reference ?? '—' },
       { label: 'Receipt date', value: data.receipt_date },
+      { label: 'Status', value: 'Confirmed' },
     ],
-    columns: ['Reference', 'Amount', 'Balance after'],
-    rows: data.allocations.map((row) => ({
-      Reference: row.reference ?? '—',
-      Amount: row.amount,
-      'Balance after': row.balance_after,
-    })),
-    totals: [{ label: 'Paid', value: data.amount }],
+    totals: [{ label: 'Amount paid', value: data.amount }],
   }
 }

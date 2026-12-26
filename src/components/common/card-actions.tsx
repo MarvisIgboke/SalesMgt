@@ -18,13 +18,17 @@ export function CardActions({
   actions,
   className,
   iconOnly = false,
+  inline = false,
 }: {
   actions: CardAction[]
   className?: string
   iconOnly?: boolean
+  /** Render the popup inside the component instead of a body portal (needed inside modal dialogs). */
+  inline?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null)
+  const [placeAbove, setPlaceAbove] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const visible = iconOnly ? [] : actions.slice(0, 3)
@@ -40,8 +44,9 @@ export function CardActions({
       const menuWidth = menuRef.current?.offsetWidth ?? 208
       const gap = 6
       const spaceBelow = window.innerHeight - rect.bottom
-      const placeAbove = spaceBelow < menuHeight + gap && rect.top > spaceBelow
-      const top = placeAbove
+      const above = spaceBelow < menuHeight + gap && rect.top > spaceBelow
+      setPlaceAbove(above)
+      const top = above
         ? Math.max(8, rect.top - menuHeight - gap)
         : Math.max(8, Math.min(rect.bottom + gap, window.innerHeight - menuHeight - 8))
       const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8))
@@ -76,11 +81,34 @@ export function CardActions({
     </Button>
   )
 
+  const menuItems = overflow.map((action, index) => (
+    <button
+      key={`${action.label}-${index}`}
+      type="button"
+      role="menuitem"
+      disabled={action.disabled || action.loading}
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation()
+        setOpen(false)
+        action.onClick()
+      }}
+      className={cn(
+        'flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-accent disabled:opacity-50',
+        action.variant === 'destructive' && 'text-destructive',
+      )}
+    >
+      {action.icon}
+      {action.label}
+      {action.loading && <span className="ml-auto font-mono text-[10px] text-muted-foreground">…</span>}
+    </button>
+  ))
+
   return (
     <div className={cn('flex flex-wrap items-center justify-end gap-1', className)}>
       {visible.map(renderInline)}
       {overflow.length > 0 && (
-        <div className="relative">
+        <div className="relative" onPointerDown={(event) => event.stopPropagation()}>
           <Button
             ref={triggerRef}
             variant="outline"
@@ -88,11 +116,29 @@ export function CardActions({
             className="h-9 px-2 shadow-sm"
             aria-label="More actions"
             aria-expanded={open}
-            onClick={() => setOpen((value) => !value)}
+            onClick={(event) => {
+              event.stopPropagation()
+              setOpen((value) => !value)
+            }}
           >
             <MoreVertical className="h-4 w-4" />
           </Button>
-          {open && createPortal(
+          {open && inline ? (
+            <>
+              <div className="fixed inset-0 z-[65]" onClick={(event) => { event.stopPropagation(); setOpen(false) }} aria-hidden />
+              <div
+                ref={menuRef}
+                role="menu"
+                onPointerDown={(event) => event.stopPropagation()}
+                className={cn(
+                  'absolute right-0 z-[70] min-w-52 rounded-xl border border-border bg-surface-elevated p-1 shadow-2xl',
+                  placeAbove ? 'bottom-full mb-1' : 'top-full mt-1',
+                )}
+              >
+                {menuItems}
+              </div>
+            </>
+          ) : open && createPortal(
             <>
               <div className="fixed inset-0 z-50" onClick={() => setOpen(false)} aria-hidden />
               <div
@@ -101,26 +147,7 @@ export function CardActions({
                 style={{ top: position?.top ?? -9999, left: position?.left ?? -9999 }}
                 className="fixed z-[60] min-w-52 rounded-xl border border-border bg-surface-elevated p-1 shadow-2xl"
               >
-                {overflow.map((action, index) => (
-                  <button
-                    key={`${action.label}-${index}`}
-                    type="button"
-                    role="menuitem"
-                    disabled={action.disabled || action.loading}
-                    onClick={() => {
-                      setOpen(false)
-                      action.onClick()
-                    }}
-                    className={cn(
-                      'flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-accent disabled:opacity-50',
-                      action.variant === 'destructive' && 'text-destructive',
-                    )}
-                  >
-                    {action.icon}
-                    {action.label}
-                    {action.loading && <span className="ml-auto font-mono text-[10px] text-muted-foreground">…</span>}
-                  </button>
-                ))}
+                {menuItems}
               </div>
             </>,
             document.body,

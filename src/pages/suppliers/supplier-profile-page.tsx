@@ -681,7 +681,7 @@ export function SupplierProfilePage() {
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setSelectedPo(null)}>Close</Button>
-            {selectedPo && <CardActions actions={[poInvoice.actionFor(selectedPo)]} />}
+            {selectedPo && <CardActions inline actions={[poInvoice.actionFor(selectedPo)]} />}
           </DialogFooter>
         </DialogContent>
       </Dialog>

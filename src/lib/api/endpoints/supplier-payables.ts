@@ -84,6 +84,9 @@ export interface SupplierPayment {
   status: string
   notes?: string | null
   attachment_path?: string | null
+  recorded_by_name?: string | null
+  approved_by_name?: string | null
+  created_at?: string | null
   receipt_id: number | null
   receipt_reference?: string | null
   allocations?: SupplierAllocation[]
@@ -156,6 +159,8 @@ export interface SupplierStatement {
 export interface SupplierInvoiceDocument {
   document_name: string
   reference: string
+  invoice_number?: string | null
+  source_reference?: string | null
   issue_date: string | null
   due_date: string | null
   status: string
@@ -176,6 +181,8 @@ export interface SupplierInvoiceDocument {
 export interface SupplierReceiptDocument {
   document_name: string
   reference: string
+  payment_reference?: string | null
+  bank_reference?: string | null
   receipt_date: string
   amount: number
   method?: string | null

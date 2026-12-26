@@ -657,6 +657,8 @@ class SupplierPayableService
         return [
             'document_name' => 'Supplier Invoice',
             'reference' => $invoice->reference,
+            'invoice_number' => $invoice->invoice_number,
+            'source_reference' => $invoice->source_reference,
             'issue_date' => $invoice->issue_date?->toDateString(),
             'due_date' => $invoice->due_date?->toDateString(),
             'status' => $invoice->status,
@@ -696,6 +698,8 @@ class SupplierPayableService
         return [
             'document_name' => 'Supplier Payment Receipt',
             'reference' => $receipt->reference,
+            'payment_reference' => $receipt->payment?->reference,
+            'bank_reference' => $receipt->payment?->bank_reference,
             'receipt_date' => $receipt->receipt_date?->toDateString(),
             'amount' => (float) $receipt->amount,
             'method' => $receipt->method,
