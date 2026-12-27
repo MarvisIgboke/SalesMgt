@@ -13,6 +13,9 @@ import {
   MessageCircle,
   Share2,
   AlertTriangle,
+  Split,
+  Plus,
+  Trash2,
 } from 'lucide-react'
 import {
   Dialog,
@@ -56,7 +59,14 @@ const methods: Array<{
   { value: 'online', label: 'Online', icon: Globe },
   { value: 'credit', label: 'Credit', icon: Wallet },
   { value: 'deposit', label: 'Deposit', icon: Landmark },
+  { value: 'split', label: 'Split', icon: Split },
 ]
+
+type Tender = {
+  method: 'cash' | 'bank_transfer' | 'card' | 'online'
+  amount: string
+  bank_reference: string
+}
 
 interface PaymentDialogProps {
   open: boolean
@@ -71,6 +81,7 @@ export function PaymentDialog({ open, onOpenChange }: PaymentDialogProps) {
   const [cashReceived, setCashReceived] = useState('')
   const [bankReference, setBankReference] = useState('')
   const [selectedDeposit, setSelectedDeposit] = useState('')
+  const [tenders, setTenders] = useState<Tender[]>([{ method: 'cash', amount: '', bank_reference: '' }])
 
   const deposits = useQuery({
     queryKey: ['customer-deposits', 'pos', cart?.customer_id],
@@ -79,6 +90,12 @@ export function PaymentDialog({ open, onOpenChange }: PaymentDialogProps) {
   })
   const [result, setResult] = useState<SaleResult | null>(null)
   const [receiptFile, setReceiptFile] = useState<File | null>(null)
+
+  const saleReceipts = useQuery({
+    queryKey: ['pos', 'sale-receipts', result?.sale?.id],
+    queryFn: () => posApi.saleReceipts(result!.sale!.id, { per_page: 50 }),
+    enabled: !!result?.sale && result.status === 'completed',
+  })
 
   const uploadReceipt = useMutation({
     mutationFn: (file: File) => posApi.uploadReceipt(result!.sale!.id, file),
@@ -106,6 +123,13 @@ export function PaymentDialog({ open, onOpenChange }: PaymentDialogProps) {
         cash_received: cashReceived ? Number(cashReceived) : undefined,
         bank_reference: bankReference || undefined,
         customer_deposit_id: method === 'deposit' && selectedDeposit ? Number(selectedDeposit) : undefined,
+        split: method === 'split'
+          ? tenders.filter((t) => Number(t.amount) > 0).map((t) => ({
+              method: t.method,
+              amount: Number(t.amount),
+              ...(t.bank_reference ? { bank_reference: t.bank_reference } : {}),
+            }))
+          : undefined,
         ...gps,
       })
     },
@@ -124,6 +148,7 @@ export function PaymentDialog({ open, onOpenChange }: PaymentDialogProps) {
     setCashReceived('')
     setBankReference('')
     setSelectedDeposit('')
+    setTenders([{ method: 'cash', amount: '', bank_reference: '' }])
     setReceiptFile(null)
   }
 
@@ -342,6 +367,38 @@ export function PaymentDialog({ open, onOpenChange }: PaymentDialogProps) {
             </div>
           )}
 
+          {(saleReceipts.data?.data ?? []).length > 0 && (
+            <div className="space-y-2 rounded-xl border border-border/60 bg-surface-sunken p-3">
+              <p className="text-xs font-semibold text-foreground">
+                Payment records &amp; receipts ({(saleReceipts.data?.data ?? []).length})
+              </p>
+              {(saleReceipts.data?.data ?? []).map((row) => (
+                <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-surface px-2.5 py-2 text-[11px]">
+                  <div className="min-w-0">
+                    <p className="font-mono font-semibold text-primary">{row.payment_reference} · {row.reference}</p>
+                    <p className="text-muted-foreground">{row.method.replace(/_/g, ' ')} · {row.status}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-bold">{formatCurrency(row.amount)}</span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2 text-[10px]"
+                      onClick={() => {
+                        void (async () => {
+                          const res = await posApi.getReceipt(row.reference)
+                          if (!thermalPrint(res.data)) toast.error('Allow pop-ups to print the receipt.')
+                        })()
+                      }}
+                    >
+                      <Printer className="h-3 w-3" /> Print
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <ReceiptAction icon={Printer} label="Thermal print" onClick={handlePrint} />
             <ReceiptAction icon={FileText} label="PDF" onClick={handlePdf} />
@@ -459,11 +516,85 @@ export function PaymentDialog({ open, onOpenChange }: PaymentDialogProps) {
             </div>
           )}
 
+          {method === 'split' && (
+            <div className="space-y-2 rounded-xl border border-border/70 bg-surface-sunken/60 p-3">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-foreground">Payment tenders</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-[11px]"
+                  onClick={() => setTenders((prev) => [...prev, { method: 'cash', amount: '', bank_reference: '' }])}
+                >
+                  <Plus className="h-3 w-3" /> Add tender
+                </Button>
+              </div>
+              {tenders.map((tender, index) => (
+                <div key={index} className="space-y-2 rounded-lg border border-border/60 bg-surface p-2.5">
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label={`Tender ${index + 1} method`}
+                      value={tender.method}
+                      onChange={(e) => setTenders((prev) => prev.map((t, i) => i === index ? { ...t, method: e.target.value as Tender['method'] } : t))}
+                      className="h-9 rounded-lg border border-input bg-background px-2 text-xs"
+                    >
+                      <option value="cash">Cash</option>
+                      <option value="bank_transfer">Bank transfer</option>
+                      <option value="card">Card</option>
+                      <option value="online">Online</option>
+                    </select>
+                    <Input
+                      aria-label={`Tender ${index + 1} amount`}
+                      type="number"
+                      inputMode="decimal"
+                      placeholder="Amount"
+                      value={tender.amount}
+                      onChange={(e) => setTenders((prev) => prev.map((t, i) => i === index ? { ...t, amount: e.target.value } : t))}
+                      className="h-9 flex-1"
+                    />
+                    {tenders.length > 1 && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-9 px-2 text-muted-foreground"
+                        aria-label={`Remove tender ${index + 1}`}
+                        onClick={() => setTenders((prev) => prev.filter((_, i) => i !== index))}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                  {(tender.method === 'bank_transfer' || tender.method === 'online' || tender.method === 'card') && (
+                    <Input
+                      aria-label={`Tender ${index + 1} reference`}
+                      placeholder="Transaction / bank reference (optional)"
+                      value={tender.bank_reference}
+                      onChange={(e) => setTenders((prev) => prev.map((t, i) => i === index ? { ...t, bank_reference: e.target.value } : t))}
+                      className="h-9"
+                    />
+                  )}
+                </div>
+              ))}
+              {(() => {
+                const allocated = tenders.reduce((s, t) => s + (Number(t.amount) || 0), 0)
+                const remaining = (cart?.total ?? 0) - allocated
+                return (
+                  <p className={cn('text-right font-mono text-[11px]', remaining > 0.01 ? 'text-warning' : 'text-success')}>
+                    {remaining > 0.01 ? `${formatCurrency(remaining)} remaining` : 'Tenders cover the total'}
+                  </p>
+                )
+              })()}
+            </div>
+          )}
+
           <Button
             size="xl"
             className="w-full"
             loading={charge.isPending}
-            disabled={method === 'deposit' && !selectedDeposit}
+            disabled={
+              (method === 'deposit' && !selectedDeposit) ||
+              (method === 'split' && tenders.reduce((s, t) => s + (Number(t.amount) || 0), 0) < (cart?.total ?? 0) - 0.01)
+            }
             onClick={() => charge.mutate()}
           >
             Confirm payment

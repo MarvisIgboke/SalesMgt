@@ -365,6 +365,11 @@ Route::post('/pos/sales/{sale}/receipt', [PosController::class, 'uploadReceipt']
     Route::get('/pos/sales/held', [PosController::class, 'held']);
     Route::post('/pos/sales/resume', [PosController::class, 'resume']);
 Route::get('/pos/receipts/{reference}', [PosController::class, 'receipt']);
+Route::get('/pos/sale-receipts/{receipt}', [PosController::class, 'saleReceipt'])->whereNumber('receipt');
+Route::get('/pos/payments', [PosController::class, 'payments']);
+Route::get('/pos/payments/{payment}', [PosController::class, 'payment'])->whereNumber('payment');
+Route::get('/pos/sales/{sale}/payments', [PosController::class, 'salePayments'])->whereNumber('sale');
+Route::get('/pos/sales/{sale}/receipts', [PosController::class, 'saleReceipts'])->whereNumber('sale');
 
 // Sales management & refunds.
 Route::get('/sales', [SalesController::class, 'index']);

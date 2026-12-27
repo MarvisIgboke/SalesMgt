@@ -27,6 +27,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Select,
   SelectContent,
@@ -47,6 +48,7 @@ import { formatCurrency, formatDateTime, formatNumber, cn } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
 import { SaleDetailSheet } from './sale-detail-view'
 import { ReceiptReprintButtons } from '@/features/pos/receipt-reprint-buttons'
+import { SalePaymentsPanel } from '@/features/pos/sale-payments-panel'
 
 const PAYMENT_METHODS = ['cash', 'bank_transfer', 'card', 'online', 'credit', 'split']
 const STATUSES = ['completed', 'partially_refunded', 'refunded', 'cancelled', 'awaiting_approval']
@@ -178,6 +180,7 @@ export function SalesHistoryPage() {
   const [departmentId, setDepartmentId] = useState('all')
   const [status, setStatus] = useState('all')
   const [selected, setSelected] = useState<number | null>(null)
+  const [view, setView] = useState<'sales' | 'payments'>('sales')
 
   const { data, isFetching, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['sales', { page, search, from, to, repId, method, productId, departmentId, status }],
@@ -284,6 +287,17 @@ export function SalesHistoryPage() {
         </Button>
       </PageHeader>
 
+      <Tabs value={view} onValueChange={(value) => setView(value as 'sales' | 'payments')}>
+        <TabsList>
+          <TabsTrigger value="sales">Sales</TabsTrigger>
+          <TabsTrigger value="payments">Payments</TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      {view === 'payments' ? (
+        <SalePaymentsPanel onViewSale={setSelected} />
+      ) : (
+      <>
       {/* Branch & operational shift ribbon */}
       <Card className="overflow-hidden">
         <CardContent className="space-y-3 p-4">
@@ -601,6 +615,9 @@ export function SalesHistoryPage() {
             </Button>
           </div>
         </div>
+      )}
+
+      </>
       )}
 
       {selected !== null && (

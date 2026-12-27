@@ -20,6 +20,7 @@ class AccountSeeder extends Seeder
         ['code' => '2000', 'name' => 'Liabilities', 'type' => 'liability', 'parent' => null],
         ['code' => '2100', 'name' => 'Accounts Payable', 'type' => 'liability', 'parent' => '2000'],
         ['code' => '2200', 'name' => 'Accrued Expenses', 'type' => 'liability', 'parent' => '2000'],
+        ['code' => '2300', 'name' => 'Customer Deposits', 'type' => 'liability', 'parent' => '2000'],
         ['code' => '3000', 'name' => 'Equity', 'type' => 'equity', 'parent' => null],
         ['code' => '3100', 'name' => "Owner's Capital", 'type' => 'equity', 'parent' => '3000'],
         ['code' => '3200', 'name' => 'Retained Earnings', 'type' => 'equity', 'parent' => '3000'],

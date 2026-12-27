@@ -11,7 +11,7 @@ class CustomerTransaction extends Model
     use BelongsToBusiness;
 
     protected $fillable = [
-        'customer_id', 'business_id', 'customer_session_id', 'invoice_id', 'payment_id',
+        'customer_id', 'business_id', 'customer_session_id', 'invoice_id', 'payment_id', 'pos_payment_id',
         'sale_id', 'reversal_of', 'type', 'description', 'debit', 'credit',
         'balance_after', 'reference', 'created_by',
     ];
@@ -43,6 +43,11 @@ class CustomerTransaction extends Model
     public function payment(): BelongsTo
     {
         return $this->belongsTo(CustomerPayment::class, 'payment_id');
+    }
+
+    public function posPayment(): BelongsTo
+    {
+        return $this->belongsTo(Payment::class, 'pos_payment_id');
     }
 
     public function sale(): BelongsTo

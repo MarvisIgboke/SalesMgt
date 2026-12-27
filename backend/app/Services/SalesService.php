@@ -131,7 +131,7 @@ class SalesService
         ];
 
         if ($detailed) {
-            $sale->loadMissing(['items', 'payments', 'refunds.items', 'history.user', 'approvals']);
+            $sale->loadMissing(['items', 'payments.receipt', 'refunds.items', 'history.user', 'approvals']);
 
             $data['items'] = $sale->items->map(fn (SaleItem $item) => [
                 'id' => $item->id,
@@ -153,8 +153,11 @@ class SalesService
                 'id' => $payment->id,
                 'reference' => $payment->reference,
                 'method' => $payment->method,
+                'source' => $payment->source ?? 'pos_sale',
                 'amount' => (float) $payment->amount,
                 'status' => $payment->status,
+                'receipt_id' => $payment->receipt?->id,
+                'receipt_reference' => $payment->receipt?->reference,
                 'created_at' => $payment->created_at?->toIso8601String(),
             ])->values()->all();
 
@@ -247,6 +250,7 @@ class SalesService
                 };
 
                 $sale->forceFill(['status' => 'cancelled', 'payment_status' => $paymentStatus])->save();
+                app(SalePaymentService::class)->voidForSale($sale);
             } elseif ($from === 'awaiting_approval') {
                 SaleApproval::query()
                     ->where('sale_id', $sale->id)

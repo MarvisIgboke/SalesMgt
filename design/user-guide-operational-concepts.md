@@ -1,4 +1,4 @@
-# User Guide — Vaults, Deposits, Pack Units & GPS Geofence
+# User Guide — Vaults, Deposits, Pack Units, GPS Geofence & POS Payments
 
 A practical guide for day-to-day operations. **Business Admin** has full access to every role and is exempt from branch and GPS restrictions.
 
@@ -81,6 +81,21 @@ Each branch can define a GPS location and allowed radius for attendance and sale
 - Outside the radius → `403 OUTSIDE_BRANCH_RADIUS` with the actual distance and allowed radius; missing GPS → `403 GPS_REQUIRED`.
 - Attendance and sales records store `gps_source = auto`, coordinates and `gps_distance_m` for audit.
 - **Business Admin / Super Admin are exempt** from the geofence and from all role restrictions.
+
+---
+
+## 5. POS Payments & Receipts (`POS / Sales → Sell / Scan`, `Sales History`)
+
+Every payment on a sale has its own **payment record** (`PAY-…`), even when a sale is paid by split tender, customer deposit or credit.
+
+**How it works**
+1. At checkout choose **Cash**, **Bank transfer**, **Card**, **Online**, **Credit**, **Deposit** or **Split**.
+   - For **Split**, add a tender row per method and amount; each tender becomes a separate payment record.
+2. In **verification-only** mode, the sale completes and its payment record(s) are confirmed immediately. In **full-gate** mode, payment records stay **pending** until Finance approves the sale (rejection voids them).
+3. **1 payment → 1 receipt** (`RCP-…`): confirming a payment posts its accounting/ledger entries once and issues a receipt referencing that payment. A sale is **not tied to a receipt** — it is only a nullable reference, so a sale can have multiple payment records and receipts (e.g. split tenders).
+4. **Sales History → Inspect tape** shows each payment record (reference, method, source, status, amount) and lets you reprint its receipt by receipt reference. Existing `GET /pos/receipts/{sale-reference}` resolves to the latest issued receipt for compatibility.
+
+**Accounting per confirmed payment**: Dr Cash (`1100`) / Bank (`1200`) / Customer Deposits (`2300`) / Accounts Receivable (`1300` for credit) → Cr Sales (`4100`). A single sale-level income summary entry is posted once so the accounting dashboard never double-counts split tenders. Pending payments post nothing.
 
 ---
 

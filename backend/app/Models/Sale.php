@@ -44,6 +44,12 @@ class Sale extends Model
         return $this->hasMany(Payment::class);
     }
 
+    /** Receipts that reference this sale (reference-only link, not ownership). */
+    public function receipts(): HasMany
+    {
+        return $this->hasMany(SaleReceipt::class);
+    }
+
     public function refunds(): HasMany
     {
         return $this->hasMany(Refund::class);

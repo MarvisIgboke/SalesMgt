@@ -124,11 +124,54 @@ export interface SaleApproval {
   reason?: string | null
 }
 
+export interface SalePaymentRecord {
+  id: number
+  reference: string
+  sale_id: number | null
+  sale_reference?: string | null
+  customer_id: number | null
+  customer_name?: string | null
+  method: string
+  source: string
+  payment_group_id: number | null
+  customer_deposit_id: number | null
+  amount: number
+  currency: string
+  status: string
+  bank_reference?: string | null
+  notes?: string | null
+  cash_received?: number | null
+  change_due: number
+  receipt_id: number | null
+  receipt_reference?: string | null
+  created_by: number | null
+  confirmed_by: number | null
+  confirmed_at?: string | null
+  created_at?: string | null
+}
+
+export interface SaleReceiptRecord {
+  id: number
+  reference: string
+  payment_id: number
+  payment_reference?: string | null
+  sale_id: number | null
+  sale_reference?: string | null
+  receipt_date?: string | null
+  amount: number
+  method: string
+  currency: string
+  status: string
+  issued_at?: string | null
+  snapshot?: Partial<Receipt> & { payment_reference?: string }
+}
+
 export interface Receipt {
   business_name: string
   branch_name: string
   receipt_number: string
   sale_reference: string
+  payment_reference?: string | null
   customer_name?: string | null
   staff_name: string
   items: CartItem[]
@@ -226,6 +269,28 @@ export const posApi = {
 
   getReceipt: (reference: string) =>
     http.get<ApiEnvelope<Receipt>>(`/pos/receipts/${encodeURIComponent(reference)}`),
+
+  payments: (params?: {
+    sale_id?: number
+    status?: string
+    method?: string
+    from?: string
+    to?: string
+    page?: number
+    per_page?: number
+  }) => http.get<Paginated<SalePaymentRecord>>('/pos/payments', { params }),
+
+  payment: (id: number) =>
+    http.get<ApiEnvelope<SalePaymentRecord>>(`/pos/payments/${id}`),
+
+  salePayments: (saleId: number, params?: { status?: string; page?: number; per_page?: number }) =>
+    http.get<Paginated<SalePaymentRecord>>(`/pos/sales/${saleId}/payments`, { params }),
+
+  saleReceipts: (saleId: number, params?: { page?: number; per_page?: number }) =>
+    http.get<Paginated<SaleReceiptRecord>>(`/pos/sales/${saleId}/receipts`, { params }),
+
+  saleReceipt: (id: number) =>
+    http.get<ApiEnvelope<SaleReceiptRecord>>(`/pos/sale-receipts/${id}`),
 
   holdSale: (payload: CartPayload) =>
     http.post<ApiEnvelope<{ reference: string; held_until: string | null }>>(

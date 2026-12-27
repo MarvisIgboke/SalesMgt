@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\ApiException;
 use App\Models\AuditLog;
+use App\Models\Payment;
 use App\Models\Sale;
+use App\Models\SaleReceipt;
 use App\Services\BranchGeofenceService;
 use App\Services\PosService;
 use App\Support\ApiResponse;
@@ -231,9 +233,62 @@ class PosController extends Controller
     {
         $this->authorize($request, ['sales.view', 'sales.create']);
 
+        $receipt = SaleReceipt::query()->where('reference', $reference)->first();
+        if ($receipt !== null) {
+            return ApiResponse::success($receipt->snapshot ?? []);
+        }
+
         $sale = Sale::query()->where('reference', $reference)->firstOrFail();
 
         return ApiResponse::success($this->pos->receipt($sale));
+    }
+
+    public function saleReceipt(Request $request, int $receipt)
+    {
+        $this->authorize($request, ['sales.view', 'sales.create']);
+
+        $model = SaleReceipt::query()->with(['payment', 'sale'])->findOrFail($receipt);
+
+        return ApiResponse::success($model->present());
+    }
+
+    public function payments(Request $request)
+    {
+        $this->authorize($request, ['sales.view', 'sales.create', 'finance.payment_approve']);
+
+        $paginator = $this->pos->paymentRecords($request->only(['sale_id', 'status', 'method', 'from', 'to']), $this->perPage($request));
+
+        return ApiResponse::paginator($paginator, map: fn (Payment $payment) => $payment->present());
+    }
+
+    public function payment(Request $request, int $payment)
+    {
+        $this->authorize($request, ['sales.view', 'sales.create', 'finance.payment_approve']);
+
+        return ApiResponse::success(Payment::query()->with(['sale', 'customer', 'receipt'])->findOrFail($payment)->present());
+    }
+
+    public function salePayments(Request $request, int $sale)
+    {
+        $this->authorize($request, ['sales.view', 'sales.create', 'finance.payment_approve']);
+
+        $sale = Sale::query()->findOrFail($sale);
+        $paginator = $this->pos->paymentRecords(
+            ['sale_id' => $sale->id] + $request->only(['status', 'method', 'from', 'to']),
+            $this->perPage($request),
+        );
+
+        return ApiResponse::paginator($paginator, map: fn (Payment $payment) => $payment->present());
+    }
+
+    public function saleReceipts(Request $request, int $sale)
+    {
+        $this->authorize($request, ['sales.view', 'sales.create']);
+
+        $sale = Sale::query()->findOrFail($sale);
+        $paginator = $this->pos->receiptRecords($sale, $this->perPage($request));
+
+        return ApiResponse::paginator($paginator, map: fn (SaleReceipt $receipt) => $receipt->present());
     }
 
     public function hold(Request $request)

@@ -14,10 +14,9 @@ use App\Models\ProductBarcode;
 use App\Models\ProductVariant;
 use App\Models\Sale;
 use App\Models\SaleApproval;
+use App\Models\SaleReceipt;
 use App\Models\StockBatch;
 use App\Models\User;
-use App\Support\ReferenceGenerator;
-use App\Support\ReceiptSettings;
 use App\Support\TenantContext;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -26,12 +25,12 @@ class PosService
 {
     public function __construct(
         private readonly InventoryService $inventory,
-        private readonly CustomerLedgerService $ledger,
         private readonly RiskService $risk,
         private readonly SaleSessionService $saleSessions,
         private readonly ShiftService $shifts,
         private readonly FinanceApprovalService $finance,
-        private readonly CustomerDepositService $deposits,
+        private readonly SalePaymentService $salePayments,
+        private readonly SaleReceiptService $saleReceipts,
     ) {
     }
 
@@ -713,8 +712,8 @@ class PosService
                 'tax_total' => $cart->tax_total,
                 'total' => $total,
                 'currency' => $cart->currency,
-                'payment_status' => $deferFinalization ? 'pending' : ($method === 'credit' ? 'credit' : 'paid'),
-                'paid_amount' => $deferFinalization ? 0 : ($method === 'credit' ? 0 : $total),
+                'payment_status' => 'pending',
+                'paid_amount' => 0,
                 'change_due' => 0,
                 'requires_approval' => $deferFinalization,
                 'approval_state' => [
@@ -732,6 +731,8 @@ class PosService
                 foreach ($items as $line) {
                     $sale->items()->create($this->baseSaleItemAttributes($line, 0));
                 }
+
+                $this->salePayments->createPending($sale, $method, $input, $user, $clientRequestId);
 
                 SaleApproval::create([
                     'sale_id' => $sale->id,
@@ -754,7 +755,7 @@ class PosService
 
                 return [
                     'status' => 'awaiting_verification',
-                    'sale' => $sale->fresh(['items', 'customer', 'branch', 'user']),
+                    'sale' => $sale->fresh(['items', 'customer', 'branch', 'user', 'payments']),
                     'message' => 'This sale is awaiting finance verification.',
                 ];
             }
@@ -774,8 +775,12 @@ class PosService
                 $sale->items()->create($this->baseSaleItemAttributes($line, $quantity > 0 ? round($cost / $quantity, 2) : 0));
             }
 
-            $paymentStatus = $this->settle($sale, $method, $input, $total, $user, $customer);
-            $sale->forceFill(['payment_status' => $paymentStatus, 'paid_amount' => $method === 'credit' ? 0 : $total])->save();
+            $this->salePayments->createPending($sale, $method, $input, $user, $clientRequestId);
+            $sale->change_due = $method === 'cash'
+                ? round(((float) ($input['cash_received'] ?? $total)) - $total, 2)
+                : 0;
+            $sale->save();
+            $this->salePayments->confirmForSale($sale, $user, $method);
 
             $this->finance->request(
                 $user,
@@ -791,7 +796,7 @@ class PosService
 
             return [
                 'status' => 'completed',
-                'sale' => $sale->fresh(['items', 'customer', 'branch', 'user', 'payments']),
+                'sale' => $sale->fresh(['items', 'customer', 'branch', 'user', 'payments.receipt']),
                 'message' => 'Sale completed. Awaiting finance verification.',
             ];
         });
@@ -887,132 +892,32 @@ class PosService
         ];
     }
 
-    private function settle(Sale $sale, string $method, array $input, float $total, User $user, ?Customer $customer): string
-    {
-        if ($method === 'deposit') {
-            $deposit = isset($input['customer_deposit_id'])
-                ? \App\Models\CustomerDeposit::query()->find((int) $input['customer_deposit_id'])
-                : null;
-            if ($deposit === null || (int) $deposit->customer_id !== (int) $sale->customer_id) {
-                throw new ApiException('INVALID_DEPOSIT', 'Select a deposit belonging to this customer.', 422);
-            }
-            $this->deposits->applyToSale($user, $deposit, $sale);
-
-            return 'paid';
-        }
-
-        if ($method === 'credit') {
-            $this->ledger->charge($customer, $total, 'Credit sale '.$sale->reference, $sale->reference, 'charge');
-
-            return 'credit';
-        }
-
-        $base = [
-            'business_id' => TenantContext::businessId(),
-            'branch_id' => $sale->branch_id,
-            'sale_id' => $sale->id,
-            'customer_id' => $sale->customer_id,
-            'reference' => ReferenceGenerator::make('PAY'),
-            'status' => 'confirmed',
-            'client_request_id' => $sale->client_request_id,
-            'created_by' => $user->id,
-            'confirmed_by' => $user->id,
-            'confirmed_at' => now(),
-        ];
-
-        if ($method === 'split') {
-            $split = $input['split'] ?? [];
-            $splitTotal = array_sum(array_map(fn ($part) => (float) ($part['amount'] ?? 0), $split));
-            if ($splitTotal < $total) {
-                throw new ApiException('insufficient_payment', 'Split payments do not cover the sale total.', 422);
-            }
-
-            Payment::create($base + ['method' => 'split', 'amount' => $total, 'split' => $split]);
-
-            return 'paid';
-        }
-
-        if ($method === 'cash') {
-            $cashReceived = isset($input['cash_received']) ? (float) $input['cash_received'] : $total;
-            if ($cashReceived < $total) {
-                throw new ApiException('insufficient_payment', 'Cash received is less than the amount due.', 422);
-            }
-
-            $change = round($cashReceived - $total, 2);
-            Payment::create($base + ['method' => 'cash', 'amount' => $total, 'cash_received' => $cashReceived, 'change_due' => $change]);
-            $sale->forceFill(['change_due' => $change])->save();
-
-            return 'paid';
-        }
-
-        Payment::create($base + ['method' => $method, 'amount' => $total, 'bank_reference' => $input['bank_reference'] ?? null]);
-
-        return 'paid';
-    }
-
+    /** Compatibility receipt preview for a sale (latest issued receipt, else pending preview). */
     public function receipt(Sale $sale): array
     {
-        $sale->loadMissing(['items', 'customer', 'branch.business', 'user', 'payments']);
+        return $this->saleReceipts->previewForSale($sale);
+    }
 
-        $items = $sale->items->map(fn ($item) => [
-            'id' => $item->id,
-            'product_id' => $item->product_id,
-            'variant_id' => $item->variant_id,
-            'product_name' => $item->name,
-            'variant_name' => $item->variant_name,
-            'sku' => $item->sku ?? '',
-            'quantity' => (float) $item->quantity,
-            'unit_price' => (float) $item->unit_price,
-            'discount' => (float) $item->discount,
-            'tax' => (float) $item->tax,
-            'line_total' => (float) $item->line_total,
-            'stock_qty' => 0,
-            'stock_warning' => null,
-            'expiry_warning' => null,
-            'requires_approval' => false,
-            'approval_reasons' => [],
-        ])->values()->all();
+    public function paymentRecords(array $filters, int $perPage = 15): \Illuminate\Contracts\Pagination\LengthAwarePaginator
+    {
+        return Payment::query()
+            ->with(['sale', 'customer', 'receipt'])
+            ->when(! empty($filters['sale_id']), fn ($q) => $q->where('sale_id', (int) $filters['sale_id']))
+            ->when(! empty($filters['status']), fn ($q) => $q->where('status', $filters['status']))
+            ->when(! empty($filters['method']), fn ($q) => $q->where('method', $filters['method']))
+            ->when(! empty($filters['from']), fn ($q) => $q->whereDate('created_at', '>=', $filters['from']))
+            ->when(! empty($filters['to']), fn ($q) => $q->whereDate('created_at', '<=', $filters['to']))
+            ->orderByDesc('id')
+            ->paginate($perPage);
+    }
 
-        $paymentMethods = $sale->payments->map(fn (Payment $payment) => [
-            'method' => $payment->method,
-            'amount' => (float) $payment->amount,
-        ])->values()->all();
-
-        if ($paymentMethods === []) {
-            $paymentMethods[] = ['method' => $sale->payment_status === 'credit' ? 'credit' : 'cash', 'amount' => (float) $sale->total];
-        }
-
-        $business = $sale->branch?->business;
-
-        $config = ReceiptSettings::resolve($sale->branch_id);
-
-        if ($business !== null) {
-            $config = ReceiptSettings::effective($config, $business, $sale->branch);
-            $config['currency'] = $business->currency;
-        }
-
-        return [
-            'business_name' => $sale->branch?->business?->name ?? 'Business',
-            'branch_name' => $sale->branch?->name ?? 'Branch',
-            'receipt_number' => 'RCP-'.str_pad((string) $sale->id, 6, '0', STR_PAD_LEFT),
-            'sale_reference' => $sale->reference,
-            'customer_name' => $sale->customer?->name,
-            'staff_name' => $sale->user?->name ?? 'Staff',
-            'items' => $items,
-            'subtotal' => (float) $sale->subtotal,
-            'discount_total' => (float) $sale->discount_total,
-            'tax_total' => (float) $sale->tax_total,
-            'total' => (float) $sale->total,
-            'amount_paid' => (float) $sale->paid_amount,
-            'change_due' => (float) $sale->change_due,
-            'payment_status' => $sale->payment_status,
-            'payment_methods' => $paymentMethods,
-            'created_at' => $sale->created_at?->toIso8601String(),
-            'config' => $config,
-            'qr_verification' => [
-                'payload' => implode('|', [$sale->reference, number_format((float) $sale->total, 2, '.', ''), substr(sha1($sale->reference.'|'.$sale->id), 0, 12)]),
-            ],
-        ];
+    public function receiptRecords(Sale $sale, int $perPage = 15): \Illuminate\Contracts\Pagination\LengthAwarePaginator
+    {
+        return SaleReceipt::query()
+            ->where('sale_id', $sale->id)
+            ->with(['payment', 'sale'])
+            ->orderByDesc('id')
+            ->paginate($perPage);
     }
 
     private function recompute(PosCart $cart): void

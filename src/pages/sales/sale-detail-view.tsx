@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { RotateCcw, XCircle } from 'lucide-react'
+import { Printer, RotateCcw, XCircle } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -26,6 +26,8 @@ import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { StatusBadge } from '@/components/common/status-badge'
 import { salesApi, type SaleDetail } from '@/lib/api/endpoints/sales'
+import { posApi } from '@/lib/api/endpoints/pos'
+import { thermalPrint } from '@/features/pos/receipt-actions'
 import { usePermissions } from '@/lib/use-permissions'
 import { formatCurrency, formatDateTime } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
@@ -161,13 +163,35 @@ export function SaleDetailBody({ saleId }: { saleId: number }) {
               </p>
               <div className="space-y-1.5">
                 {sale.payments.map((payment) => (
-                  <div key={payment.id} className="flex items-center justify-between text-sm">
-                    <span className="capitalize text-muted-foreground">
-                      {payment.method.replace(/_/g, ' ')}
-                    </span>
-                    <span className="tabular-nums text-foreground">
-                      {formatCurrency(payment.amount, sale.currency)}
-                    </span>
+                  <div key={payment.id} className="space-y-1 rounded-lg border border-border/60 bg-surface-sunken/50 px-3 py-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-semibold text-primary">{payment.reference}</span>
+                      <span className="tabular-nums font-bold text-foreground">
+                        {formatCurrency(payment.amount, sale.currency)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
+                      <span className="capitalize">
+                        {payment.method.replace(/_/g, ' ')}
+                        {payment.source && payment.source !== 'pos_sale' ? ` · ${payment.source.replace(/_/g, ' ')}` : ''}
+                        {' · '}
+                        <span className={payment.status === 'confirmed' ? 'text-success' : payment.status === 'pending' ? 'text-warning' : 'text-destructive'}>
+                          {payment.status}
+                        </span>
+                      </span>
+                      {payment.receipt_reference && (
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1 font-mono text-[10px] text-primary hover:underline"
+                          onClick={() => void (async () => {
+                            const res = await posApi.getReceipt(payment.receipt_reference!)
+                            if (!thermalPrint(res.data)) toast.error('Allow pop-ups to print the receipt.')
+                          })()}
+                        >
+                          <Printer className="h-3 w-3" /> {payment.receipt_reference}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>

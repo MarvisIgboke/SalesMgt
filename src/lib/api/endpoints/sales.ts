@@ -55,8 +55,11 @@ export interface SalePayment {
   id: number
   reference?: string | null
   method: string
+  source?: string
   amount: number
   status: string
+  receipt_id?: number | null
+  receipt_reference?: string | null
   created_at: string
 }
 

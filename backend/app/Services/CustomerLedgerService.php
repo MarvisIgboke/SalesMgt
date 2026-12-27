@@ -45,6 +45,7 @@ class CustomerLedgerService
         ?int $saleId = null,
         ?int $sessionId = null,
         ?int $invoiceId = null,
+        ?int $posPaymentId = null,
     ): CustomerTransaction {
         $amount = round($amount, 2);
 
@@ -52,7 +53,7 @@ class CustomerLedgerService
             throw new ApiException('INVALID_AMOUNT', 'The charge amount must be greater than zero.', 422);
         }
 
-        return DB::transaction(function () use ($customer, $amount, $description, $reference, $type, $saleId, $sessionId, $invoiceId) {
+        return DB::transaction(function () use ($customer, $amount, $description, $reference, $type, $saleId, $sessionId, $invoiceId, $posPaymentId) {
             $account = $this->lockAccount($customer);
             $account->balance = round((float) $account->balance + $amount, 2);
             $account->save();
@@ -62,6 +63,7 @@ class CustomerLedgerService
                 'business_id' => TenantContext::businessId(),
                 'customer_session_id' => $sessionId,
                 'invoice_id' => $invoiceId,
+                'pos_payment_id' => $posPaymentId,
                 'sale_id' => $saleId,
                 'type' => $type,
                 'description' => $description,

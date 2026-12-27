@@ -10,13 +10,11 @@ use App\Models\ExpenseApproval;
 use App\Models\FinanceApproval;
 use App\Models\Income;
 use App\Models\Notification;
-use App\Models\Payment;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleSession;
 use App\Models\Shift;
 use App\Models\User;
-use App\Support\ReferenceGenerator;
 use App\Support\TenantContext;
 use Illuminate\Support\Facades\DB;
 
@@ -214,34 +212,10 @@ class FinanceApprovalService
                 $item->forceFill(['cost_price' => round($cost, 2)])->save();
             }
 
-            if ($method === 'deposit') {
-                $depositId = $approval->new_values['customer_deposit_id']
-                    ?? ($sale->approval_state['customer_deposit_id'] ?? null);
-                $deposit = $depositId === null
-                    ? null
-                    : \App\Models\CustomerDeposit::query()->find((int) $depositId);
-                if ($deposit === null) {
-                    throw new ApiException('INVALID_DEPOSIT', 'The selected customer deposit no longer exists.', 422);
-                }
-                app(CustomerDepositService::class)->applyToSale($approver, $deposit, $sale);
-            } elseif ($method === 'credit' && $sale->customer !== null) {
-                $this->ledger->charge($sale->customer, (float) $sale->total, 'Credit sale '.$sale->reference, $sale->reference);
-            } else {
-                Payment::create([
-                    'business_id' => $sale->business_id,
-                    'branch_id' => $sale->branch_id,
-                    'sale_id' => $sale->id,
-                    'customer_id' => $sale->customer_id,
-                    'reference' => ReferenceGenerator::make('PAY'),
-                    'method' => $method === 'split' ? 'cash' : $method,
-                    'amount' => (float) $sale->total,
-                    'status' => 'confirmed',
-                    'created_by' => $approver->id,
-                    'confirmed_by' => $approver->id,
-                    'confirmed_at' => now(),
-                ]);
-            }
         }
+
+        // Confirm each pending payment record; posting and receipts happen once per payment.
+        app(SalePaymentService::class)->confirmForSale($sale, $approver, $method);
 
         $state = $sale->approval_state ?? [];
         $state['status'] = 'approved';
@@ -250,26 +224,8 @@ class FinanceApprovalService
         $sale->forceFill([
             'status' => self::isFullGate() ? 'verified' : 'completed',
             'verification_status' => 'verified',
-            'payment_status' => $method === 'credit' ? 'credit' : 'paid',
-            'paid_amount' => $method === 'credit' ? 0 : (float) $sale->total,
             'approval_state' => $state,
         ])->save();
-
-        app(IncomeService::class)->postSaleIncome($sale, $approver->id);
-
-        $debit = $this->journal->accountByCode($method === 'credit' ? '1300' : '1100');
-        $sales = $this->journal->accountByCode('4100');
-        if ($debit !== null && $sales !== null) {
-            $this->journal->postForSource(
-                $approver,
-                'sale',
-                (int) $sale->id,
-                'Sale '.$sale->reference,
-                $sale->created_at?->toDateString() ?? now()->toDateString(),
-                $this->journal->accountLines($debit, $sales, (float) $sale->total, 'Sale '.$sale->reference),
-                $sale->branch_id === null ? null : (int) $sale->branch_id,
-            );
-        }
     }
 
     private function finalizeExpense(FinanceApproval $approval, User $approver): void
@@ -345,6 +301,7 @@ class FinanceApprovalService
                     'payment_status' => 'cancelled',
                     'approval_state' => $state,
                 ])->save();
+                app(SalePaymentService::class)->voidForSale($sale);
                 break;
             case 'expense':
                 \App\Models\Expense::query()->whereKey($approval->subject_id)->update(['status' => 'rejected']);

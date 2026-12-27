@@ -22,6 +22,7 @@ class CustomerDepositService
         private readonly CustomerReceiptService $receipts,
         private readonly CustomerLedgerService $ledger,
         private readonly AccountingService $accounting,
+        private readonly JournalService $journal,
     ) {
     }
 
@@ -160,14 +161,14 @@ class CustomerDepositService
     }
 
     /** Explicit POS checkout payment funded by a customer deposit (no AR charge). */
-    public function applyToSale(User $user, CustomerDeposit $deposit, Sale $sale): CustomerDepositLedgerEntry
+    public function applyToSale(User $user, CustomerDeposit $deposit, Sale $sale, ?\App\Models\Payment $payment = null): CustomerDepositLedgerEntry
     {
         $total = round((float) $sale->total, 2);
         if ($total <= 0 || (int) $sale->customer_id !== (int) $deposit->customer_id) {
             throw new ApiException('INVALID_SALE', 'This sale cannot be paid from the selected deposit.', 422);
         }
 
-        return DB::transaction(function () use ($user, $deposit, $sale, $total) {
+        return DB::transaction(function () use ($user, $deposit, $sale, $total, $payment) {
             $locked = CustomerDeposit::query()->whereKey($deposit->id)->lockForUpdate()->firstOrFail();
             if ($total > (float) $locked->available_balance + 0.001) {
                 throw new ApiException('INSUFFICIENT_DEPOSIT', 'Deposit balance is not enough to cover this sale.', 422);
@@ -199,8 +200,25 @@ class CustomerDepositService
 
 
             $branchId = $locked->branch_id === null ? null : (int) $locked->branch_id;
-            $this->postJournal('debit', 'liability', 'Customer Deposits', $reference, $total, 'customer_deposit_deduction', (int) $entry->id, $branchId, $user);
-            $this->postJournal('credit', 'income', 'Sales', $reference, $total, 'customer_deposit_deduction_income', (int) $entry->id, $branchId, $user);
+            if ($payment !== null) {
+                $salesAccount = $this->journal->accountByCode('4100');
+                $depositAccount = $this->journal->accountByCode('2300')
+                    ?? $this->journal->accountByCode('2100');
+                if ($depositAccount !== null && $salesAccount !== null) {
+                    $this->journal->postForSource(
+                        $user,
+                        'payment',
+                        (int) $payment->id,
+                        'Payment '.$payment->reference.' · Deposit applied to '.$sale->reference,
+                        $sale->created_at?->toDateString() ?? now()->toDateString(),
+                        $this->journal->accountLines($depositAccount, $salesAccount, $total, 'Deposit applied to '.$sale->reference),
+                        $branchId,
+                    );
+                }
+            } else {
+                $this->postJournal('debit', 'liability', 'Customer Deposits', $reference, $total, 'customer_deposit_deduction', (int) $entry->id, $branchId, $user);
+                $this->postJournal('credit', 'income', 'Sales', $reference, $total, 'customer_deposit_deduction_income', (int) $entry->id, $branchId, $user);
+            }
 
             AuditLog::record('customer.deposit_applied', 'customer_deposit', (int) $locked->id, [
                 'reference' => $locked->reference,
