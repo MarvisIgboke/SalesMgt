@@ -139,6 +139,7 @@ export const salesApi = {
     id: number,
     input: {
       reason?: string
+      type?: 'refund_to_customer' | 'charge_customer'
       items: Array<{ sale_item_id: number; quantity: number }>
     },
   ) => http.post<ApiEnvelope<{ refund: SaleRefund; sale: SaleDetail }>>(`/sales/${id}/refund`, input),

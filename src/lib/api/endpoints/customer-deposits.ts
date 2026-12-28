@@ -87,6 +87,9 @@ export const customerDepositApi = {
       input,
     ),
 
+  issueReceipt: (id: number) =>
+    http.post<ApiEnvelope<{ id: number; reference: string }>>(`/customer-deposits/${id}/receipt`),
+
   ledger: (params?: {
     customer_deposit_id?: number
     customer_id?: number

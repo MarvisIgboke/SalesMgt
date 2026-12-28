@@ -1,13 +1,18 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowRight, Plus, Users } from 'lucide-react'
-import { PageHeader } from '@/components/common/page-header'
+import {
+  Activity, ArrowUpRight, BookOpen, CalendarClock, Download, Plus, Search, Users, Wallet,
+} from 'lucide-react'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { StatusBadge } from '@/components/common/status-badge'
-import { CardList, ListCard, LIST_PAGE_SIZE } from '@/components/common/card-list'
+import { ViewSwitch } from '@/components/common/view-switch'
+import { CardActions } from '@/components/common/card-actions'
+import { LIST_PAGE_SIZE } from '@/components/common/card-list'
+import { CustomerStatCards } from '@/features/customers/customer-stat-cards'
+import { CustomerSessionsTable } from '@/features/customers/customers-tables'
 import { Pagination } from '@/components/common/pagination'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -22,7 +27,7 @@ import { departmentsApi } from '@/lib/api/endpoints/departments'
 import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
-import { cn, formatCurrency, formatDateTime, formatNumber } from '@/lib/utils'
+import { cn, formatCurrency, formatDate, formatNumber, initials } from '@/lib/utils'
 
 export function CustomerSessionsPage() {
   const navigate = useNavigate()
@@ -33,6 +38,8 @@ export function CustomerSessionsPage() {
 
   const [page, setPage] = useState(1)
   const [status, setStatus] = useState('')
+  const [term, setTerm] = useState('')
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
   const [customerId, setCustomerId] = useState(params.get('customer_id') ?? '')
   const [open, setOpen] = useState(params.get('new') === '1')
   const [newCustomer, setNewCustomer] = useState(params.get('customer_id') ?? '')
@@ -85,25 +92,48 @@ export function CustomerSessionsPage() {
   })
 
   const rows = sessions.data?.data ?? []
-  const openCount = rows.filter((row) => row.status === 'open').length
+  const visibleRows = rows.filter((row) => {
+    if (!term) return true
+    return [row.reference, row.title ?? '', row.customer_name ?? '', row.status]
+      .some((value) => (value ?? '').toLowerCase().includes(term))
+  })
+  const total = sessions.data?.meta?.total ?? rows.length
 
   return (
     <div className="animate-fade-in space-y-4">
-      <PageHeader
-        title="Customer Sessions"
-        description="Group every sale and payment for a customer into one reviewable window."
-      >
-        {canOpen && (
-          <Button size="sm" onClick={() => setOpen(true)}>
-            <Plus className="h-4 w-4" /> Open session
-          </Button>
-        )}
-      </PageHeader>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary/12 text-primary ring-1 ring-primary/20">
+              <CalendarClock className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-semibold tracking-tight text-foreground">Customer Sessions</h2>
+                <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
+                  {formatNumber(total)}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Date-range groups of customer sales, payments, deposits and refunds
+              </p>
+            </div>
+          </div>
+          {canOpen && (
+            <Button size="sm" onClick={() => setOpen(true)}>
+              <Plus className="h-4 w-4" /> Open session
+            </Button>
+          )}
+        </div>
 
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3">
-        <MiniStat label="Shown" value={formatNumber(sessions.data?.meta?.total ?? rows.length)} />
-        <MiniStat label="Open here" value={formatNumber(openCount)} tone="text-success" />
-        <MiniStat label="Page size" value={`${LIST_PAGE_SIZE}`} />
+        <CustomerStatCards
+          stats={[
+            { label: 'Total Sessions', value: formatNumber(total), icon: CalendarClock, tone: 'text-primary' },
+            { label: 'Total Opened Sessions', value: formatNumber(rows.filter((r) => r.status === 'open').length), icon: Activity, tone: 'text-success' },
+            { label: 'Total Session Amount', value: formatCurrency(rows.reduce((s, r) => s + Number(r.total_sales ?? 0), 0)), icon: Wallet, tone: 'text-info' },
+            { label: 'Total Closed Sessions', value: formatNumber(rows.filter((r) => r.status === 'closed').length), icon: BookOpen, tone: 'text-muted-foreground' },
+          ]}
+        />
       </div>
 
       <Card>
@@ -134,48 +164,134 @@ export function CustomerSessionsPage() {
               <option value="cancelled">Cancelled</option>
             </select>
           </div>
+          <div className="relative min-w-52 flex-1">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={term}
+              onChange={(e) => setTerm(e.target.value)}
+              placeholder="Search sessions…"
+              className="h-9 pl-9"
+            />
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={visibleRows.length === 0}
+            onClick={() => {
+              const lines = [
+                'Reference,Customer,Branch,Opened,Sales,Payments,Tx,Net',
+                ...visibleRows.map((s) => [
+                  s.reference, s.customer_name ?? '', s.branch_name ?? '', s.opened_at,
+                  formatNumber(s.total_sales), formatNumber(s.total_payments), formatNumber(s.total_transactions), formatCurrency(s.net_position),
+                ].join(',')),
+              ]
+              const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' })
+              const url = URL.createObjectURL(blob)
+              const anchor = document.createElement('a')
+              anchor.href = url
+              anchor.download = 'customer-sessions.csv'
+              anchor.click()
+              URL.revokeObjectURL(url)
+            }}
+          >
+            <Download className="h-3.5 w-3.5" /> Export
+          </Button>
+          <ViewSwitch value={viewMode} onChange={setViewMode} />
         </CardContent>
       </Card>
 
       {sessions.isLoading && <LoadingState rows={4} />}
       {sessions.isError && <ErrorState error={sessions.error} onRetry={() => sessions.refetch()} />}
-      {!sessions.isLoading && rows.length === 0 && (
-        <EmptyState title="No sessions" description="Open a session to start grouping a customer's transactions." icon={<Users className="h-6 w-6" />} />
+      {!sessions.isLoading && !sessions.isError && visibleRows.length === 0 && (
+        <EmptyState
+          title={rows.length === 0 ? 'No sessions' : 'No matching sessions'}
+          description={rows.length === 0 ? "Open a session to start grouping a customer's transactions." : 'Try a different search or filter.'}
+          icon={<Users className="h-6 w-6" />}
+        />
       )}
 
-      <CardList>
-        {rows.map((session) => (
-          <ListCard
-            key={session.id}
-            title={
-              <button
-                type="button"
-                className="text-left hover:text-primary hover:underline"
-                onClick={() => navigate(`/customers/sessions/${session.id}`)}
-              >
-                {session.title || session.reference}
-              </button>
-            }
-            subtitle={`${session.customer_name ?? 'Customer'} · ${session.reference}`}
-            meta={<StatusBadge status={session.status} />}
-            fields={[
-              { label: 'Branch', value: session.branch_name ?? 'All branches' },
-              { label: 'Opened', value: formatDateTime(session.opened_at) },
-              { label: 'Transactions', value: formatNumber(session.total_transactions), mono: true },
-              { label: 'Net', value: formatCurrency(session.net_position), mono: true },
-              ...(session.sale_limit != null ? [{ label: 'Sale limit', value: formatCurrency(session.sale_limit), mono: true }] : []),
-              ...((session.allowed_department_ids?.length ?? 0) > 0
-                ? [{ label: 'Departments', value: `${session.allowed_department_ids?.length} allowed`, mono: true }]
-                : []),
-            ]}
-            actions={
-              <Button variant="ghost" size="sm" onClick={() => navigate(`/customers/sessions/${session.id}`)}>
-                Open <ArrowRight className="h-3.5 w-3.5" />
-              </Button>
-            }
+      {!sessions.isLoading && !sessions.isError && visibleRows.length > 0 && (
+        viewMode === 'table' ? (
+          <CustomerSessionsTable
+            rows={visibleRows}
+            onOpen={(id) => navigate(`/customers/sessions/${id}`)}
+            onLedger={(customerId) => navigate(`/customers/ledger?customer_id=${customerId}&group=session`)}
+            onCustomerSessions={(customerId) => navigate(`/customers/sessions?customer_id=${customerId}`)}
           />
-        ))}
-      </CardList>
+        ) : (
+          <div className="grid gap-3 lg:grid-cols-2">
+            {visibleRows.map((session) => (
+              <div
+                key={session.id}
+                className="relative overflow-hidden rounded-2xl border border-border/80 bg-surface-elevated p-4 pl-5 shadow-[0_14px_40px_-28px_rgba(0,0,0,0.45)]"
+              >
+                <span
+                  className={cn(
+                    'absolute inset-y-0 left-0 w-1',
+                    session.status === 'open'
+                      ? 'bg-gradient-to-b from-success via-primary to-info'
+                      : 'bg-gradient-to-b from-primary via-info to-muted-foreground',
+                  )}
+                  aria-hidden
+                />
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/12 font-mono text-xs font-bold text-primary ring-1 ring-primary/20">
+                      {initials(session.customer_name ?? 'CS')}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/customers/sessions/${session.id}`)}
+                          className="truncate text-left font-mono text-xs font-bold text-primary hover:underline"
+                        >
+                          {session.title || session.reference}
+                        </button>
+                        <StatusBadge status={session.status} />
+                      </div>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {session.customer_name ?? 'Customer'} · {session.reference}
+                      </p>
+                      <p className="font-mono text-[10px] text-muted-foreground">
+                        {formatDate(session.opened_at)} → {session.closed_at ? formatDate(session.closed_at) : 'Open'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Net position</p>
+                    <p className={cn('mt-0.5 font-mono text-sm font-extrabold', session.net_position < 0 ? 'text-warning' : 'text-success')}>
+                      {formatCurrency(session.net_position)}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-3 grid grid-cols-4 divide-x divide-border/60 rounded-xl border border-border/60 bg-surface-sunken/60 px-2 py-2.5">
+                  {[
+                    { label: 'Sales', value: formatNumber(session.total_sales) },
+                    { label: 'Payments', value: formatNumber(session.total_payments) },
+                    { label: 'Tx', value: formatNumber(session.total_transactions) },
+                    { label: 'Opened by', value: session.opened_by_name?.split(' ')[0] ?? '—' },
+                  ].map((metric) => (
+                    <div key={metric.label} className="min-w-0 px-2 text-center">
+                      <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{metric.label}</p>
+                      <p className="mt-0.5 truncate font-mono text-xs font-bold">{metric.value}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-3 flex justify-end border-t border-border/60 pt-3">
+                  <CardActions
+                    actions={[
+                      { label: 'Open', icon: <ArrowUpRight className="h-3.5 w-3.5" />, onClick: () => navigate(`/customers/sessions/${session.id}`) },
+                      { label: 'Customer sessions', icon: <CalendarClock className="h-3.5 w-3.5" />, onClick: () => navigate(`/customers/sessions?customer_id=${session.customer_id}`) },
+                      { label: 'Ledger', icon: <BookOpen className="h-3.5 w-3.5" />, onClick: () => navigate(`/customers/ledger?customer_id=${session.customer_id}&group=session`) },
+                    ]}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      )}
 
       <Pagination
         page={page}
@@ -256,15 +372,6 @@ export function CustomerSessionsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  )
-}
-
-function MiniStat({ label, value, tone }: { label: string; value: string; tone?: string }) {
-  return (
-    <div className="rounded-2xl border border-border bg-surface-elevated p-3.5">
-      <p className={cn('font-mono text-[9px] uppercase tracking-wider text-muted-foreground', tone)}>{label}</p>
-      <p className={cn('mt-1 font-mono text-sm font-bold', tone ?? 'text-foreground')}>{value}</p>
     </div>
   )
 }

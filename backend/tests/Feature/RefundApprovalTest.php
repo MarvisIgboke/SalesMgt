@@ -34,6 +34,7 @@ class RefundApprovalTest extends TestCase
         ])->assertOk();
 
         $requested->assertJsonPath('data.refund.status', 'pending')
+            ->assertJsonPath('data.refund.type', 'refund_to_customer')
             ->assertJsonPath('data.sale.status', 'completed');
         $this->assertSame(6.0, $this->balanceFor($product, $branch));
         $this->assertSame('pending', Refund::query()->findOrFail($requested->json('data.refund.id'))->status);
@@ -54,6 +55,31 @@ class RefundApprovalTest extends TestCase
 
         $this->postJson("/api/v1/finance/requests/{$approval->id}/decide", ['decision' => 'approved'])
             ->assertStatus(422);
+    }
+
+    public function test_debit_customer_charge_type_waits_for_finance_and_leaves_stock_untouched(): void
+    {
+        [$admin, $branch, $product, $saleId, $saleItemId] = $this->completedCashSale();
+
+        $requested = $this->postJson("/api/v1/sales/{$saleId}/refund", [
+            'type' => 'charge_customer',
+            'reason' => 'Additional charge',
+            'items' => [['sale_item_id' => $saleItemId, 'quantity' => 1]],
+        ])->assertOk();
+        $requested->assertJsonPath('data.refund.type', 'charge_customer')
+            ->assertJsonPath('data.refund.status', 'pending');
+
+        $approval = FinanceApproval::query()
+            ->where('subject_type', 'refund')
+            ->where('subject_id', $requested->json('data.refund.id'))
+            ->firstOrFail();
+
+        $this->postJson("/api/v1/finance/requests/{$approval->id}/decide", ['decision' => 'approved'])
+            ->assertOk();
+
+        $this->assertSame('completed', Refund::query()->findOrFail($approval->subject_id)->status);
+        $this->assertSame('completed', $this->saleStatus($saleId));
+        $this->assertSame(6.0, $this->balanceFor($product, $branch));
     }
 
     public function test_finance_rejection_leaves_sale_and_stock_untouched(): void

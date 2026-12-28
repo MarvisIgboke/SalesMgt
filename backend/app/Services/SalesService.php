@@ -4,6 +4,10 @@ namespace App\Services;
 
 use App\Exceptions\ApiException;
 use App\Models\AuditLog;
+use App\Models\CustomerDeposit;
+use App\Models\CustomerDepositLedgerEntry;
+use App\Models\CustomerSession;
+use App\Models\CustomerSessionItem;
 use App\Models\Refund;
 use App\Models\RefundItem;
 use App\Models\Sale;
@@ -274,6 +278,12 @@ class SalesService
 
             $this->recordStatus($sale, $from, 'cancelled', $userId, $reason);
 
+            \App\Models\CustomerSessionItem::query()
+                ->where('source_type', 'sale')
+                ->where('source_id', $sale->id)
+                ->delete();
+            $sale->forceFill(['customer_session_id' => null])->save();
+
             return $sale->fresh(['items', 'customer', 'branch', 'user', 'payments', 'refunds', 'history']);
         });
     }
@@ -282,10 +292,14 @@ class SalesService
      * @param  array<int, array{sale_item_id: int, quantity: float|int}>  $lines
      * @return array{refund: Refund, sale: Sale}
      */
-    public function refund(Sale $sale, array $lines, ?string $reason, int $userId): array
+    public function refund(Sale $sale, array $lines, ?string $reason, int $userId, string $type = 'refund_to_customer'): array
     {
         if (! in_array($sale->status, ['completed', 'verified', 'partially_refunded'], true)) {
             throw new ApiException('invalid_state', 'Only completed sales can be refunded.', 422);
+        }
+
+        if (! in_array($type, ['refund_to_customer', 'charge_customer'], true)) {
+            throw new ApiException('validation_error', 'Unsupported Debit Customer type.', 422);
         }
 
         $sale->loadMissing(['items', 'customer.account']);
@@ -326,13 +340,14 @@ class SalesService
 
         $total = round($total, 2);
 
-        return DB::transaction(function () use ($sale, $prepared, $total, $reason, $userId) {
+        return DB::transaction(function () use ($sale, $prepared, $total, $reason, $userId, $type) {
             $refund = Refund::create([
                 'business_id' => $sale->business_id,
                 'branch_id' => $sale->branch_id,
                 'sale_id' => $sale->id,
                 'reference' => ReferenceGenerator::make('REF'),
                 'reason' => $reason ?? 'Customer refund',
+                'type' => $type,
                 'total' => $total,
                 'status' => 'pending',
                 'created_by' => $userId,
@@ -359,6 +374,7 @@ class SalesService
                 FinanceApprovalService::REFUND,
                 [
                     'reference' => $refund->reference,
+                    'type' => $type,
                     'total' => $total,
                     'sale_reference' => $sale->reference,
                 ],
@@ -381,52 +397,161 @@ class SalesService
         }
 
         return DB::transaction(function () use ($refund, $approverId, $notes) {
-            $refund->loadMissing(['items', 'sale.items', 'sale.customer.account']);
+            $refund->loadMissing(['items', 'customer.account', 'sale.items', 'sale.customer.account']);
             $sale = $refund->sale;
-            $items = $sale->items->keyBy('id');
+            $isCharge = ($refund->type ?? 'refund_to_customer') === 'charge_customer';
 
             $refund->forceFill([
                 'status' => 'completed',
                 'approved_by' => $approverId,
             ])->save();
 
-            foreach ($refund->items as $entry) {
-                $item = $items->get($entry->sale_item_id);
+            // Standalone Debit Customer (no linked sale): insert a Debit entry on the session ledger.
+            if ($sale === null) {
+                if ($refund->customer !== null) {
+                    $sessionId = $refund->customer_session_id;
+                    if ($sessionId === null) {
+                        $sessionId = CustomerSession::query()
+                            ->where('customer_id', $refund->customer_id)
+                            ->where('status', 'open')
+                            ->value('id');
+                    }
+                    $sessionId = $sessionId === null ? null : (int) $sessionId;
 
-                if ($item !== null && $item->product_id !== null) {
-                    $this->inventory->move(
-                        (int) $sale->branch_id,
-                        (int) $item->product_id,
-                        $item->variant_id,
-                        (float) $entry->quantity,
-                        'return',
-                        'Customer refund',
+                    $this->ledger->charge(
+                        $refund->customer,
+                        (float) $refund->total,
+                        'Debit Customer · '.($isCharge ? 'Charge Customer' : 'Refund to Customer').' '.$refund->reference,
                         (string) $refund->reference,
+                        $isCharge ? 'debit_customer_charge' : 'debit_customer_refund',
                         null,
+                        $sessionId,
+                    );
+
+                    // If customer has deposit (positive balance), apply it so only excess becomes receivable.
+                    if ($isCharge) {
+                        $this->applyDepositsToCharge(
+                            $refund->customer,
+                            (float) $refund->total,
+                            (string) $refund->reference,
+                            $sessionId,
+                            $refund->created_by,
+                            null,
+                        );
+                    }
+
+                    if ($sessionId !== null) {
+                        CustomerSessionItem::query()->firstOrCreate(
+                            ['source_type' => 'refund', 'source_id' => $refund->id],
+                            [
+                                'business_id' => (int) $refund->business_id,
+                                'branch_id' => $refund->branch_id,
+                                'customer_session_id' => $sessionId,
+                                'transaction_type' => 'manual_charge',
+                                'amount' => round((float) $refund->total, 2),
+                                'currency' => null,
+                                'attached_by' => $refund->created_by,
+                                'attached_at' => now(),
+                            ],
+                        );
+                    }
+                }
+
+                return $refund->fresh(['items']);
+            }
+
+            $items = $sale->items->keyBy('id');
+
+            $sessionId = $sale->customer_session_id;
+            if ($sessionId === null && $sale->customer_id !== null) {
+                $sessionId = CustomerSession::query()
+                    ->where('customer_id', $sale->customer_id)
+                    ->where('status', 'open')
+                    ->value('id');
+            }
+            $sessionId = $sessionId === null ? null : (int) $sessionId;
+
+            if ($isCharge) {
+                // Charge Customer: a standalone Debit entry on the customer's session ledger.
+                if ($sale->customer !== null) {
+                    $this->ledger->charge(
+                        $sale->customer,
+                        (float) $refund->total,
+                        'Debit Customer · Charge Customer '.$refund->reference,
+                        (string) $refund->reference,
+                        'debit_customer_charge',
+                        $sale->id,
+                        $sessionId,
+                    );
+
+                    // Positive ledger/deposit balance is applied first; only excess becomes receivable.
+                    $this->applyDepositsToCharge(
+                        $sale->customer,
+                        (float) $refund->total,
+                        (string) $refund->reference,
+                        $sessionId,
                         $approverId,
+                        null,
+                    );
+
+                    if ($sessionId !== null) {
+                        CustomerSessionItem::query()->firstOrCreate(
+                            ['source_type' => 'refund', 'source_id' => $refund->id],
+                            [
+                                'business_id' => (int) $refund->business_id,
+                                'branch_id' => $refund->branch_id ?? $sale->branch_id,
+                                'customer_session_id' => $sessionId,
+                                'transaction_type' => 'manual_charge',
+                                'amount' => round((float) $refund->total, 2),
+                                'currency' => $sale->currency ?? null,
+                                'attached_by' => $refund->created_by,
+                                'attached_at' => now(),
+                            ],
+                        );
+                    }
+                }
+            } else {
+                foreach ($refund->items as $entry) {
+                    $item = $items->get($entry->sale_item_id);
+
+                    if ($item !== null && $item->product_id !== null) {
+                        $this->inventory->move(
+                            (int) $sale->branch_id,
+                            (int) $item->product_id,
+                            $item->variant_id,
+                            (float) $entry->quantity,
+                            'return',
+                            'Customer refund',
+                            (string) $refund->reference,
+                            null,
+                            $approverId,
+                        );
+                    }
+                }
+
+                // Refund to Customer: Debit entry on the customer's session ledger.
+                if ($sale->customer !== null) {
+                    $this->ledger->refund(
+                        $sale->customer,
+                        (float) $refund->total,
+                        'Debit Customer · Refund to Customer '.$refund->reference,
+                        (string) $refund->reference,
+                        'refund',
+                        null,
+                        $sessionId,
                     );
                 }
+
+                $from = $sale->status;
+                $fullyRefunded = $this->isFullyRefunded($sale->fresh('items'));
+
+                $sale->forceFill([
+                    'status' => $fullyRefunded ? 'refunded' : 'partially_refunded',
+                    'payment_status' => $fullyRefunded ? 'refunded' : $sale->payment_status,
+                ])->save();
+
+                $this->recordStatus($sale, $from, $sale->status, $approverId, $notes ?? $refund->reason);
             }
-
-            if ($sale->payment_status === 'credit' && $sale->customer !== null) {
-                $this->ledger->refund(
-                    $sale->customer,
-                    (float) $refund->total,
-                    'Refund '.$refund->reference,
-                    (string) $refund->reference,
-                    'refund',
-                );
-            }
-
-            $from = $sale->status;
-            $fullyRefunded = $this->isFullyRefunded($sale->fresh('items'));
-
-            $sale->forceFill([
-                'status' => $fullyRefunded ? 'refunded' : 'partially_refunded',
-                'payment_status' => $fullyRefunded ? 'refunded' : $sale->payment_status,
-            ])->save();
-
-            $this->recordStatus($sale, $from, $sale->status, $approverId, $notes ?? $refund->reason);
 
             return $refund->fresh(['items']);
         });
@@ -466,6 +591,62 @@ class SalesService
             ->where('sale_id', $sale->id)
             ->where('status', 'completed')
             ->sum('total'), 2);
+    }
+
+    private function applyDepositsToCharge(\App\Models\Customer $customer, float $amount, string $reference, ?int $sessionId, ?int $userId, ?int $saleId = null): float
+    {
+        $remaining = round($amount, 2);
+        $deposits = CustomerDeposit::query()
+            ->where('customer_id', $customer->id)
+            ->where('business_id', $customer->business_id)
+            ->where('available_balance', '>', 0)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($deposits as $deposit) {
+            if ($remaining <= 0.001) {
+                break;
+            }
+            $take = round(min($remaining, (float) $deposit->available_balance), 2);
+            $balanceAfter = round((float) $deposit->available_balance - $take, 2);
+            $deposit->forceFill([
+                'available_balance' => $balanceAfter,
+                'total_deducted' => round((float) $deposit->total_deducted + $take, 2),
+                'status' => $balanceAfter <= 0.001 ? 'used' : 'active',
+            ])->save();
+
+            CustomerDepositLedgerEntry::create([
+                'business_id' => (int) $deposit->business_id,
+                'customer_deposit_id' => $deposit->id,
+                'customer_id' => $customer->id,
+                'customer_session_id' => $sessionId,
+                'type' => 'deduction',
+                'amount' => -$take,
+                'balance_after' => $balanceAfter,
+                'reference' => $reference,
+                'sale_id' => $saleId,
+                'description' => 'Deposit applied to charge '.$reference,
+                'created_by' => $userId,
+                'happened_at' => now(),
+            ]);
+
+            $remaining = round($remaining - $take, 2);
+        }
+
+        $covered = round($amount - $remaining, 2);
+        if ($covered > 0) {
+            $this->ledger->applyDepositDeduction(
+                $customer,
+                $covered,
+                $saleId,
+                $sessionId,
+                $reference,
+                'Deposit applied to charge '.$reference,
+            );
+        }
+
+        return $covered;
     }
 
     private function recordStatus(Sale $sale, string $from, string $to, int $userId, ?string $reason): void

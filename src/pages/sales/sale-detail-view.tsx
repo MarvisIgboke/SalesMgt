@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
   Sheet,
   SheetContent,
@@ -221,7 +222,7 @@ export function SaleDetailBody({ saleId }: { saleId: number }) {
               {canRefund && (
                 <Button variant="secondary" size="sm" onClick={() => setRefundOpen(true)}>
                   <RotateCcw className="h-4 w-4" />
-                  Request refund
+                  Request Debit Customer
                 </Button>
               )}
               {canCancel && (
@@ -278,6 +279,7 @@ export function SaleDetailBody({ saleId }: { saleId: number }) {
 function RefundDialog({ sale, onClose }: { sale: SaleDetail; onClose: () => void }) {
   const queryClient = useQueryClient()
   const [reason, setReason] = useState('')
+  const [type, setType] = useState<'refund_to_customer' | 'charge_customer'>('refund_to_customer')
   const [quantities, setQuantities] = useState<Record<number, string>>(() => {
     const initial: Record<number, string> = {}
     sale.items.forEach((item) => {
@@ -295,10 +297,10 @@ function RefundDialog({ sale, onClose }: { sale: SaleDetail; onClose: () => void
         }))
         .filter((item) => item.quantity > 0)
 
-      return salesApi.refund(sale.id, { reason: reason || undefined, items })
+      return salesApi.refund(sale.id, { type, reason: reason || undefined, items })
     },
     onSuccess: () => {
-      toast.success('Refund requested; awaiting finance approval')
+      toast.success('Debit Customer request recorded; awaiting finance approval')
       onClose()
       void queryClient.invalidateQueries({ queryKey: ['sales'] })
       void queryClient.invalidateQueries({ queryKey: ['customer-records'] })
@@ -321,11 +323,22 @@ function RefundDialog({ sale, onClose }: { sale: SaleDetail; onClose: () => void
     <Dialog open onOpenChange={onClose}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Refund {sale.reference}</DialogTitle>
+          <DialogTitle>Debit Customer · {sale.reference}</DialogTitle>
           <DialogDescription>
-            Enter the quantity to refund for each item. Stock and credit are reversed only after Finance approves the request.
+            Choose the Debit Customer type and quantities. The Debit entry is posted to the customer session ledger only after Finance approves.
           </DialogDescription>
         </DialogHeader>
+
+        <div className="grid gap-2">
+          <Label htmlFor="debit-customer-type">Type</Label>
+          <Select value={type} onValueChange={(v) => setType(v as 'refund_to_customer' | 'charge_customer')}>
+            <SelectTrigger id="debit-customer-type"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="refund_to_customer">Refund to Customer</SelectItem>
+              <SelectItem value="charge_customer">Charge Customer</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
 
         <ScrollArea className="max-h-72 pr-2">
           <div className="space-y-3">
@@ -367,7 +380,7 @@ function RefundDialog({ sale, onClose }: { sale: SaleDetail; onClose: () => void
 
         <DialogFooter className="items-center sm:justify-between">
           <span className="text-sm text-muted-foreground">
-            Refund total:{' '}
+            Debit total:{' '}
             <span className="font-semibold text-foreground">
               {formatCurrency(total, sale.currency)}
             </span>
@@ -383,7 +396,7 @@ function RefundDialog({ sale, onClose }: { sale: SaleDetail; onClose: () => void
               onClick={() => refund.mutate()}
             >
               <RotateCcw className="h-4 w-4" />
-              Refund
+              Debit Customer
             </Button>
           </div>
         </DialogFooter>

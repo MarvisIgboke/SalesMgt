@@ -93,6 +93,19 @@ class CustomerDepositController extends Controller
         ], 'Deposit refunded and receipt issued.');
     }
 
+    public function receipt(Request $request, int $deposit)
+    {
+        $this->authorize($request, 'customer_deposit.view');
+
+        $deposit = CustomerDeposit::query()->findOrFail($deposit);
+        $receipt = $this->deposits->receipt($request->user(), $deposit);
+
+        return ApiResponse::success([
+            'id' => $receipt->id,
+            'reference' => $receipt->reference,
+        ], 'Receipt ready.');
+    }
+
     public function ledger(Request $request)
     {
         $this->authorize($request, 'customer_deposit.view');

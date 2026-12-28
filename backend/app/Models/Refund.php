@@ -12,8 +12,8 @@ class Refund extends Model
     use BelongsToBusiness;
 
     protected $fillable = [
-        'business_id', 'branch_id', 'sale_id', 'reference', 'reason',
-        'total', 'status', 'created_by', 'approved_by',
+        'business_id', 'branch_id', 'sale_id', 'customer_id', 'customer_session_id',
+        'reference', 'reason', 'type', 'total', 'status', 'created_by', 'approved_by',
     ];
 
     protected function casts(): array
@@ -26,6 +26,11 @@ class Refund extends Model
     public function sale(): BelongsTo
     {
         return $this->belongsTo(Sale::class);
+    }
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
     }
 
     public function items(): HasMany

@@ -8,6 +8,8 @@ use App\Models\Customer;
 use App\Models\CustomerDeposit;
 use App\Models\CustomerDepositLedgerEntry;
 use App\Models\CustomerSession;
+use App\Models\CustomerSessionItem;
+use App\Models\CustomerTransaction;
 use App\Models\Sale;
 use App\Models\User;
 use App\Support\ReferenceGenerator;
@@ -70,6 +72,34 @@ class CustomerDepositService
                 'created_by' => $user->id,
                 'happened_at' => now(),
             ]);
+
+            // Credit entry on the customer's session ledger (prepaid funds; AR balance unchanged).
+            CustomerTransaction::create([
+                'customer_id' => $customer->id,
+                'business_id' => (int) $deposit->business_id,
+                'customer_session_id' => $session->id,
+                'type' => 'deposit',
+                'description' => 'Deposit received ('.$deposit->reference.')',
+                'debit' => 0,
+                'credit' => $amount,
+                'balance_after' => (float) (\App\Models\CustomerAccount::query()->where('customer_id', $customer->id)->value('balance') ?? 0),
+                'reference' => $receipt->reference,
+                'created_by' => $user->id,
+            ]);
+
+            CustomerSessionItem::query()->firstOrCreate(
+                ['source_type' => 'deposit', 'source_id' => $deposit->id],
+                [
+                    'business_id' => (int) $deposit->business_id,
+                    'branch_id' => $deposit->branch_id,
+                    'customer_session_id' => $session->id,
+                    'transaction_type' => 'deposit',
+                    'amount' => round($amount, 2),
+                    'currency' => null,
+                    'attached_by' => $user->id,
+                    'attached_at' => now(),
+                ],
+            );
 
             $this->postJournal('debit', 'asset', 'Cash', $receipt->reference, $amount, 'customer_deposit', (int) $deposit->id, $branchId, $user);
             $this->postJournal('credit', 'liability', 'Customer Deposits', $receipt->reference, $amount, 'customer_deposit_liability', (int) $deposit->id, $branchId, $user);
@@ -331,6 +361,26 @@ class CustomerDepositService
             'total_refunded' => round((float) (clone $query)->sum('total_refunded'), 2),
             'available_balance' => round((float) (clone $query)->sum('available_balance'), 2),
         ];
+    }
+
+    public function receipt(User $user, CustomerDeposit $deposit): \App\Models\CustomerReceipt
+    {
+        $deposit->loadMissing(['receipts', 'customer', 'openedSession']);
+        $existing = $deposit->receipts->firstWhere('type', 'deposit');
+        if ($existing) {
+            return $existing;
+        }
+
+        return DB::transaction(function () use ($user, $deposit) {
+            $locked = CustomerDeposit::query()->whereKey($deposit->id)->lockForUpdate()->firstOrFail();
+            $locked->loadMissing(['receipts', 'customer', 'openedSession']);
+            $existing = $locked->receipts->firstWhere('type', 'deposit');
+            if ($existing) {
+                return $existing;
+            }
+
+            return $this->receipts->forDeposit($locked, (float) $locked->amount, 'deposit', $user);
+        });
     }
 
     private function resolveSession(

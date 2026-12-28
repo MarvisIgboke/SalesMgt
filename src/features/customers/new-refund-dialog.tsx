@@ -26,6 +26,7 @@ export function NewRefundDialog({
   initialSaleId?: number | null
 }) {
   const [saleId, setSaleId] = useState(initialSaleId ? String(initialSaleId) : '')
+  const [type, setType] = useState<'refund_to_customer' | 'charge_customer'>('refund_to_customer')
   const [reason, setReason] = useState('')
   const [quantities, setQuantities] = useState<Record<number, string>>({})
 
@@ -53,6 +54,7 @@ export function NewRefundDialog({
 
   const close = () => {
     setSaleId('')
+    setType('refund_to_customer')
     setReason('')
     setQuantities({})
     onOpenChange(false)
@@ -60,29 +62,40 @@ export function NewRefundDialog({
 
   const create = useMutation({
     mutationFn: () => salesApi.refund(Number(saleId), {
+      type,
       reason: reason || undefined,
       items: items
         .map((item) => ({ sale_item_id: item.id, quantity: Number(quantities[item.id] ?? 0) }))
         .filter((item) => item.quantity > 0),
     }),
     onSuccess: () => {
-      toast.success('Refund requested; awaiting finance approval')
+      toast.success('Debit Customer request recorded; awaiting finance approval')
       close()
       onSaved()
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not request refund'),
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not record Debit Customer'),
   })
 
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>New refund request</DialogTitle>
+          <DialogTitle>Debit Customer</DialogTitle>
           <DialogDescription>
-            Select a sale and the quantities to return. Stock and credit are reversed only after Finance approves.
+            Select a type and sale. The Debit entry is posted to the customer's session ledger only after Finance approves.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
+          <div className="grid gap-1.5">
+            <Label>Type</Label>
+            <Select value={type} onValueChange={(value) => setType(value as 'refund_to_customer' | 'charge_customer')}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="refund_to_customer">Refund to Customer</SelectItem>
+                <SelectItem value="charge_customer">Charge Customer</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <div className="grid gap-1.5">
             <Label>Sale</Label>
             <Select value={saleId} onValueChange={(value) => { setSaleId(value); setQuantities({}) }}>
@@ -135,7 +148,7 @@ export function NewRefundDialog({
           </div>
 
           <div className={cn('flex items-center justify-between rounded-xl bg-surface-sunken/60 px-3 py-2')}>
-            <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Refund total</span>
+            <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Debit total</span>
             <span className="font-mono text-sm font-extrabold text-foreground">{formatCurrency(total)}</span>
           </div>
         </div>
@@ -146,7 +159,7 @@ export function NewRefundDialog({
             disabled={saleId === '' || total <= 0}
             onClick={() => create.mutate()}
           >
-            Request refund
+            Request Debit Customer
           </Button>
         </DialogFooter>
       </DialogContent>

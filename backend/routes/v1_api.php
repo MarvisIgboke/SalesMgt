@@ -10,6 +10,7 @@ use App\Http\Controllers\CustomerInvoiceController;
 use App\Http\Controllers\CustomerPaymentController;
 use App\Http\Controllers\CustomerReceiptController;
 use App\Http\Controllers\CustomerSessionController;
+use App\Http\Controllers\DebitCustomerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\StaffDashboardController;
@@ -200,6 +201,7 @@ Route::get('/customer-records/payments', [CustomerRecordsController::class, 'pay
 Route::get('/customer-records/deposits', [CustomerRecordsController::class, 'deposits']);
 Route::get('/customer-records/receipts', [CustomerRecordsController::class, 'receipts']);
 Route::get('/customer-records/refunds', [CustomerRecordsController::class, 'refunds']);
+Route::post('/debit-customer', [DebitCustomerController::class, 'store'])->middleware('idempotent');
 Route::get('/customer-records/ledger', [CustomerRecordsController::class, 'ledger']);
 Route::get('/customers/dashboard', [CustomerController::class, 'dashboard']);
 Route::post('/customers', [CustomerController::class, 'store'])->middleware('idempotent');
@@ -219,6 +221,7 @@ Route::get('/customer-deposits/ledger', [CustomerDepositController::class, 'ledg
 Route::get('/customer-deposits', [CustomerDepositController::class, 'index']);
 Route::post('/customer-deposits', [CustomerDepositController::class, 'store'])->middleware('idempotent');
 Route::get('/customer-deposits/{deposit}', [CustomerDepositController::class, 'show'])->whereNumber('deposit');
+Route::post('/customer-deposits/{deposit}/receipt', [CustomerDepositController::class, 'receipt'])->middleware('idempotent')->whereNumber('deposit');
 Route::post('/customer-deposits/{deposit}/deduct', [CustomerDepositController::class, 'deduct'])->middleware('idempotent')->whereNumber('deposit');
 Route::post('/customer-deposits/{deposit}/refund', [CustomerDepositController::class, 'refund'])->middleware('idempotent')->whereNumber('deposit');
 

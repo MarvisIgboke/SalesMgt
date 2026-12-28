@@ -60,8 +60,27 @@ class CustomerSession extends Model
 
     public function present(): array
     {
-        $sales = (float) $this->items()->where('transaction_type', 'sale')->sum('amount');
-        $payments = (float) $this->items()->where('transaction_type', 'payment')->sum('amount');
+        $items = $this->relationLoaded('items') ? $this->items : $this->items()->with('source')->get();
+        $visible = $items->filter(function (CustomerSessionItem $item): bool {
+            if ($item->source_type !== 'sale') {
+                return true;
+            }
+            $sale = $item->source;
+            if (! $sale instanceof Sale) {
+                return false;
+            }
+            if (in_array($sale->status, ['cancelled', 'awaiting_approval'], true)) {
+                return false;
+            }
+            if ((bool) $sale->requires_approval && $sale->verification_status !== 'approved') {
+                return false;
+            }
+
+            return true;
+        });
+
+        $sales = (float) $visible->where('transaction_type', 'sale')->sum('amount');
+        $payments = (float) $visible->where('transaction_type', 'payment')->sum('amount');
 
         return [
             'id' => (int) $this->id,
@@ -80,7 +99,7 @@ class CustomerSession extends Model
             'closed_at' => $this->closed_at?->toIso8601String(),
             'notes' => $this->notes,
             'cancel_reason' => $this->cancel_reason,
-            'total_transactions' => (int) $this->items()->count(),
+            'total_transactions' => $visible->count(),
             'total_sales' => round($sales, 2),
             'total_payments' => round(abs($payments), 2),
             'net_position' => round($sales + $payments, 2),

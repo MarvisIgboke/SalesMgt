@@ -178,15 +178,16 @@ class FinanceController extends Controller
                 }
                 break;
             case 'refund':
-                $refund = \App\Models\Refund::query()->with('sale.customer')->find($approval->subject_id);
+                $refund = \App\Models\Refund::query()->with(['sale.customer', 'customer'])->find($approval->subject_id);
                 if ($refund !== null) {
                     $data['subject'] = [
                         'reference' => $refund->reference,
                         'description' => $refund->reason,
+                        'type' => $refund->type,
                         'total' => (float) $refund->total,
                         'status' => $refund->status,
                         'sale_reference' => $refund->sale?->reference,
-                        'customer' => $refund->sale?->customer?->name,
+                        'customer' => $refund->customer?->name ?? $refund->sale?->customer?->name,
                     ];
                 }
                 break;

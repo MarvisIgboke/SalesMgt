@@ -149,7 +149,7 @@ class PosPaymentReceiptTest extends TestCase
         $this->assertEquals(0.0, (float) CustomerTransaction::query()->where('sale_id', $sale->id)->sum('debit'));
     }
 
-    public function test_credit_sale_creates_payment_record_and_customer_ledger_charge(): void
+    public function test_credit_sale_creates_no_payment_record_but_posts_customer_ledger_charge(): void
     {
         [$user, $branch, $product] = $this->scene();
         $customer = $this->customer($branch);
@@ -164,15 +164,13 @@ class PosPaymentReceiptTest extends TestCase
         ])->assertOk()->assertJsonPath('data.status', 'completed');
 
         $sale = Sale::query()->findOrFail($charge->json('data.sale.id'));
-        $payment = Payment::query()->where('sale_id', $sale->id)->firstOrFail();
-        $this->assertSame('credit_settlement', $payment->source);
-        $this->assertSame('credit', $sale->payment_status);
-        $this->assertNotNull(SaleReceipt::query()->where('payment_id', $payment->id)->first());
+        $this->assertSame(0, Payment::query()->where('sale_id', $sale->id)->count());
+        $this->assertSame(0, SaleReceipt::query()->where('sale_id', $sale->id)->count());
+        $this->assertSame('credit', $sale->fresh()->payment_status);
 
         $tx = CustomerTransaction::query()->where('sale_id', $sale->id)->firstOrFail();
-        $this->assertSame($payment->id, $tx->pos_payment_id);
+        $this->assertNull($tx->pos_payment_id);
         $this->assertEquals(200, (float) $tx->debit);
-        $this->assertSame(1, JournalEntry::query()->where('source_type', 'payment')->where('source_id', $payment->id)->count());
     }
 
     public function test_full_gate_keeps_payments_pending_and_posts_once_on_finance_approval(): void

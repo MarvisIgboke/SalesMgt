@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\ApiException;
 use App\Models\AuditLog;
 use App\Models\Customer;
+use App\Models\CustomerDeposit;
 use App\Models\CustomerPayment;
 use App\Models\CustomerSession;
 use App\Models\CustomerSessionItem;
@@ -135,7 +136,7 @@ class CustomerSessionService
     public function list(array $filters, int $perPage = 15): LengthAwarePaginator
     {
         return CustomerSession::query()
-            ->with(['customer', 'branch', 'opener', 'closer'])
+            ->with(['customer', 'branch', 'opener', 'closer', 'items.source'])
             ->when(! empty($filters['customer_id']), fn ($q) => $q->where('customer_id', (int) $filters['customer_id']))
             ->when(! empty($filters['branch_id']), fn ($q) => $q->where('branch_id', (int) $filters['branch_id']))
             ->when(! empty($filters['status']), fn ($q) => $q->where('status', $filters['status']))
@@ -190,7 +191,26 @@ class CustomerSessionService
 
     public function detail(CustomerSession $session): array
     {
-        $items = $session->items()->with('source')->orderBy('attached_at')->get();
+        $items = $session->items()->with('source')->orderBy('attached_at')->get()
+            ->filter(function (CustomerSessionItem $item): bool {
+                if ($item->source_type !== 'sale') {
+                    return true;
+                }
+
+                $sale = $item->source;
+                if (! $sale instanceof Sale) {
+                    return false;
+                }
+                if (in_array($sale->status, ['cancelled', 'awaiting_approval'], true)) {
+                    return false;
+                }
+                if ((bool) $sale->requires_approval && $sale->verification_status !== 'approved') {
+                    return false;
+                }
+
+                return true;
+            })
+            ->values();
         $sales = (float) $items->where('transaction_type', 'sale')->sum('amount');
         $payments = (float) $items->where('transaction_type', 'payment')->sum('amount');
         $credit = (float) $items->where('transaction_type', 'sale')
@@ -250,6 +270,9 @@ class CustomerSessionService
         if ($model instanceof CustomerTransaction) {
             $model->forceFill(['customer_session_id' => $session->id])->save();
         }
+        if ($model instanceof CustomerDeposit) {
+            $model->forceFill(['opened_session_id' => $session->id])->save();
+        }
 
         AuditLog::record('customer_session.item_attached', 'customer_session', $session->id, [
             'source_type' => $type, 'source_id' => $sourceId, 'amount' => $item->amount,
@@ -275,6 +298,9 @@ class CustomerSessionService
         }
         if ($item->source_type === 'manual_charge' || $item->source_type === 'refund') {
             CustomerTransaction::query()->whereKey($item->source_id)->update(['customer_session_id' => null]);
+        }
+        if ($item->source_type === 'deposit') {
+            CustomerDeposit::query()->whereKey($item->source_id)->update(['opened_session_id' => null]);
         }
 
         $item->delete();
@@ -447,6 +473,11 @@ class CustomerSessionService
                 $entry = CustomerTransaction::query()->findOrFail($sourceId);
                 abort_unless((int) $entry->customer_id === (int) $session->customer_id, 422, 'The entry belongs to a different customer.');
                 return [$entry, -(float) $entry->credit, 'refund'];
+            })(),
+            'deposit' => (function () use ($sourceId, $session) {
+                $deposit = CustomerDeposit::query()->findOrFail($sourceId);
+                abort_unless((int) $deposit->customer_id === (int) $session->customer_id, 422, 'The deposit belongs to a different customer.');
+                return [$deposit, (float) $deposit->amount, 'deposit'];
             })(),
             default => throw new ApiException('INVALID_SOURCE', 'Unsupported session item source.', 422),
         };

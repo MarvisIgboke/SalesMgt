@@ -95,6 +95,36 @@ class CustomerDepositTest extends TestCase
         $this->assertSame('refund', CustomerReceipt::query()->findOrFail($refund['receipt_id'])->type);
     }
 
+    public function test_deposit_receipt_endpoint_returns_existing_receipt_or_issues_one(): void
+    {
+        [$admin, $branch, $customer, $headers] = $this->boot();
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-sessions', ['customer_id' => $customer->id, 'branch_id' => $branch->id])
+            ->assertOk();
+
+        $created = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-deposits', [
+                'customer_id' => $customer->id, 'amount' => 7500, 'method' => 'cash',
+            ])->assertOk()->json('data');
+
+        $first = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/customer-deposits/{$created['id']}/receipt")
+            ->assertOk()->json('data');
+        $this->assertSame($created['receipts'][0]['id'], $first['id']);
+        $this->assertSame($created['receipts'][0]['reference'], $first['reference']);
+        $this->assertSame(1, CustomerReceipt::query()->where('customer_deposit_id', $created['id'])->where('type', 'deposit')->count());
+
+        // Deposit with no receipt yet gets one issued on demand.
+        CustomerReceipt::query()->where('customer_deposit_id', $created['id'])->delete();
+        $issued = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/customer-deposits/{$created['id']}/receipt")
+            ->assertOk()->json('data');
+        $this->assertNotNull($issued['id']);
+        $this->assertSame('deposit', CustomerReceipt::query()->findOrFail($issued['id'])->type);
+        $this->assertSame(1, CustomerReceipt::query()->where('customer_deposit_id', $created['id'])->where('type', 'deposit')->count());
+    }
+
     public function test_pos_checkout_can_pay_sale_from_customer_deposit(): void
     {
         [$admin, $branch, $customer, $headers] = $this->boot();

@@ -37,7 +37,7 @@ import {
 import { salesApi, type SaleListItem } from '@/lib/api/endpoints/sales'
 import { customerInvoiceApi, type CustomerInvoice } from '@/lib/api/endpoints/customer-invoices'
 import { NewInvoiceDialog } from './new-invoice-dialog'
-import { NewRefundDialog } from './new-refund-dialog'
+import { NewDebitCustomerDialog } from './new-debit-customer-dialog'
 import { CancelSaleDialog } from './cancel-sale-dialog'
 import { RefundDepositDialog } from './refund-deposit-dialog'
 import { usePermissions } from '@/lib/use-permissions'
@@ -46,7 +46,6 @@ import {
   type CustomerDepositRecord,
   type CustomerLedgerRecord,
   type CustomerPaymentRecord,
-  type CustomerReceiptRecord,
   type CustomerRefundRecord,
 } from '@/lib/api/endpoints/customer-records'
 import { customersApi } from '@/lib/api/endpoints/customers'
@@ -65,9 +64,10 @@ export interface CustomerRecordsFilters {
 
 interface UnifiedPaymentRow {
   key: string
-  kind: 'Customer payment' | 'POS payment' | 'Deposit' | 'Receipt'
+  kind: 'Customer payment' | 'POS payment' | 'Deposit'
   reference: string
   customer_name: string
+  customerId?: number | null
   date: string
   method: string
   amount: number
@@ -75,7 +75,7 @@ interface UnifiedPaymentRow {
   linked_reference: string
   detail_path?: string
   notes?: string | null
-  sourceKind?: 'customer_payment' | 'pos_payment' | 'deposit' | 'receipt'
+  sourceKind?: 'customer_payment' | 'pos_payment' | 'deposit'
   recordId?: number
   saleId?: number | null
   availableBalance?: number
@@ -98,19 +98,19 @@ const TAB_META: Record<CustomerRecordsTabKey, {
     heroTone: 'text-primary',
   },
   payments: {
-    title: 'Payments, Deposits & Receipts',
-    subtitle: 'Collections, POS tenders, prepaid deposits and issued receipts',
+    title: 'Payments & Deposits',
+    subtitle: 'Collections, POS tenders and prepaid deposits',
     icon: <Banknote className="h-5 w-5" />,
     accent: 'from-success via-primary to-info',
     heroLabel: 'Total inflow',
     heroTone: 'text-success',
   },
   refunds: {
-    title: 'Refunds',
-    subtitle: 'Approved sale reversals and returned amounts',
+    title: 'Debit Customer',
+    subtitle: 'Refund to Customer and Charge Customer entries awaiting or cleared by Finance',
     icon: <RotateCcw className="h-5 w-5" />,
     accent: 'from-destructive via-warning to-primary',
-    heroLabel: 'Total refunded',
+    heroLabel: 'Total debit',
     heroTone: 'text-destructive',
   },
   ledger: {
@@ -158,9 +158,10 @@ function formatWhen(value?: string | null): string {
   return value.length === 10 ? formatDate(value) : formatDateTime(value)
 }
 
-/** Customer ledger convention: sales & refunds are Debit; payments & deposits are Credit. */
-function isLedgerDebit(type: string): boolean {
-  return ['charge', 'sale', 'refund', 'deposit_deduction'].includes(type.toLowerCase())
+/** Customer ledger convention: DB stores AR balance (positive = receivable, negative = deposit/credit). */
+
+export function debitCustomerTypeLabel(type?: string | null): string {
+  return type === 'charge_customer' ? 'Charge Customer' : 'Refund to Customer'
 }
 
 export function CustomerRecordsTab({
@@ -188,11 +189,11 @@ export function CustomerRecordsTab({
   const [search, setSearch] = useState('')
   const [kindFilter, setKindFilter] = useState('all')
   const [newInvoiceOpen, setNewInvoiceOpen] = useState(false)
-  const [newRefundOpen, setNewRefundOpen] = useState(false)
+  const [newDebitOpen, setNewDebitOpen] = useState(false)
   const [cancellingSale, setCancellingSale] = useState<SaleListItem | null>(null)
   const [refundingDeposit, setRefundingDeposit] = useState<CustomerDepositRecord | null>(null)
   const [paymentRefundOpen, setPaymentRefundOpen] = useState(false)
-  const [refundSaleId, setRefundSaleId] = useState<number | null>(null)
+  const [debitCustomerId, setDebitCustomerId] = useState<string>('')
 
   const baseParams = {
     customer_id: filters.customerId !== 'all' ? Number(filters.customerId) : undefined,
@@ -254,25 +255,23 @@ export function CustomerRecordsTab({
     queries: [
       { queryKey: ['customer-records', 'payments', 'all', baseParams], queryFn: () => customerRecordsApi.payments({ ...baseParams, per_page: 500 }), enabled: tab === 'payments' },
       { queryKey: ['customer-records', 'deposits', 'all', baseParams], queryFn: () => customerRecordsApi.deposits({ ...baseParams, per_page: 500 }), enabled: tab === 'payments' },
-      { queryKey: ['customer-records', 'receipts', 'all', baseParams], queryFn: () => customerRecordsApi.receipts({ ...baseParams, per_page: 500 }), enabled: tab === 'payments' },
     ],
   })
 
   const paymentsData = paymentFeeds[0].data
   const depositsData = paymentFeeds[1].data
-  const receiptsData = paymentFeeds[2].data
 
   const unifiedPayments = useMemo<UnifiedPaymentRow[]>(() => {
     if (tab !== 'payments') return []
     const payments = paymentsData?.data ?? []
     const deposits = depositsData?.data ?? []
-    const receipts = receiptsData?.data ?? []
     const rows: UnifiedPaymentRow[] = [
       ...(payments as CustomerPaymentRecord[]).map((p) => ({
         key: `${p.kind}-${p.id}`,
         kind: (p.kind === 'customer_payment' ? 'Customer payment' : 'POS payment') as UnifiedPaymentRow['kind'],
         reference: p.reference,
         customer_name: p.customer_name ?? 'Walk-in',
+        customerId: p.customer_id,
         date: p.created_at ?? '',
         method: p.method ?? '—',
         amount: Number(p.amount ?? 0),
@@ -289,6 +288,7 @@ export function CustomerRecordsTab({
         kind: 'Deposit' as const,
         reference: d.reference,
         customer_name: d.customer_name ?? '—',
+        customerId: d.customer_id,
         date: d.created_at ?? '',
         method: d.method ?? '—',
         amount: Number(d.amount ?? 0),
@@ -299,21 +299,9 @@ export function CustomerRecordsTab({
         recordId: d.id,
         availableBalance: Number(d.available_balance ?? 0),
       })),
-      ...(receipts as CustomerReceiptRecord[]).map((r) => ({
-        key: `receipt-${r.id}`,
-        kind: 'Receipt' as const,
-        reference: r.reference,
-        customer_name: r.customer_name ?? '—',
-        date: r.receipt_date ?? r.issued_at ?? '',
-        method: r.method ?? '—',
-        amount: Number(r.amount ?? 0),
-        status: r.type ?? 'issued',
-        linked_reference: r.payment_reference ?? r.deposit_reference ?? r.invoice_reference ?? '—',
-        detail_path: `/customers/receipts/${r.id}`,
-      })),
     ]
     return rows.sort((a, b) => String(b.date).localeCompare(String(a.date)))
-  }, [tab, paymentsData, depositsData, receiptsData])
+  }, [tab, paymentsData, depositsData])
 
   const meta = tab === 'sales' ? sales.data?.meta
     : tab === 'invoices' ? invoices.data?.meta
@@ -358,16 +346,17 @@ export function CustomerRecordsTab({
     const all = (ledgerExport.data?.data ?? ledger.data?.data ?? [])
       .slice()
       .sort((a, b) => a.id - b.id)
-    let position = 0
-    const byId = new Map<number, { debit: number; credit: number; position: number }>()
+    const byId = new Map<number, { debit: number; credit: number; balance: number }>()
     for (const row of all) {
-      const amount = Math.abs(Number(row.debit ?? 0)) + Math.abs(Number(row.credit ?? 0))
-      const debit = isLedgerDebit(row.type) ? amount : 0
-      const credit = isLedgerDebit(row.type) ? 0 : amount
-      position = Math.round((position - debit + credit) * 100) / 100
-      byId.set(row.id, { debit, credit, position })
+      const debit = Math.abs(Number(row.debit ?? 0))
+      const credit = Math.abs(Number(row.credit ?? 0))
+      // DB balance_after: positive = receivable (customer owes), negative = deposit/credit balance.
+      const balance = Number(row.balance_after ?? 0)
+      byId.set(row.id, { debit, credit, balance })
     }
-    return { byId, finalPosition: position }
+    // Current balance is the newest row's balance_after.
+    const newest = all.at(-1)
+    return { byId, currentBalance: newest ? Number(newest.balance_after ?? 0) : 0 }
   }, [ledgerExport.data, ledger.data])
 
   const ledgerRows = (ledger.data?.data ?? []).filter((r) =>
@@ -383,8 +372,8 @@ export function CustomerRecordsTab({
       const deposit = (depositsData?.data ?? []).find((d) => d.id === row.recordId) ?? null
       return deposit ? () => setRefundingDeposit(deposit) : null
     }
-    if ((row.sourceKind === 'pos_payment' || row.sourceKind === 'customer_payment') && can('sales.refund')) {
-      return () => { setRefundSaleId(row.saleId ?? null); setPaymentRefundOpen(true) }
+    if ((row.sourceKind === 'pos_payment' || row.sourceKind === 'customer_payment') && can('sales.refund') && row.customerId) {
+      return () => { setDebitCustomerId(String(row.customerId)); setPaymentRefundOpen(true) }
     }
     return null
   }
@@ -398,19 +387,25 @@ export function CustomerRecordsTab({
   const isLedgerView = tab === 'ledger' || tab === 'spreadsheet'
   const currentCurrency = summary.data?.data.currency ?? 'NGN'
 
+  const successfulPaymentRows = paymentRows.filter((r) => {
+    const status = (r.status ?? '').toLowerCase()
+    if (r.kind === 'Deposit') return !['cancelled', 'rejected', 'pending'].includes(status)
+    return ['confirmed', 'completed', 'active', 'paid', 'verified', 'issued'].includes(status)
+  })
+
   const heroValue = (() => {
     if (tab === 'sales') return formatCurrency((salesExport.data?.data ?? salesRows).reduce((s, r) => s + r.total, 0), currentCurrency)
-    if (tab === 'payments') return formatCurrency(paymentRows.reduce((s, r) => s + r.amount, 0))
+    if (tab === 'payments') return formatCurrency(successfulPaymentRows.reduce((s, r) => s + r.amount, 0))
     if (tab === 'refunds') return formatCurrency((refundsExport.data?.data ?? refundRows).reduce((s, r) => s + r.total, 0))
     if (tab === 'invoices') return formatCurrency((invoicesExport.data?.data ?? invoiceRows).reduce((s, r) => s + r.total, 0))
-    return formatCurrency(Math.abs(ledgerDisplay.finalPosition))
+    return formatCurrency(Math.abs(ledgerDisplay.currentBalance))
   })()
 
   const heroLabel = tab === 'ledger'
-    ? (ledgerDisplay.finalPosition < 0 ? 'Receivable' : 'Deposits')
+    ? (ledgerDisplay.currentBalance > 0 ? 'Receivable' : ledgerDisplay.currentBalance < 0 ? 'Deposit' : 'Settled')
     : info.heroLabel
   const heroTone = tab === 'ledger'
-    ? (ledgerDisplay.finalPosition < 0 ? 'text-warning' : 'text-success')
+    ? (ledgerDisplay.currentBalance > 0 ? 'text-warning' : 'text-success')
     : info.heroTone
 
   const ribbon = (() => {
@@ -425,8 +420,8 @@ export function CustomerRecordsTab({
     if (tab === 'payments') {
       return [
         { label: 'Records', value: formatNumber(paymentRows.length) },
-        { label: 'Confirmed', value: formatNumber(paymentRows.filter((r) => r.status === 'confirmed' || r.status === 'active').length) },
-        { label: 'Receipts', value: formatNumber(paymentRows.filter((r) => r.kind === 'Receipt').length) },
+        { label: 'Confirmed', value: formatNumber(successfulPaymentRows.length) },
+        { label: 'Deposits', value: formatNumber(paymentRows.filter((r) => r.kind === 'Deposit').length) },
       ]
     }
     if (tab === 'refunds') {
@@ -451,7 +446,7 @@ export function CustomerRecordsTab({
     return [
       { label: 'Debit (Dr)', value: formatCurrency(totalDr) },
       { label: 'Credit (Cr)', value: formatCurrency(totalCr) },
-      { label: ledgerDisplay.finalPosition < 0 ? 'Receivable' : 'Deposits', value: formatCurrency(Math.abs(ledgerDisplay.finalPosition)) },
+      { label: ledgerDisplay.currentBalance > 0 ? 'Receivable' : ledgerDisplay.currentBalance < 0 ? 'Deposit' : 'Settled', value: formatCurrency(Math.abs(ledgerDisplay.currentBalance)) },
     ]
   })()
 
@@ -470,7 +465,8 @@ export function CustomerRecordsTab({
       { key: 'Status', label: 'Status' }, { key: 'Linked', label: 'Linked' },
     ]
     if (tab === 'refunds') return [
-      { key: 'Reference', label: 'Reference' }, { key: 'Sale', label: 'Sale' },
+      { key: 'Reference', label: 'Reference' }, { key: 'Type', label: 'Type' },
+      { key: 'Sale', label: 'Sale' },
       { key: 'Customer', label: 'Customer' }, { key: 'Date', label: 'Date' },
       { key: 'Amount', label: 'Amount' }, { key: 'Reason', label: 'Reason' },
       { key: 'Status', label: 'Status' }, { key: 'Approved by', label: 'Approved by' },
@@ -509,7 +505,7 @@ export function CustomerRecordsTab({
       ].filter((_, i) => visibility.isVisible(columns[i].key)).map(cell).join(',')))
     } else if (tab === 'refunds') {
       header.push(...refundRows.map((r) => [
-        r.reference, r.sale_reference ?? '', r.customer_name ?? '', formatWhen(r.created_at),
+        r.reference, debitCustomerTypeLabel(r.type), r.sale_reference ?? '', r.customer_name ?? '', formatWhen(r.created_at),
         r.total, r.reason ?? '', r.status, r.approved_by_name ?? '',
       ].filter((_, i) => visibility.isVisible(columns[i].key)).map(cell).join(',')))
     } else if (tab === 'invoices') {
@@ -519,10 +515,10 @@ export function CustomerRecordsTab({
       ].filter((_, i) => visibility.isVisible(columns[i].key)).map(cell).join(',')))
     } else {
       header.push(...ledgerRows.map((r) => {
-        const d = ledgerDisplay.byId.get(r.id) ?? { debit: r.debit, credit: r.credit, position: r.balance_after }
+        const d = ledgerDisplay.byId.get(r.id) ?? { debit: r.debit, credit: r.credit, balance: r.balance_after }
         return [
           formatWhen(r.created_at), r.customer_name ?? '', r.type.replace(/_/g, ' '),
-          r.reference ?? '', r.description ?? '', d.debit, d.credit, d.position,
+          r.reference ?? '', r.description ?? '', d.debit, d.credit, d.balance,
         ].filter((_, i) => visibility.isVisible(columns[i].key)).map(cell).join(',')
       }))
     }
@@ -551,10 +547,10 @@ export function CustomerRecordsTab({
       case 'Credit':
         return <span className={cn('whitespace-nowrap font-mono text-xs font-bold', Number(row.credit ?? 0) > 0 ? 'text-success' : 'text-muted-foreground/40')}>{Number(row.credit ?? 0) > 0 ? formatCurrency(Number(row.credit)) : '—'}</span>
       case 'Balance': {
-        const position = row.position === undefined ? Number(row.balance_after ?? 0) : Number(row.position)
+        const balance = row.balance === undefined ? Number(row.balance_after ?? 0) : Number(row.balance)
         return (
-          <span className={cn('whitespace-nowrap font-mono text-xs font-bold', position < 0 ? 'text-warning' : 'text-success')}>
-            {formatCurrency(position)}
+          <span className={cn('whitespace-nowrap font-mono text-xs font-bold', balance > 0 ? 'text-warning' : balance < 0 ? 'text-success' : 'text-muted-foreground')}>
+            {balance === 0 ? formatCurrency(0) : `${balance > 0 ? 'Receivable ' : 'Deposit '}${formatCurrency(Math.abs(balance))}`}
           </span>
         )
       }
@@ -614,8 +610,8 @@ export function CustomerRecordsTab({
     if (tab === 'refunds') {
       return refundRows.map((r: CustomerRefundRecord) => ({
         key: `refund-${r.id}`,
-        data: r as unknown as Record<string, unknown>,
-        actions: [{ label: 'View sale', icon: <Eye className="h-3.5 w-3.5" />, onClick: () => navigate(`/sales/history/${r.sale_id}`) }],
+        data: { ...r, type: debitCustomerTypeLabel(r.type) } as unknown as Record<string, unknown>,
+        actions: r.sale_id ? [{ label: 'View sale', icon: <Eye className="h-3.5 w-3.5" />, onClick: () => navigate(`/sales/history/${r.sale_id}`) }] : [],
       }))
     }
     if (tab === 'invoices') {
@@ -667,7 +663,7 @@ export function CustomerRecordsTab({
     if (tab === 'refunds') return refundRows.map((r) => ({
       key: `refund-${r.id}`,
       title: r.reference,
-      subtitle: `${r.customer_name ?? 'Walk-in'} · ${r.sale_reference ?? '—'}`,
+      subtitle: `${debitCustomerTypeLabel(r.type)} · ${r.customer_name ?? 'Walk-in'} · ${r.sale_reference ?? '—'}`,
       badge: toneBadge(r.status),
       hero: formatCurrency(r.total),
       meta: [
@@ -675,7 +671,7 @@ export function CustomerRecordsTab({
         { label: 'Reason', value: r.reason ?? '—' },
         { label: 'Approved by', value: r.approved_by_name ?? '—' },
       ],
-      action: { label: 'View sale', onClick: () => navigate(`/sales/history/${r.sale_id}`) },
+      action: r.sale_id ? { label: 'View sale', onClick: () => navigate(`/sales/history/${r.sale_id}`) } : null,
       extraAction: null,
     }))
     if (tab === 'invoices') return invoiceRows.map((r) => ({
@@ -693,17 +689,18 @@ export function CustomerRecordsTab({
       extraAction: null,
     }))
     return ledgerRows.map((r) => {
-      const d = ledgerDisplay.byId.get(r.id) ?? { debit: r.debit, credit: r.credit, position: r.balance_after }
+      const d = ledgerDisplay.byId.get(r.id) ?? { debit: r.debit, credit: r.credit, balance: r.balance_after }
+      const balance = Number(d.balance ?? 0)
       return {
         key: `ledger-${r.id}`,
         title: r.reference ?? r.type.replace(/_/g, ' '),
-        subtitle: `${r.customer_name ?? '—'} · ${formatWhen(r.created_at)} · ${d.position < 0 ? 'Receivable' : 'Deposits'}`,
+        subtitle: `${r.customer_name ?? '—'} · ${formatWhen(r.created_at)} · ${balance > 0 ? 'Receivable' : balance < 0 ? 'Deposit' : 'Settled'}`,
         badge: <Badge variant={d.debit > 0 ? 'warning' : 'success'}>{r.type.replace(/_/g, ' ')}</Badge>,
         hero: formatCurrency(d.debit > 0 ? d.debit : d.credit),
         meta: [
           { label: 'Debit', value: formatCurrency(d.debit) },
           { label: 'Credit', value: formatCurrency(d.credit) },
-          { label: d.position < 0 ? 'Receivable' : 'Deposits', value: formatCurrency(Math.abs(d.position)) },
+          { label: balance > 0 ? 'Receivable' : balance < 0 ? 'Deposit' : 'Balance', value: formatCurrency(Math.abs(balance)) },
         ],
         action: r.sale_id ? { label: 'View sale', onClick: () => navigate(`/sales/history/${r.sale_id}`) } : null,
         extraAction: null,
@@ -762,7 +759,6 @@ export function CustomerRecordsTab({
               <option value="Customer payment">Customer payments</option>
               <option value="POS payment">POS payments</option>
               <option value="Deposit">Deposits</option>
-              <option value="Receipt">Receipts</option>
             </select>
           )}
           <div className="ml-auto flex items-center gap-2">
@@ -772,8 +768,8 @@ export function CustomerRecordsTab({
               </Button>
             )}
             {tab === 'refunds' && can('sales.refund') && (
-              <Button variant="outline" size="sm" onClick={() => setNewRefundOpen(true)}>
-                <RotateCcw className="h-3.5 w-3.5" /> New refund
+              <Button variant="default" size="sm" onClick={() => setNewDebitOpen(true)}>
+                <Plus className="h-3.5 w-3.5" /> New debit
               </Button>
             )}
             <ViewSwitch value={filters.viewMode} onChange={(mode) => { setPage(1); onViewModeChange(mode) }} />
@@ -878,7 +874,7 @@ export function CustomerRecordsTab({
                       <TableCell colSpan={Math.max(1, visibility.visible.length - 3)} className="text-xs font-semibold uppercase tracking-wider">Totals</TableCell>
                       {visibility.isVisible('Debit') && <TableCell className="text-right font-mono text-xs font-extrabold text-warning">{formatCurrency(ledgerRows.reduce((s, r) => s + r.debit, 0))}</TableCell>}
                       {visibility.isVisible('Credit') && <TableCell className="text-right font-mono text-xs font-extrabold text-success">{formatCurrency(ledgerRows.reduce((s, r) => s + r.credit, 0))}</TableCell>}
-                      {visibility.isVisible('Balance') && <TableCell className="text-right font-mono text-xs font-extrabold text-foreground">{formatCurrency(ledgerRows.at(-1)?.balance_after ?? 0)}</TableCell>}
+                      {visibility.isVisible('Balance') && <TableCell className="text-right font-mono text-xs font-extrabold text-foreground">{formatCurrency(Math.abs(ledgerDisplay.currentBalance))} {ledgerDisplay.currentBalance > 0 ? 'Receivable' : ledgerDisplay.currentBalance < 0 ? 'Deposit' : ''}</TableCell>}
                       <TableCell />
                     </TableRow>
                   </tfoot>
@@ -909,21 +905,22 @@ export function CustomerRecordsTab({
       />
     )}
     {tab === 'refunds' && (
-      <NewRefundDialog
-        key="refunds-tab"
-        open={newRefundOpen}
-        onOpenChange={setNewRefundOpen}
+      <NewDebitCustomerDialog
+        open={newDebitOpen}
+        onOpenChange={setNewDebitOpen}
+        defaultCustomerId={filters.customerId}
         onSaved={refreshAll}
       />
     )}
     <CancelSaleDialog sale={cancellingSale} onClose={() => setCancellingSale(null)} onSaved={refreshAll} />
     <RefundDepositDialog deposit={refundingDeposit} onClose={() => setRefundingDeposit(null)} onSaved={refreshAll} />
     {tab === 'payments' && (
-      <NewRefundDialog
-        key={`payment-refund-${refundSaleId ?? 'any'}-${String(paymentRefundOpen)}`}
+      <NewDebitCustomerDialog
+        key={`payment-refund-${debitCustomerId}-${String(paymentRefundOpen)}`}
         open={paymentRefundOpen}
         onOpenChange={setPaymentRefundOpen}
-        initialSaleId={refundSaleId}
+        defaultCustomerId={debitCustomerId}
+        defaultType="refund_to_customer"
         onSaved={refreshAll}
       />
     )}

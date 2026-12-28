@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
+use App\Models\CustomerDeposit;
 use App\Models\CustomerPayment;
 use App\Models\CustomerTransaction;
 use App\Models\Sale;
@@ -26,6 +27,7 @@ class AppServiceProvider extends ServiceProvider
             'payment' => CustomerPayment::class,
             'manual_charge' => CustomerTransaction::class,
             'refund' => CustomerTransaction::class,
+            'deposit' => CustomerDeposit::class,
         ]);
 
         ResetPassword::createUrlUsing(function (object $notifiable, string $token): string {

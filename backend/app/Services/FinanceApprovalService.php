@@ -312,6 +312,11 @@ class FinanceApprovalService
                     'approval_state' => $state,
                 ])->save();
                 app(SalePaymentService::class)->voidForSale($sale);
+                \App\Models\CustomerSessionItem::query()
+                    ->where('source_type', 'sale')
+                    ->where('source_id', $sale->id)
+                    ->delete();
+                $sale->forceFill(['customer_session_id' => null])->save();
                 break;
             case 'expense':
                 \App\Models\Expense::query()->whereKey($approval->subject_id)->update(['status' => 'rejected']);

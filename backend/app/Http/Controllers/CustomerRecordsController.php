@@ -135,8 +135,11 @@ class CustomerRecordsController extends Controller
         $this->authorize($request, ['customers.view', 'sales.view']);
 
         $paginator = Refund::query()
-            ->with(['sale.customer', 'creator', 'approver'])
-            ->when($request->filled('customer_id'), fn ($q) => $q->whereHas('sale', fn ($s) => $s->where('customer_id', (int) $request->query('customer_id'))))
+            ->with(['sale.customer', 'customer', 'creator', 'approver'])
+            ->when($request->filled('customer_id'), fn ($q) => $q->where(function ($w) use ($request) {
+                $w->where('customer_id', (int) $request->query('customer_id'))
+                    ->orWhereHas('sale', fn ($s) => $s->where('customer_id', (int) $request->query('customer_id')));
+            }))
             ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', (int) $request->query('branch_id')))
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->query('status')))
             ->when($request->filled('from'), fn ($q) => $q->whereDate('created_at', '>=', $request->query('from')))
@@ -147,13 +150,15 @@ class CustomerRecordsController extends Controller
         return ApiResponse::paginator($paginator, map: fn (Refund $r) => [
             'id' => (int) $r->id,
             'reference' => $r->reference,
-            'sale_id' => (int) $r->sale_id,
+            'sale_id' => $r->sale_id === null ? null : (int) $r->sale_id,
             'sale_reference' => $r->sale?->reference,
-            'customer_id' => $r->sale?->customer_id,
-            'customer_name' => $r->sale?->customer?->name,
+            'customer_id' => $r->customer_id ?? $r->sale?->customer_id,
+            'customer_name' => $r->customer?->name ?? $r->sale?->customer?->name,
+            'customer_session_id' => $r->customer_session_id,
             'branch_id' => $r->branch_id === null ? null : (int) $r->branch_id,
             'total' => (float) $r->total,
             'reason' => $r->reason,
+            'type' => $r->type,
             'status' => $r->status,
             'created_by_name' => $r->creator?->name,
             'approved_by_name' => $r->approver?->name,

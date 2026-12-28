@@ -56,6 +56,7 @@ class SalesController extends Controller
 
         $data = $request->validate([
             'reason' => ['nullable', 'string', 'max:255'],
+            'type' => ['nullable', 'string', \Illuminate\Validation\Rule::in(['refund_to_customer', 'charge_customer'])],
             'items' => ['required', 'array', 'min:1'],
             'items.*.sale_item_id' => ['required', 'integer'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0'],
@@ -68,19 +69,21 @@ class SalesController extends Controller
             $data['items'],
             $data['reason'] ?? null,
             $request->user()->id,
+            $data['type'] ?? 'refund_to_customer',
         );
 
         return ApiResponse::success([
             'refund' => [
                 'id' => $result['refund']->id,
                 'reference' => $result['refund']->reference,
+                'type' => $result['refund']->type,
                 'total' => (float) $result['refund']->total,
                 'reason' => $result['refund']->reason,
                 'status' => $result['refund']->status,
                 'created_at' => $result['refund']->created_at?->toIso8601String(),
             ],
             'sale' => $this->sales->present($result['sale'], detailed: true),
-        ], 'Refund request recorded; awaiting finance approval.');
+        ], 'Debit Customer request recorded; awaiting finance approval.');
     }
 
     private function authorize(Request $request, array $permissions): void

@@ -300,7 +300,7 @@ export function CustomersPage() {
             </TabsTrigger>
             <TabsTrigger value="sales"><ReceiptText className="mr-1.5 h-3.5 w-3.5" /> Sales</TabsTrigger>
             <TabsTrigger value="payments"><Banknote className="mr-1.5 h-3.5 w-3.5" /> Deposits/Payments</TabsTrigger>
-            <TabsTrigger value="refunds"><RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Refunds</TabsTrigger>
+            <TabsTrigger value="refunds"><RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Debit Customer</TabsTrigger>
             <TabsTrigger value="ledger"><BookOpen className="mr-1.5 h-3.5 w-3.5" /> Ledger</TabsTrigger>
             <TabsTrigger value="invoices"><FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" /> Invoice</TabsTrigger>
           </TabsList>

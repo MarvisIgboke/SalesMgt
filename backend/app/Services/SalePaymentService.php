@@ -71,9 +71,55 @@ class SalePaymentService
         $actor = $user ?? $this->journal->actor(null);
         $sale->loadMissing(['payments', 'customer', 'branch.business', 'user']);
 
+        $fallbackMethod = $method ?? ($sale->approval_state['method'] ?? ($sale->payment_status === 'credit' ? 'credit' : 'cash'));
+
+        // Credit sales must not create payment records/entries.
+        if ((string) $fallbackMethod === 'credit' || ($sale->payment_status === 'credit' && ($sale->approval_state['method'] ?? null) === 'credit')) {
+            DB::transaction(function () use ($sale, $actor) {
+                if ($sale->customer === null) {
+                    throw new ApiException('customer_required', 'A credit sale requires a customer.', 422);
+                }
+
+                $alreadyCharged = \App\Models\CustomerTransaction::query()
+                    ->where('sale_id', $sale->id)
+                    ->where('type', 'charge')
+                    ->exists();
+
+                if (! $alreadyCharged) {
+                    $this->ledger->charge(
+                        $sale->customer,
+                        (float) $sale->total,
+                        'Credit sale '.$sale->reference,
+                        $sale->reference,
+                        'charge',
+                        (int) $sale->id,
+                        $sale->customer_session_id === null ? null : (int) $sale->customer_session_id,
+                        null,
+                        null,
+                    );
+                }
+
+                $this->accounting->postOnce(
+                    'credit',
+                    'income',
+                    'Sales',
+                    $sale->reference,
+                    (float) $sale->total,
+                    'sale',
+                    (int) $sale->id,
+                    $sale->branch_id === null ? null : (int) $sale->branch_id,
+                    (int) $actor->id,
+                    $sale->created_at,
+                );
+
+                $this->refreshSalePaymentState($sale);
+            });
+
+            return $sale->payments()->whereRaw('1 = 0')->get();
+        }
+
         $pending = $sale->payments->where('status', 'pending')->values();
         if ($pending->isEmpty() && ! $sale->payments->contains(fn (Payment $p) => in_array($p->status, ['confirmed', 'superseded'], true))) {
-            $fallbackMethod = $method ?? ($sale->approval_state['method'] ?? ($sale->payment_status === 'credit' ? 'credit' : 'cash'));
             $pending = $this->createPending($sale, (string) $fallbackMethod, [
                 'customer_deposit_id' => $sale->approval_state['customer_deposit_id'] ?? null,
             ], $actor)->all();
@@ -241,11 +287,8 @@ class SalePaymentService
         }
 
         if ($method === 'credit') {
-            return [[
-                'method' => 'credit',
-                'amount' => $total,
-                'source' => 'credit_settlement',
-            ]];
+            // Credit sales do not create a payment record/entry.
+            return [];
         }
 
         return [[
@@ -291,11 +334,15 @@ class SalePaymentService
             ->where('status', 'confirmed')
             ->exists();
 
+        $isCreditSale = $hasCredit
+            || (($sale->approval_state['method'] ?? null) === 'credit')
+            || ($sale->payment_status === 'credit' && ! $sale->payments()->where('source', '!=', 'credit_settlement')->exists());
+
         $paid = round((float) $confirmed, 2);
-        $status = $hasCredit ? 'credit' : ($paid + 0.001 >= (float) $sale->total ? 'paid' : 'partially_paid');
+        $status = $isCreditSale ? 'credit' : ($paid + 0.001 >= (float) $sale->total ? 'paid' : 'partially_paid');
 
         $sale->forceFill([
-            'paid_amount' => $hasCredit ? 0 : $paid,
+            'paid_amount' => $isCreditSale ? 0 : $paid,
             'payment_status' => $status,
         ])->save();
     }

@@ -9,7 +9,6 @@ import {
   Clock3,
   CreditCard,
   Globe,
-  MinusCircle,
   Plus,
   ReceiptText,
   RotateCcw,
@@ -19,8 +18,10 @@ import { CardActions, type CardAction } from '@/components/common/card-actions'
 import { EmptyState } from '@/components/common/empty-state'
 import { LoadingState } from '@/components/common/loading-state'
 import { StatusBadge } from '@/components/common/status-badge'
+import { ViewSwitch } from '@/components/common/view-switch'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { SessionDepositsTable } from './session-tables'
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
@@ -31,7 +32,6 @@ import {
 } from '@/components/ui/select'
 import {
   customerDepositApi,
-  type CustomerDeposit,
 } from '@/lib/api/endpoints/customer-deposits'
 import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
@@ -51,12 +51,9 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }:
   const navigate = useNavigate()
   const canView = can('customer_deposit.view')
   const canCreate = can('customer_deposit.create')
-  const canDeduct = can('customer_deposit.deduct')
-  const canRefund = can('customer_deposit.refund')
 
   const [createOpen, setCreateOpen] = useState(false)
-  const [deducting, setDeducting] = useState<CustomerDeposit | null>(null)
-  const [refunding, setRefunding] = useState<CustomerDeposit | null>(null)
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
   const [amount, setAmount] = useState('')
   const [method, setMethod] = useState('cash')
   const [description, setDescription] = useState('')
@@ -91,33 +88,23 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }:
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not record deposit'),
   })
 
-  const deduct = useMutation({
-    mutationFn: () => customerDepositApi.deduct(deducting!.id, {
-      amount: Number(amount),
-      customer_session_id: sessionId,
-      description: description || undefined,
-    }),
-    onSuccess: () => {
-      toast.success('Deposit deduction applied to this session.')
-      setDeducting(null); setAmount(''); setDescription('')
+  const issueReceipt = useMutation({
+    mutationFn: (depositId: number) => customerDepositApi.issueReceipt(depositId),
+    onSuccess: (res) => {
       reload()
+      navigate(`/customers/receipts/${res.data.id}`)
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not deduct deposit'),
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not generate receipt'),
   })
 
-  const refund = useMutation({
-    mutationFn: () => customerDepositApi.refund(refunding!.id, {
-      amount: Number(amount),
-      customer_session_id: sessionId,
-      description: description || undefined,
-    }),
-    onSuccess: (res) => {
-      toast.success(`Refund receipt ${res.data.receipt_reference} issued.`)
-      setRefunding(null); setAmount(''); setDescription('')
-      reload()
-    },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not refund deposit'),
-  })
+  const openReceipt = (deposit: { id: number; receipts?: Array<{ id: number }> | null }) => {
+    const existing = deposit.receipts?.[0]
+    if (existing) {
+      navigate(`/customers/receipts/${existing.id}`)
+      return
+    }
+    issueReceipt.mutate(deposit.id)
+  }
 
   if (! canView) return null
 
@@ -158,6 +145,7 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }:
                   <Plus className="h-4 w-4" /> Record deposit
                 </Button>
               )}
+              <ViewSwitch value={viewMode} onChange={setViewMode} />
             </div>
           </div>
 
@@ -177,28 +165,17 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }:
                 icon={<Wallet className="h-6 w-6" />}
               />
             </div>
+          ) : viewMode === 'table' ? (
+            <SessionDepositsTable rows={rows} onGenerateReceipt={openReceipt} />
           ) : (
             <div className="grid gap-3.5 md:grid-cols-2">
               {rows.map((deposit) => {
                 const actions: CardAction[] = []
-                if (isOpen && canDeduct && deposit.available_balance > 0) {
-                  actions.push({
-                    label: 'Deduct', icon: <MinusCircle className="h-3.5 w-3.5" />,
-                    onClick: () => { setDeducting(deposit); setAmount(''); setDescription('') },
-                  })
-                }
-                if (isOpen && canRefund && deposit.available_balance > 0) {
-                  actions.push({
-                    label: 'Refund', icon: <RotateCcw className="h-3.5 w-3.5" />,
-                    onClick: () => { setRefunding(deposit); setAmount(String(deposit.available_balance)); setDescription('') },
-                  })
-                }
-                if (deposit.receipts?.[0]) {
-                  actions.push({
-                    label: 'Receipt', icon: <ReceiptText className="h-3.5 w-3.5" />,
-                    onClick: () => navigate(`/customers/receipts/${deposit.receipts![0].id}`),
-                  })
-                }
+                actions.push({
+                  label: 'Generate receipt',
+                  icon: <ReceiptText className="h-3.5 w-3.5" />,
+                  onClick: () => openReceipt(deposit),
+                })
                 const base = Math.max(Number(deposit.amount ?? 0), 0.01)
                 const deductedPct = Math.min(100, (Number(deposit.total_deducted ?? 0) / base) * 100)
                 const refundedPct = Math.min(100 - deductedPct, (Number(deposit.total_refunded ?? 0) / base) * 100)
@@ -235,10 +212,9 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }:
                       <div className="flex-1 bg-success/80" />
                     </div>
 
-                    <dl className="mt-3 grid grid-cols-3 gap-2 rounded-xl border border-border/60 bg-surface-sunken/60 px-3 py-2.5">
+                    <dl className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-border/60 bg-surface-sunken/60 px-3 py-2.5">
                       <MiniStat label="Deposited" value={formatCurrency(deposit.amount)} />
-                      <MiniStat label="Deducted" value={formatCurrency(deposit.total_deducted)} tone="text-warning" />
-                      <MiniStat label="Refunded" value={formatCurrency(deposit.total_refunded)} />
+                      <MiniStat label="Date" value={formatDate(deposit.created_at)} />
                     </dl>
 
                     <div className="mt-3 flex flex-wrap items-center justify-end gap-1 border-t border-border/60 pt-3">
@@ -286,58 +262,6 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }:
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
             <Button loading={create.isPending} disabled={Number(amount) <= 0} onClick={() => create.mutate()}>
               Record deposit
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={deducting !== null} onOpenChange={(open) => !open && setDeducting(null)}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Deduct from {deducting?.reference}</DialogTitle>
-            <DialogDescription>
-              Applied within this open session. Available: {formatCurrency(deducting?.available_balance ?? 0)}.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-3">
-            <div className="grid gap-1.5">
-              <Label>Deduction amount</Label>
-              <Input type="number" min="0.01" max={deducting?.available_balance} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            </div>
-            <div className="grid gap-1.5">
-              <Label>Description (optional)</Label>
-              <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Applied to store purchase" />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeducting(null)}>Cancel</Button>
-            <Button loading={deduct.isPending} disabled={Number(amount) <= 0 || Number(amount) > (deducting?.available_balance ?? 0)} onClick={() => deduct.mutate()}>
-              Apply deduction
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={refunding !== null} onOpenChange={(open) => !open && setRefunding(null)}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Refund {refunding?.reference}</DialogTitle>
-            <DialogDescription>Returns funds to the customer and issues a refund receipt.</DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-3">
-            <div className="grid gap-1.5">
-              <Label>Refund amount</Label>
-              <Input type="number" min="0.01" max={refunding?.available_balance} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            </div>
-            <div className="grid gap-1.5">
-              <Label>Description (optional)</Label>
-              <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Unused deposit returned" />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRefunding(null)}>Cancel</Button>
-            <Button loading={refund.isPending} disabled={Number(amount) <= 0 || Number(amount) > (refunding?.available_balance ?? 0)} onClick={() => refund.mutate()}>
-              Issue refund
             </Button>
           </DialogFooter>
         </DialogContent>

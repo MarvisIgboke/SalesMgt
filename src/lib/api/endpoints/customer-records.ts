@@ -1,5 +1,5 @@
 import { http } from '../client'
-import type { Paginated } from '../types'
+import type { ApiEnvelope, Paginated } from '../types'
 
 export interface CustomerPaymentRecord {
   id: number
@@ -57,12 +57,14 @@ export interface CustomerReceiptRecord {
 export interface CustomerRefundRecord {
   id: number
   reference: string
-  sale_id: number
+  sale_id: number | null
   sale_reference?: string | null
   customer_id: number | null
   customer_name?: string | null
+  customer_session_id?: number | null
   total: number
   reason?: string | null
+  type?: string
   status: string
   created_by_name?: string | null
   approved_by_name?: string | null
@@ -108,6 +110,13 @@ export const customerRecordsApi = {
     http.get<Paginated<CustomerReceiptRecord>>('/customer-records/receipts', { params }),
   refunds: (params?: CustomerRecordsFilter) =>
     http.get<Paginated<CustomerRefundRecord>>('/customer-records/refunds', { params }),
+  createDebit: (input: {
+    customer_id: number
+    type: 'refund_to_customer' | 'charge_customer'
+    amount: number
+    customer_session_id?: number
+    reason?: string
+  }) => http.post<ApiEnvelope<{ id: number; reference: string; status: string }>>('/debit-customer', input),
   ledger: (params?: CustomerRecordsFilter) =>
     http.get<Paginated<CustomerLedgerRecord>>('/customer-records/ledger', { params }),
 }
