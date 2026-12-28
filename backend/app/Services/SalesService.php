@@ -10,6 +10,7 @@ use App\Models\Sale;
 use App\Models\SaleApproval;
 use App\Models\SaleItem;
 use App\Models\SaleStatusHistory;
+use App\Models\User;
 use App\Support\ReferenceGenerator;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -78,11 +79,11 @@ class SalesService
     {
         return Sale::query()
             ->with(['customer', 'branch', 'user', 'payments'])
-            ->when($filters['status'] ?? null, fn ($q, $v) => $q->where('status', $v))
-            ->when($filters['payment_status'] ?? null, fn ($q, $v) => $q->where('payment_status', $v))
-            ->when($filters['customer_id'] ?? null, fn ($q, $v) => $q->where('customer_id', (int) $v))
-            ->when($filters['branch_id'] ?? null, fn ($q, $v) => $q->where('branch_id', (int) $v))
-            ->when($filters['user_id'] ?? null, fn ($q, $v) => $q->where('user_id', (int) $v))
+            ->when($filters['status'] ?? null, fn ($q, $v) => $q->where('sales.status', $v))
+            ->when($filters['payment_status'] ?? null, fn ($q, $v) => $q->where('sales.payment_status', $v))
+            ->when($filters['customer_id'] ?? null, fn ($q, $v) => $q->where('sales.customer_id', (int) $v))
+            ->when($filters['branch_id'] ?? null, fn ($q, $v) => $q->where('sales.branch_id', (int) $v))
+            ->when($filters['user_id'] ?? null, fn ($q, $v) => $q->where('sales.user_id', (int) $v))
             ->when($filters['payment_method'] ?? null, fn ($q, $v) => $q->whereHas('payments', fn ($p) => $p->where('method', $v)))
             ->when($filters['product_id'] ?? null, fn ($q, $v) => $q->whereHas('items', fn ($i) => $i->where('product_id', (int) $v)))
             ->when($filters['department_id'] ?? null, function ($q, $v) {
@@ -90,11 +91,11 @@ class SalesService
                     $i->whereHas('product', fn ($p) => $p->where('department_id', (int) $v));
                 });
             })
-            ->when($filters['from'] ?? null, fn ($q, $v) => $q->whereDate('created_at', '>=', $v))
-            ->when($filters['to'] ?? null, fn ($q, $v) => $q->whereDate('created_at', '<=', $v))
+            ->when($filters['from'] ?? null, fn ($q, $v) => $q->whereDate('sales.created_at', '>=', $v))
+            ->when($filters['to'] ?? null, fn ($q, $v) => $q->whereDate('sales.created_at', '<=', $v))
             ->when($filters['search'] ?? null, function ($q, $v) {
                 $like = '%'.$v.'%';
-                $q->where('reference', 'like', $like);
+                $q->where('sales.reference', 'like', $like);
             });
     }
 
@@ -333,9 +334,9 @@ class SalesService
                 'reference' => ReferenceGenerator::make('REF'),
                 'reason' => $reason ?? 'Customer refund',
                 'total' => $total,
-                'status' => 'completed',
+                'status' => 'pending',
                 'created_by' => $userId,
-                'approved_by' => $userId,
+                'approved_by' => null,
             ]);
 
             foreach ($prepared as $entry) {
@@ -349,18 +350,60 @@ class SalesService
                     'quantity' => $entry['quantity'],
                     'amount' => $entry['amount'],
                 ]);
+            }
 
-                if ($item->product_id !== null) {
+            app(FinanceApprovalService::class)->request(
+                User::query()->findOrFail($userId),
+                'refund',
+                (int) $refund->id,
+                FinanceApprovalService::REFUND,
+                [
+                    'reference' => $refund->reference,
+                    'total' => $total,
+                    'sale_reference' => $sale->reference,
+                ],
+                [],
+                $reason,
+            );
+
+            return [
+                'refund' => $refund->fresh('items'),
+                'sale' => $sale->fresh(['items', 'customer', 'branch', 'user', 'payments', 'refunds', 'history']),
+            ];
+        });
+    }
+
+    /** Executes a refund only after Finance has approved it. */
+    public function executeRefund(Refund $refund, int $approverId, ?string $notes = null): Refund
+    {
+        if ($refund->status !== 'pending') {
+            throw new ApiException('invalid_state', 'This refund has already been decided.', 422);
+        }
+
+        return DB::transaction(function () use ($refund, $approverId, $notes) {
+            $refund->loadMissing(['items', 'sale.items', 'sale.customer.account']);
+            $sale = $refund->sale;
+            $items = $sale->items->keyBy('id');
+
+            $refund->forceFill([
+                'status' => 'completed',
+                'approved_by' => $approverId,
+            ])->save();
+
+            foreach ($refund->items as $entry) {
+                $item = $items->get($entry->sale_item_id);
+
+                if ($item !== null && $item->product_id !== null) {
                     $this->inventory->move(
                         (int) $sale->branch_id,
                         (int) $item->product_id,
                         $item->variant_id,
-                        (float) $entry['quantity'],
+                        (float) $entry->quantity,
                         'return',
                         'Customer refund',
                         (string) $refund->reference,
                         null,
-                        $userId,
+                        $approverId,
                     );
                 }
             }
@@ -368,7 +411,7 @@ class SalesService
             if ($sale->payment_status === 'credit' && $sale->customer !== null) {
                 $this->ledger->refund(
                     $sale->customer,
-                    $total,
+                    (float) $refund->total,
                     'Refund '.$refund->reference,
                     (string) $refund->reference,
                     'refund',
@@ -383,12 +426,9 @@ class SalesService
                 'payment_status' => $fullyRefunded ? 'refunded' : $sale->payment_status,
             ])->save();
 
-            $this->recordStatus($sale, $from, $sale->status, $userId, $reason);
+            $this->recordStatus($sale, $from, $sale->status, $approverId, $notes ?? $refund->reason);
 
-            return [
-                'refund' => $refund->fresh('items'),
-                'sale' => $sale->fresh(['items', 'customer', 'branch', 'user', 'payments', 'refunds', 'history']),
-            ];
+            return $refund->fresh(['items']);
         });
     }
 
@@ -411,6 +451,7 @@ class SalesService
     private function refundedByItem(Sale $sale): array
     {
         return RefundItem::query()
+            ->whereHas('refund', fn ($q) => $q->whereNotIn('status', ['rejected', 'cancelled']))
             ->whereIn('sale_item_id', $sale->items->pluck('id'))
             ->selectRaw('sale_item_id, SUM(quantity) AS qty')
             ->groupBy('sale_item_id')

@@ -465,8 +465,8 @@ export const KPI_ENTRIES: KpiEntry[] = [
   {
     term: 'Active Profiles',
     area: 'Sales & Customers',
-    meaning: 'Customer accounts, with new/wholesale/VIP splits.',
-    calculation: 'profiles.total, new_this_week, wholesale, vip.',
+    meaning: 'Customer accounts, with new and walk-in splits.',
+    calculation: 'profiles.total, new_this_week, walkin.',
     shownOn: 'Customers tiles.',
   },
   {

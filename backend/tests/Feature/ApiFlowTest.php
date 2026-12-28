@@ -312,13 +312,27 @@ class ApiFlowTest extends TestCase
         $detail = $this->getJson("/api/v1/sales/{$saleId}")->assertOk();
         $saleItemId = $detail->json('data.items.0.id');
 
-        $this->postJson("/api/v1/sales/{$saleId}/refund", [
+        $requested = $this->postJson("/api/v1/sales/{$saleId}/refund", [
             'reason' => 'Damaged goods',
             'items' => [
                 ['sale_item_id' => $saleItemId, 'quantity' => 4],
             ],
-        ])->assertOk()->assertJsonPath('data.sale.status', 'refunded');
+        ])->assertOk();
 
+        $requested->assertJsonPath('data.refund.status', 'pending')
+            ->assertJsonPath('data.sale.status', 'completed');
+        $this->assertSame(6.0, $this->balanceFor($product, $branch));
+
+        $approval = \App\Models\FinanceApproval::query()
+            ->where('subject_type', 'refund')
+            ->where('subject_id', $requested->json('data.refund.id'))
+            ->firstOrFail();
+
+        $this->postJson("/api/v1/finance/requests/{$approval->id}/decide", ['decision' => 'approved'])
+            ->assertOk();
+
+        $this->getJson("/api/v1/sales/{$saleId}")->assertOk()
+            ->assertJsonPath('data.status', 'refunded');
         $this->assertSame(10.0, $this->balanceFor($product, $branch));
     }
 

@@ -9,15 +9,14 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('customers', function (Blueprint $table) {
-            $table->string('segment')->nullable()->after('credit_limit');
-            $table->string('tier')->nullable()->after('segment');
+            $table->string('tier')->nullable()->after('credit_limit');
         });
     }
 
     public function down(): void
     {
         Schema::table('customers', function (Blueprint $table) {
-            $table->dropColumn(['segment', 'tier']);
+            $table->dropColumn('tier');
         });
     }
 };

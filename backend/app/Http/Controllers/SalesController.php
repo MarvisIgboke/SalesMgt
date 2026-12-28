@@ -80,7 +80,7 @@ class SalesController extends Controller
                 'created_at' => $result['refund']->created_at?->toIso8601String(),
             ],
             'sale' => $this->sales->present($result['sale'], detailed: true),
-        ], 'Refund recorded.');
+        ], 'Refund request recorded; awaiting finance approval.');
     }
 
     private function authorize(Request $request, array $permissions): void

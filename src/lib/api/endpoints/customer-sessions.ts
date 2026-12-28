@@ -54,7 +54,7 @@ export interface CustomerSessionReport {
   closing_balance: number
   generated_at: string | null
   snapshot: {
-    customer?: { name?: string; account_code?: string; segment?: string; tier?: string; credit_limit?: number }
+    customer?: { name?: string; account_code?: string; tier?: string; credit_limit?: number }
     business?: string
     branch?: string
     prepared_by?: string

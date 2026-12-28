@@ -224,7 +224,7 @@ const MODULE_GROUPS: ModuleGroup[] = [
       {
         icon: Users,
         name: 'Customers & Credit',
-        body: 'Profiles, segments, statements, credit limits and repayments in one ledger.',
+        body: 'Profiles, tiers, statements, credit limits and repayments in one ledger.',
       },
     ],
   },
@@ -441,7 +441,7 @@ const FOOTER_COLUMNS: { title: string; links: { label: string; href: string }[] 
       { label: 'Retail & supermarkets', href: '#modules' },
       { label: 'Pharmacies', href: '#modules' },
       { label: 'Restaurants', href: '#modules' },
-      { label: 'Wholesale & B2B', href: '#modules' },
+      { label: 'Customers & credit', href: '#modules' },
     ],
   },
   {

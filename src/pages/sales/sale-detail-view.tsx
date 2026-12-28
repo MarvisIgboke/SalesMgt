@@ -221,7 +221,7 @@ export function SaleDetailBody({ saleId }: { saleId: number }) {
               {canRefund && (
                 <Button variant="secondary" size="sm" onClick={() => setRefundOpen(true)}>
                   <RotateCcw className="h-4 w-4" />
-                  Refund
+                  Request refund
                 </Button>
               )}
               {canCancel && (
@@ -298,9 +298,10 @@ function RefundDialog({ sale, onClose }: { sale: SaleDetail; onClose: () => void
       return salesApi.refund(sale.id, { reason: reason || undefined, items })
     },
     onSuccess: () => {
-      toast.success('Refund recorded')
+      toast.success('Refund requested; awaiting finance approval')
       onClose()
       void queryClient.invalidateQueries({ queryKey: ['sales'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer-records'] })
     },
     onError: (err) => {
       toast.error('Could not record refund', {
@@ -322,7 +323,7 @@ function RefundDialog({ sale, onClose }: { sale: SaleDetail; onClose: () => void
         <DialogHeader>
           <DialogTitle>Refund {sale.reference}</DialogTitle>
           <DialogDescription>
-            Enter the quantity to refund for each item. Stock and credit are reversed automatically.
+            Enter the quantity to refund for each item. Stock and credit are reversed only after Finance approves the request.
           </DialogDescription>
         </DialogHeader>
 

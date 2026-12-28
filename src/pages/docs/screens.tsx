@@ -447,11 +447,10 @@ export function MockCustomer() {
       <div className="rounded-xl border border-border/60 bg-surface p-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold text-foreground">Chika Okafor Traders</span>
-          <Pill tone="info">Wholesale B2B</Pill>
           <Pill tone="warning">Platinum B2B</Pill>
         </div>
         <div className="mt-3 grid gap-2 sm:grid-cols-3">
-          <StatTile label="Account" value="B2B-0184" />
+          <StatTile label="Account" value="CUST-0184" />
           <StatTile label="Credit limit" value="₦1,000,000" />
           <StatTile label="Owes / available" value="₦640k" delta="₦360k available" tone="success" />
         </div>

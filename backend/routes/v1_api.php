@@ -4,6 +4,7 @@ use App\Http\Controllers\AuditController;
 use App\Http\Controllers\BusinessController;
 use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\CustomerController;
+use App\Http\Controllers\CustomerRecordsController;
 use App\Http\Controllers\CustomerDepositController;
 use App\Http\Controllers\CustomerInvoiceController;
 use App\Http\Controllers\CustomerPaymentController;
@@ -195,6 +196,11 @@ Route::post('/staff/engagement/comments/{comment}/respond', [StaffEngagementCont
 // Customers & credit ledger.
 Route::get('/customers', [CustomerController::class, 'index']);
 Route::get('/customers/summary', [CustomerController::class, 'summary']);
+Route::get('/customer-records/payments', [CustomerRecordsController::class, 'payments']);
+Route::get('/customer-records/deposits', [CustomerRecordsController::class, 'deposits']);
+Route::get('/customer-records/receipts', [CustomerRecordsController::class, 'receipts']);
+Route::get('/customer-records/refunds', [CustomerRecordsController::class, 'refunds']);
+Route::get('/customer-records/ledger', [CustomerRecordsController::class, 'ledger']);
 Route::get('/customers/dashboard', [CustomerController::class, 'dashboard']);
 Route::post('/customers', [CustomerController::class, 'store'])->middleware('idempotent');
 Route::get('/customers/{customer}/statement', [CustomerController::class, 'statement'])->whereNumber('customer');

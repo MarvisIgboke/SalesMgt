@@ -11,6 +11,7 @@ use App\Models\FinanceApproval;
 use App\Models\Income;
 use App\Models\Notification;
 use App\Models\Product;
+use App\Models\Refund;
 use App\Models\Sale;
 use App\Models\SaleSession;
 use App\Models\Shift;
@@ -46,6 +47,8 @@ class FinanceApprovalService
     public const INCOME = 'income';
 
     public const SALARY_EXPENSE = 'salary_expense';
+
+    public const REFUND = 'refund';
 
     public function __construct(
         private readonly InventoryService $inventory,
@@ -190,6 +193,13 @@ class FinanceApprovalService
                     $approver->id,
                 );
                 break;
+            case 'refund':
+                app(SalesService::class)->executeRefund(
+                    Refund::query()->findOrFail($approval->subject_id),
+                    (int) $approver->id,
+                    $approval->notes,
+                );
+                break;
         }
     }
 
@@ -314,6 +324,9 @@ class FinanceApprovalService
                 break;
             case 'shift':
                 Shift::query()->whereKey($approval->subject_id)->update(['approval_status' => 'rejected']);
+                break;
+            case 'refund':
+                Refund::query()->whereKey($approval->subject_id)->update(['status' => 'rejected']);
                 break;
         }
     }

@@ -98,7 +98,6 @@ class CustomerDashboardAndSessionControlsTest extends TestCase
         $this->assertGreaterThanOrEqual(750, $data['stats']['total_receivable']);
         $this->assertSame(1, $data['stats']['total_open_sessions']);
         $this->assertSame(1, $data['stats']['total_active_customers']);
-        $this->assertArrayHasKey('receivable_share', $data['charts']);
         $this->assertArrayHasKey('spend_share', $data['charts']);
         $this->assertArrayHasKey('monthly_sales', $data['charts']);
         $this->assertArrayHasKey('monthly_collections', $data['charts']);

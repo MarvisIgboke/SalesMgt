@@ -19,13 +19,18 @@ use Illuminate\Validation\Rule;
 
 class CustomerController extends Controller
 {
-    private const VIP_SPEND = 1_000_000;
-
     private const CREDIT_DUE = 500_000;
 
-    public const SEGMENTS = ['Wholesale B2B', 'Retail VIP', 'Retail'];
-
     public const TIERS = ['Platinum B2B', 'Black Card VIP', 'Gold', 'Silver', 'Standard'];
+
+    /** Default credit limits per tier (top tier has the highest default). */
+    public const TIER_DEFAULT_CREDIT_LIMITS = [
+        'Platinum B2B' => 1_000_000,
+        'Black Card VIP' => 800_000,
+        'Gold' => 600_000,
+        'Silver' => 400_000,
+        'Standard' => 200_000,
+    ];
 
     public function __construct(private readonly CustomerLedgerService $ledger)
     {
@@ -52,7 +57,7 @@ class CustomerController extends Controller
 
     /**
      * CRM telemetry for the customer accounts dashboard: profile + AR ledger
-     * KPIs, segment/credit filters and a per-customer roster with lifetime
+     * KPIs, credit filters and a per-customer roster with lifetime
      * spend, 30d volume, credit utilisation and dates.
      */
     public function summary(Request $request)
@@ -87,8 +92,6 @@ class CustomerController extends Controller
         $currentAccounts = 0;
         $limitTotal = 0.0;
         $available = 0.0;
-        $wholesale = 0;
-        $vip = 0;
         $walkin = 0;
         $newThisWeek = 0;
         $repeatBuyers = 0;
@@ -103,9 +106,6 @@ class CustomerController extends Controller
             $row = $lifetime->get($customer->id);
             $spend = (float) ($row->value ?? 0);
             $orders = (int) ($row->orders ?? 0);
-            $segment = $customer->segment ?: ($hasCredit ? 'Wholesale B2B' : ($spend >= self::VIP_SPEND ? 'Retail VIP' : 'Retail'));
-            $isWholesale = $segment === 'Wholesale B2B';
-            $isVip = $segment === 'Retail VIP';
             $isWalkin = $customer->phone === null && $customer->email === null;
 
             $arTotal += $balance;
@@ -114,11 +114,6 @@ class CustomerController extends Controller
             }
             if ($balance > self::CREDIT_DUE) {
                 $dueHigh++;
-            }
-            if ($isWholesale) {
-                $wholesale++;
-            } elseif ($isVip) {
-                $vip++;
             }
 
             if ($hasCredit) {
@@ -149,8 +144,9 @@ class CustomerController extends Controller
                 'email' => $customer->email,
                 'phone' => $customer->phone,
                 'address' => $customer->address,
-                'account_code' => $this->accountCode($customer->id, $this->accountPrefix($segment)),
-                'segment' => $segment,
+                'sex' => $customer->sex,
+                'company' => $customer->company,
+                'account_code' => $this->accountCode($customer->id),
                 'tier' => $customer->tier ?: $this->tier($spend, $limit),
                 'credit_limit' => $limit,
                 'outstanding_balance' => round($balance, 2),
@@ -178,8 +174,6 @@ class CustomerController extends Controller
             'profiles' => [
                 'total' => $total,
                 'new_this_week' => $newThisWeek,
-                'wholesale' => $wholesale,
-                'vip' => $vip,
                 'walkin' => $walkin,
             ],
             'ar' => [
@@ -206,8 +200,6 @@ class CustomerController extends Controller
             ],
             'filters' => [
                 'all' => $total,
-                'wholesale' => $wholesale,
-                'vip' => $vip,
                 'credit_due' => $dueHigh,
                 'walkin' => $walkin,
             ],
@@ -260,17 +252,13 @@ class CustomerController extends Controller
             ->whereBetween('created_at', [$from, $to])
             ->get(['id', 'customer_id', 'amount', 'created_at']);
 
-        $segments = ['Wholesale B2B' => 0.0, 'Retail VIP' => 0.0, 'Retail' => 0.0];
         $byCustomer = [];
         foreach ($customers as $customer) {
-            $segment = $customer->segment ?: 'Retail';
             $balance = max(0, (float) ($customer->account->balance ?? 0));
-            $segments[$segment] = ($segments[$segment] ?? 0.0) + $balance;
             $byCustomer[$customer->id] = [
                 'customer_id' => (int) $customer->id,
                 'customer_name' => $customer->name,
                 'phone' => $customer->phone,
-                'segment' => $segment,
                 'tier' => $customer->tier,
                 'sales_value' => 0.0,
                 'sales_count' => 0,
@@ -349,14 +337,6 @@ class CustomerController extends Controller
             ];
         }
 
-        $piePalette = ['hsl(var(--primary))', 'hsl(var(--success))', 'hsl(var(--warning))'];
-        $pie = [];
-        $index = 0;
-        foreach ($segments as $label => $value) {
-            $pie[] = ['label' => $label, 'value' => round($value, 2), 'color' => $piePalette[$index % count($piePalette)]];
-            $index += 1;
-        }
-
         $topCustomers = array_slice($performance, 0, 5);
         $topSpend = round(array_sum(array_column($topCustomers, 'sales_value')), 2);
         $others = round((float) $sales->sum('total') - $topSpend, 2);
@@ -376,7 +356,6 @@ class CustomerController extends Controller
                 'total_active_customers' => $activeCustomers,
             ],
             'charts' => [
-                'receivable_share' => $pie,
                 'spend_share' => $spendShare,
                 'monthly_sales' => $barSales,
                 'monthly_collections' => $barCollections,
@@ -422,18 +401,9 @@ class CustomerController extends Controller
             ->keyBy('customer_id');
     }
 
-    private function accountPrefix(string $segment): string
+    private function accountCode(int $id): string
     {
-        return match ($segment) {
-            'Wholesale B2B' => 'B2B',
-            'Retail VIP' => 'VIP',
-            default => 'RET',
-        };
-    }
-
-    private function accountCode(int $id, string $prefix): string
-    {
-        return $prefix.'-'.str_pad((string) $id, 4, '0', STR_PAD_LEFT);
+        return 'CUST-'.str_pad((string) $id, 4, '0', STR_PAD_LEFT);
     }
 
     private function tier(float $spend, ?float $limit): string
@@ -465,9 +435,15 @@ class CustomerController extends Controller
             'address' => ['nullable', 'string', 'max:255'],
             'credit_limit' => ['nullable', 'numeric', 'min:0'],
             'default_invoice_due_days' => ['nullable', 'integer', 'min:0', 'max:365'],
-            'segment' => ['nullable', 'string', Rule::in(self::SEGMENTS)],
+            'sex' => ['nullable', 'string', 'max:30'],
+            'company' => ['nullable', 'string', 'max:255'],
             'tier' => ['nullable', 'string', Rule::in(self::TIERS)],
         ]);
+
+        $creditLimit = $data['credit_limit'] ?? null;
+        if ($creditLimit === null && isset($data['tier'])) {
+            $creditLimit = self::TIER_DEFAULT_CREDIT_LIMITS[$data['tier']] ?? null;
+        }
 
         $customer = Customer::create([
             'business_id' => TenantContext::businessId(),
@@ -475,10 +451,11 @@ class CustomerController extends Controller
             'email' => $data['email'] ?? null,
             'phone' => $data['phone'] ?? null,
             'address' => $data['address'] ?? null,
-            'credit_limit' => $data['credit_limit'] ?? null,
+            'credit_limit' => $creditLimit,
             'default_invoice_due_days' => $data['default_invoice_due_days'] ?? null,
-            'segment' => $data['segment'] ?? null,
             'tier' => $data['tier'] ?? null,
+            'sex' => $data['sex'] ?? null,
+            'company' => $data['company'] ?? null,
             'created_by' => $request->user()->id,
         ]);
 
@@ -502,11 +479,12 @@ class CustomerController extends Controller
             'address' => ['nullable', 'string', 'max:255'],
             'credit_limit' => ['nullable', 'numeric', 'min:0'],
             'default_invoice_due_days' => ['nullable', 'integer', 'min:0', 'max:365'],
-            'segment' => ['nullable', 'string', Rule::in(self::SEGMENTS)],
+            'sex' => ['nullable', 'string', 'max:30'],
+            'company' => ['nullable', 'string', 'max:255'],
             'tier' => ['nullable', 'string', Rule::in(self::TIERS)],
         ]);
 
-        $customer->fill(array_intersect_key($data, array_flip(['name', 'email', 'phone', 'address', 'credit_limit', 'default_invoice_due_days', 'segment', 'tier'])));
+        $customer->fill(array_intersect_key($data, array_flip(['name', 'email', 'phone', 'address', 'credit_limit', 'default_invoice_due_days', 'tier', 'sex', 'company'])));
         $customer->save();
 
         AuditLog::record('customer.updated', 'customer', $customer->id, $customer->only(['name']));
@@ -585,8 +563,9 @@ class CustomerController extends Controller
             'phone' => $customer->phone,
             'address' => $customer->address,
             'credit_limit' => $creditLimit,
-            'segment' => $customer->segment,
             'tier' => $customer->tier,
+            'sex' => $customer->sex,
+            'company' => $customer->company,
             'outstanding_balance' => round($balance, 2),
             'credit_remaining' => $creditLimit === null ? null : round($creditLimit - $balance, 2),
             'total_purchases' => (float) ($customer->total_purchases ?? 0),

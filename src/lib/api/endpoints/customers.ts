@@ -1,10 +1,16 @@
 import { http } from '../client'
 import type { ApiEnvelope, Paginated } from '../types'
 
-export const CUSTOMER_SEGMENTS = ['Wholesale B2B', 'Retail VIP', 'Retail'] as const
 export const CUSTOMER_TIERS = ['Platinum B2B', 'Black Card VIP', 'Gold', 'Silver', 'Standard'] as const
-export type CustomerSegment = (typeof CUSTOMER_SEGMENTS)[number]
 export type CustomerTier = (typeof CUSTOMER_TIERS)[number]
+
+export const TIER_DEFAULT_CREDIT_LIMITS: Record<string, number> = {
+  'Platinum B2B': 1_000_000,
+  'Black Card VIP': 800_000,
+  'Gold': 600_000,
+  'Silver': 400_000,
+  'Standard': 200_000,
+}
 
 export interface Customer {
   id: number
@@ -13,7 +19,8 @@ export interface Customer {
   phone?: string | null
   address?: string | null
   credit_limit?: number | null
-  segment?: string | null
+  sex?: string | null
+  company?: string | null
   tier?: string | null
   outstanding_balance: number
   credit_remaining?: number | null
@@ -27,7 +34,8 @@ export interface CustomerInput {
   phone?: string
   address?: string
   credit_limit?: number
-  segment?: string
+  sex?: string
+  company?: string
   tier?: string
 }
 
@@ -76,8 +84,6 @@ export interface CustomerLedgerEntry {
 export interface CustomerProfileStats {
   total: number
   new_this_week: number
-  wholesale: number
-  vip: number
   walkin: number
 }
 
@@ -108,8 +114,6 @@ export interface CustomerGmvStats {
 
 export interface CustomerFilterCounts {
   all: number
-  wholesale: number
-  vip: number
   credit_due: number
   walkin: number
 }
@@ -126,8 +130,9 @@ export interface CustomerCard {
   email?: string | null
   phone?: string | null
   address?: string | null
+  sex?: string | null
+  company?: string | null
   account_code: string
-  segment: string
   tier: string
   credit_limit: number | null
   outstanding_balance: number
@@ -169,7 +174,6 @@ export interface CustomerDashboard {
     total_active_customers: number
   }
   charts: {
-    receivable_share: ChartDatum[]
     spend_share: ChartDatum[]
     monthly_sales: ChartDatum[]
     monthly_collections: ChartDatum[]
@@ -180,7 +184,6 @@ export interface CustomerDashboard {
       customer_id: number
       customer_name: string
       phone: string | null
-      segment: string
       tier: string | null
       sales_value: number
       sales_count: number

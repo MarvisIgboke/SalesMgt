@@ -28,21 +28,24 @@ All products physically reside in one of three vaults per branch:
 
 ---
 
-## 2. Customer Deposits (`Customer Mgt → Customer Deposits`)
+## 2. Customer Deposits (`Customer Mgt → New Deposit`)
 
-A deposit is **prepaid money held for a customer**. Receiving a deposit does **not** reduce the customer's receivable balance; it creates a deposit balance that can be drawn down later.
+A deposit is **prepaid money held for a registered customer**. There is no dedicated deposit details page or separate deposit ledger: deposits are created from the **New Deposit** button on the Customers page, and every deposit appears as a **Credit** entry in the customer ledger.
 
 **How to use**
-1. **Open a customer session first** (POS → *Open customer session*, or `Customer Mgt → Customer Sessions`). Deposits and deductions only work while an open session exists for that customer.
-2. Click **New deposit**, choose the customer, amount and payment method → the system issues a **Deposit Receipt** (print/PDF/image supported) and posts the first entry in the deposit's own ledger.
+1. **Open a customer session first** (POS → *Open customer session*, or `Customer Mgt → Sessions`). Deposits and deductions only work while an open session exists for that customer.
+2. On the **Customers** page, click **New Deposit**, choose the customer, amount and payment method → the system issues a **Deposit Receipt** (print/PDF/image supported) and posts a Credit entry to the customer ledger.
 3. To use the deposit:
    - **At POS checkout**: choose **Deposit** as the payment method and select one of the customer's active deposits.
-   - **From the Deposits page**: click **Deduct** to draw down an amount (optionally linked to a sale).
-   - **From the open Customer Session Detail page**: use the *Customer deposits* panel to record a deposit, view that session's deposit ledger, deduct or refund without leaving the session; entries are pinned to the session you are viewing.
-4. Every funding, deduction and refund appears in the **Deposit Ledger** tab with signed amounts and a running deposit balance. **Refund** returns unused funds and issues a refund receipt.
+   - **From the open Customer Session Detail page**: use the *Customer deposits* panel to record a deposit, deduct or refund without leaving the session; entries are pinned to the session you are viewing.
+4. A **Customer Session** is simply a grouping of a registered customer's sales, payments, deposits and refunds within an opened date range.
 5. Unused balances **carry forward** to the customer's next open session.
 
 **Accounting**: Dr Cash / Cr *Customer Deposits* liability on receipt; Dr Liability / Cr AR or Sales on deduction; reversed on refund. Finance full-gate approvals apply deposit deductions once approved.
+
+**Customer ledger convention**: Sales and refunds are **Debits**; payments and deposits are **Credits**. The running balance determines the position — a **negative** balance is Receivable (customer owes you), a **positive** balance is a customer Deposit (you owe the customer). Walk-in sales are not customer accounts.
+
+**Refund governance**: a sale refund is recorded as a **pending** request and routed to the Finance approval queue. Stock is restocked, the customer ledger is credited (for credit sales) and the sale status changes **only after Finance approves** the request; a rejected refund leaves stock, ledger and sale untouched.
 
 ---
 

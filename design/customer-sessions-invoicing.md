@@ -88,7 +88,7 @@ A Customer Session is **not** a Sale Session. A sale can belong to both: one `sa
 - **`customer_transactions`**: add nullable `customer_session_id`, `invoice_id`, `payment_id`, `sale_id` so ledger rows link back to documents. Existing `debit`/`credit`/`balance_after` stay unchanged.
 - **`sales`**: add nullable `customer_session_id` — set automatically at charge time if the customer has an open session at that branch.
 - **`customer_payments`**: add nullable `customer_invoice_id`, `confirmed_at`, `confirmed_by`; keep `status` but introduce `pending` as a valid state for the optional finance gate.
-- **`customers`**: add nullable `default_invoice_due_days` (integer) for invoice due-date defaults. No change to credit_limit/segment/tier.
+- **`customers`**: add nullable `default_invoice_due_days` (integer) for invoice due-date defaults. No change to credit_limit/tier.
 
 ## 5. Customer Session workflow
 
@@ -133,7 +133,7 @@ Generated on close and stored as JSON + scalar columns:
 | `closing_balance` | customer account balance at `closed_at` |
 | `net_position` | `total_sales − total_payments` |
 | `items` | frozen line list: date, type, reference, description, amount, running balance |
-| `customer` | name, account_code, segment, tier, credit limit at close |
+| `customer` | name, account_code, tier, credit limit at close |
 | `prepared_by` / `generated_at` | actor and timestamp |
 
 Outputs: on-screen report, printable HTML/PDF (reuse `src/lib/pdf.ts`), CSV export. Reports are never silently overwritten — a regenerate creates `revision + 1` and keeps history.

@@ -5,7 +5,6 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   Banknote,
-  BookOpen,
   Building2,
   Clock3,
   CreditCard,
@@ -37,7 +36,7 @@ import {
 import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
-import { cn, formatCurrency, formatDate, formatDateTime, formatNumber } from '@/lib/utils'
+import { cn, formatCurrency, formatDate, formatNumber } from '@/lib/utils'
 
 interface Props {
   sessionId: number
@@ -66,11 +65,6 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }:
   const deposits = useQuery({
     queryKey: [...panelKey, 'active'],
     queryFn: () => customerDepositApi.list({ customer_id: customerId, status: 'active', per_page: 50 }),
-    enabled: canView,
-  })
-  const ledger = useQuery({
-    queryKey: [...panelKey, 'ledger'],
-    queryFn: () => customerDepositApi.ledger({ customer_session_id: sessionId, per_page: 10 }),
     enabled: canView,
   })
 
@@ -128,7 +122,6 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }:
   if (! canView) return null
 
   const rows = deposits.data?.data ?? []
-  const entries = ledger.data?.data ?? []
   const available = rows.reduce((sum, row) => sum + Number(row.available_balance ?? 0), 0)
 
   const totalDeposited = rows.reduce((sum, row) => sum + Number(row.amount ?? 0), 0)
@@ -259,80 +252,6 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }:
         </CardContent>
       </Card>
 
-      <Card className="overflow-hidden shadow-[0_14px_40px_-28px_rgba(0,0,0,0.4)]">
-        <CardContent className="space-y-4 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-info/12 text-info ring-1 ring-info/20">
-                <BookOpen className="h-5 w-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base font-semibold tracking-tight text-foreground">Deposit ledger</h2>
-                  <span className="rounded-full bg-surface-sunken px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
-                    {formatNumber(ledger.data?.meta.total ?? 0)} entries · this session
-                  </span>
-                </div>
-                <p className="mt-0.5 text-xs text-muted-foreground">Chronological audit of deposits, deductions and refunds</p>
-              </div>
-            </div>
-            <Button variant="outline" size="sm" onClick={() => navigate('/customers/deposits')}>
-              Full deposit ledger
-            </Button>
-          </div>
-
-          {entries.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-border bg-surface-sunken/40 py-6 text-center text-xs text-muted-foreground">
-              No deposit ledger entries in this session yet.
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {entries.map((entry) => {
-                const meta = LEDGER_META[entry.type] ?? LEDGER_META.deposit
-                return (
-                  <div
-                    key={entry.id}
-                    className="relative overflow-hidden rounded-2xl border border-border/70 bg-surface-elevated p-3.5 transition-colors hover:border-primary/30"
-                  >
-                    <div className={cn('absolute inset-y-0 left-0 w-1', meta.rail)} />
-                    <div className="flex flex-wrap items-center justify-between gap-3 pl-2">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div className={cn('grid h-9 w-9 shrink-0 place-items-center rounded-xl', meta.chip)}>
-                          <meta.icon className="h-4 w-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className={cn('font-mono text-[10px] font-bold uppercase tracking-wider', meta.tone)}>{meta.label}</span>
-                            <span className="font-mono text-[10px] text-primary">{entry.deposit_reference ?? '—'}</span>
-                            <span className="font-mono text-[10px] text-muted-foreground">{formatDateTime(entry.happened_at)}</span>
-                          </div>
-                          <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                            {entry.description ?? entry.reference ?? 'Deposit ledger entry'}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-3">
-                        <div className="text-right">
-                          <p className={cn('font-mono text-sm font-extrabold', entry.amount >= 0 ? 'text-success' : 'text-destructive')}>
-                            {entry.amount >= 0 ? '+' : ''}{formatCurrency(entry.amount)}
-                          </p>
-                          <p className="font-mono text-[10px] text-muted-foreground">Balance {formatCurrency(entry.balance_after)}</p>
-                        </div>
-                        {entry.receipt_id && (
-                          <Button variant="ghost" size="sm" onClick={() => navigate(`/customers/receipts/${entry.receipt_id}`)}>
-                            <ReceiptText className="h-3.5 w-3.5" /> Receipt
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
@@ -433,25 +352,6 @@ const METHOD_META: Record<string, { label: string; icon: typeof Banknote }> = {
   card: { label: 'Card', icon: CreditCard },
   online: { label: 'Online', icon: Globe },
 }
-
-const LEDGER_META = {
-  deposit: {
-    label: 'Deposit received', rail: 'bg-success', chip: 'bg-success/12 text-success',
-    tone: 'text-success', icon: ArrowUpRight,
-  },
-  deduction: {
-    label: 'Deduction', rail: 'bg-warning', chip: 'bg-warning/12 text-warning',
-    tone: 'text-warning', icon: ArrowDownRight,
-  },
-  refund: {
-    label: 'Refund', rail: 'bg-destructive', chip: 'bg-destructive/12 text-destructive',
-    tone: 'text-destructive', icon: RotateCcw,
-  },
-  reversal: {
-    label: 'Reversal', rail: 'bg-info', chip: 'bg-info/12 text-info',
-    tone: 'text-info', icon: RotateCcw,
-  },
-} as const
 
 function MiniMetric({
   label,

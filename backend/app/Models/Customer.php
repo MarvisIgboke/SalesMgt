@@ -13,7 +13,7 @@ class Customer extends Model
 
     protected $fillable = [
         'business_id', 'name', 'email', 'phone', 'address', 'credit_limit', 'default_invoice_due_days',
-        'segment', 'tier', 'photo_url', 'created_by',
+        'tier', 'photo_url', 'created_by', 'sex', 'company',
     ];
 
     protected function casts(): array

@@ -337,7 +337,6 @@ class CustomerSessionService
                     'customer' => [
                         'name' => $session->customer?->name,
                         'account_code' => $session->customer?->account_code,
-                        'segment' => $session->customer?->segment,
                         'tier' => $session->customer?->tier,
                         'credit_limit' => (float) ($session->customer?->credit_limit ?? 0),
                     ],

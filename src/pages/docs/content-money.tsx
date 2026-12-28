@@ -16,13 +16,13 @@ export function CustomersSection() {
       id="customers"
       eyebrow="Customers & credit"
       title="Every account, down to the kobo"
-      lead="Customers hold a profile, a segment, an optional credit limit and a running ledger. Credit sales, repayments and statements all reconcile against the same account."
+      lead="Customers hold a profile, a tier, an optional credit limit and a running ledger. Credit sales, repayments and statements all reconcile against the same account."
     >
       <Snapshot
         path="/customers"
         active="Customers"
         legend={[
-          'The customer card shows segment, tier, account number and credit limit.',
+          'The customer card shows tier, account number and credit limit.',
           'Owes and available credit update live with every credit sale and repayment.',
           'Payment opens the repayment form; Statement shows the full ledger.',
           'Ledger rows separate debits (credit sales) from credits (repayments).',
@@ -34,7 +34,7 @@ export function CustomersSection() {
       <h3 className="text-lg font-bold tracking-tight text-foreground">Selling on credit</h3>
       <Steps
         items={[
-          { title: 'Create the customer', body: 'Add a name and phone, then set a segment such as Retail or Wholesale B2B.' },
+          { title: 'Create the customer', body: 'Add a name and phone, then set a tier.' },
           { title: 'Set a credit limit', body: 'A limit caps how much the customer can owe. Zero means cash only.' },
           { title: 'Sell on credit', body: 'At the POS, attach the customer and choose Credit. The sale checks available credit first.' },
           { title: 'Record repayments', body: 'Record payments against the account; available credit is restored immediately.' },
@@ -42,13 +42,12 @@ export function CustomersSection() {
         ]}
       />
 
-      <h3 className="text-lg font-bold tracking-tight text-foreground">Segments & tiers</h3>
+      <h3 className="text-lg font-bold tracking-tight text-foreground">Tiers</h3>
       <DataTable
         columns={['Field', 'Examples', 'Used for']}
         rows={[
-          ['Segment', 'Retail, Wholesale B2B, Corporate', 'Grouping and reporting.'],
-          ['Tier', 'Standard, Silver, Gold, Platinum B2B', 'Loyalty and pricing tiers.'],
-          ['Credit limit', '₦0 – custom', 'Caps how much can be owed at once.'],
+          ['Tier', 'Standard, Silver, Gold, Platinum B2B', 'Loyalty tiers; each tier has a default credit limit that is applied when the tier is selected.'],
+          ['Credit limit', '₦200,000 – custom', 'Caps how much can be owed at once.'],
         ]}
       />
 
