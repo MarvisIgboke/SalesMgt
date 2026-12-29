@@ -402,6 +402,9 @@ class VaultService
 
         return DB::transaction(function () use ($user, $transfer, $decision, $notes) {
             $transfer = VaultTransfer::query()->with('items')->whereKey($transfer->id)->lockForUpdate()->firstOrFail();
+            if ($transfer->status !== 'pending') {
+                throw new ApiException('TRANSFER_NOT_PENDING', 'Only a pending transfer can be decided.', 422);
+            }
 
             if ($decision === 'approved') {
                 foreach ($transfer->items as $item) {
@@ -411,7 +414,12 @@ class VaultService
                     }
 
                     $source = StockBatch::query()->whereKey((int) $item->batch_id)->lockForUpdate()->first();
-                    if ($source === null || $source->vault !== $transfer->from_vault || (float) $source->quantity_available + 0.0001 < $quantity) {
+                    if ($source === null
+                        || $source->vault !== $transfer->from_vault
+                        || (int) $source->branch_id !== (int) $transfer->branch_id
+                        || (int) $source->product_id !== (int) $item->product_id
+                        || (int) $source->variant_id !== (int) $item->variant_id
+                        || (float) $source->quantity_available + 0.0001 < $quantity) {
                         throw new ApiException('INSUFFICIENT_VAULT_STOCK', 'Source batch stock changed before approval. Reject and recreate the request.', 409);
                     }
 
@@ -454,6 +462,17 @@ class VaultService
                         'happened_at' => now(),
                         'created_by' => $user->id,
                     ]);
+
+                    // Keep the branch POS/SALE InventoryBalance in sync with vault stock.
+                    $inventory = app(\App\Services\InventoryService::class);
+                    if ($transfer->from_vault === 'pos_sale') {
+                        $inventory->move((int) $transfer->branch_id, (int) $item->product_id, $item->variant_id === null ? null : (int) $item->variant_id,
+                            -$quantity, 'vault_transfer_out', $transfer->reason, $transfer->reference, (int) $source->id, $user->id, 'pos_sale', false);
+                    }
+                    if ($transfer->to_vault === 'pos_sale') {
+                        $inventory->move((int) $transfer->branch_id, (int) $item->product_id, $item->variant_id === null ? null : (int) $item->variant_id,
+                            $quantity, 'vault_transfer_in', $transfer->reason, $transfer->reference, (int) $destination->id, $user->id, 'pos_sale', false);
+                    }
                 }
             }
 
@@ -496,6 +515,7 @@ class VaultService
             ->where('product_id', $productId)
             ->where('variant_id', $variantId)
             ->where('quantity_available', '>', 0)
+            ->where(fn ($q) => $q->whereNull('expiry_date')->orWhereDate('expiry_date', '>=', now()->toDateString()))
             ->orderByRaw('expiry_date IS NULL, expiry_date asc')
             ->orderBy('id')
             ->lockForUpdate()
@@ -701,7 +721,7 @@ class VaultService
 
     private function notifyApprovers(string $type, string $title, string $body, array $data, int $excludeUserId): void
     {
-        User::query()->where('is_active', true)->whereKeyNot($excludeUserId)->get()
+        User::query()->where('is_active', true)->where('business_id', \App\Support\TenantContext::businessId())->whereKeyNot($excludeUserId)->get()
             ->filter(fn (User $user) => $user->can('vault.approve'))
             ->each(fn (User $user) => Notification::notify((int) $user->id, $type, $title, $body, $data));
     }

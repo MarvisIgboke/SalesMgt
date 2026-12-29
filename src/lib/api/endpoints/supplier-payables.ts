@@ -223,7 +223,7 @@ export const supplierPayableApi = {
   createInvoice: (input: InvoiceInput) =>
     http.post<ApiEnvelope<SupplierInvoice>>('/supplier-invoices', input),
 
-  purchaseItems: (supplierId: number, purchaseOrderId?: number) =>
+  purchaseItems: (supplierId: number, purchaseOrderId: number) =>
     http.get<ApiEnvelope<PurchaseItemOption[]>>('/supplier-invoices/purchase-items', {
       params: { supplier_id: supplierId, purchase_order_id: purchaseOrderId },
     }),

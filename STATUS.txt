@@ -1,0 +1,9 @@
+STATUS: All supplier/PO module audit and fixes complete.
+
+SERVERS: Backend at http://127.0.0.1:8000, Frontend at http://localhost:5173
+
+KEY_FIX: InventoryService.php - Vault transfers now check StockBatch.quantity_available instead of only InventoryBalance, resolving false "Insufficient stock" errors.
+
+TESTS: 37/37 supplier/PO/vault tests pass, 12/12 customer/finance tests pass.
+
+BUILD: tsc -b clean, no regressions.

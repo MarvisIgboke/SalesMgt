@@ -65,7 +65,7 @@ class SupplierPayableController extends Controller
 
         return ApiResponse::success(
             $this->payables->createInvoice($request->user(), $data)->present(true),
-            'Supplier invoice created as draft.',
+            'Supplier invoice generated from PO and posted to the ledger.',
         );
     }
 
@@ -97,6 +97,8 @@ class SupplierPayableController extends Controller
 
     public function submitInvoice(Request $request, int $invoice)
     {
+        abort_unless($request->user()->canAny(['purchases.create', 'purchases.approve']), 403);
+
         $model = SupplierInvoice::query()->findOrFail($invoice);
 
         return ApiResponse::success(
@@ -297,49 +299,92 @@ class SupplierPayableController extends Controller
     {
         abort_unless($request->user()->canAny(['purchases.create', 'purchases.approve', 'suppliers.payment', 'audit.view']), 403);
 
-        return ApiResponse::paginator(
-            SupplierPayment::query()
-                ->with('supplier')
-                ->where('purchase_order_id', $order)
-                ->orderByDesc('id')
-                ->paginate((int) $request->query('per_page', 15)),
-            map: fn (SupplierPayment $payment) => [
+        $invoiceIds = SupplierInvoice::query()->where('purchase_order_id', $order)->pluck('id')->all();
+        $entries = \App\Models\SupplierLedgerEntry::query()
+            ->with(['supplier', 'payment', 'receipt'])
+            ->where(function ($q) use ($order, $invoiceIds) {
+                $q->where('purchase_order_id', $order)
+                    ->orWhereIn('supplier_invoice_id', $invoiceIds);
+            })
+            ->where('credit', '>', 0)
+            ->orderByDesc('id')
+            ->paginate(min(max((int) $request->query('per_page', 15), 1), 100));
+
+        $rows = $entries->getCollection()->map(fn (\App\Models\SupplierLedgerEntry $entry) => [
+            'id' => (int) ($entry->supplier_payment_id ?: $entry->id),
+            'reference' => $entry->reference,
+            'supplier_name' => $entry->supplier?->name,
+            'amount' => (float) $entry->credit,
+            'method' => $entry->payment?->method ?? 'credit_note',
+            'paid_at' => $entry->entry_date?->toIso8601String(),
+        ])->keyBy('reference');
+
+        $seen = $rows->keys()->all();
+        foreach (SupplierPayment::query()->with('supplier')->where('purchase_order_id', $order)->get() as $payment) {
+            if (in_array($payment->reference, $seen, true)) {
+                continue;
+            }
+            $rows->put($payment->reference, [
                 'id' => (int) $payment->id,
                 'reference' => $payment->reference,
                 'supplier_name' => $payment->supplier?->name,
                 'amount' => (float) $payment->amount,
                 'method' => $payment->method,
-                'paid_at' => $payment->created_at?->toIso8601String(),
-            ],
-        );
+                'paid_at' => $payment->payment_date?->toIso8601String(),
+            ]);
+        }
+
+        $entries->setCollection($rows->values()->sortByDesc('paid_at')->values());
+
+        return ApiResponse::paginator($entries);
     }
 
     public function poLedger(Request $request, int $order)
     {
         abort_unless($request->user()->canAny(['purchases.create', 'purchases.approve', 'audit.view']), 403);
 
-        $entries = collect();
+        $invoiceIds = SupplierInvoice::query()->where('purchase_order_id', $order)->pluck('id')->all();
+        $entries = \App\Models\SupplierLedgerEntry::query()
+            ->where(function ($q) use ($order, $invoiceIds) {
+                $q->where('purchase_order_id', $order)
+                    ->orWhereIn('supplier_invoice_id', $invoiceIds);
+            })
+            ->orderBy('entry_date')->orderBy('id')
+            ->limit(500)->get();
 
-        foreach (SupplierInvoice::query()->where('purchase_order_id', $order)->get() as $invoice) {
-            $entries->push([
-                'id' => 'invoice-'.$invoice->id,
-                'type' => 'invoice',
-                'reference' => $invoice->invoice_number,
-                'amount' => (float) $invoice->amount,
-                'date' => $invoice->created_at?->toIso8601String(),
-            ]);
-        }
+        $rows = $entries->map(fn (\App\Models\SupplierLedgerEntry $entry) => [
+            'id' => 'ledger-'.$entry->id,
+            'type' => $entry->type,
+            'reference' => $entry->reference,
+            'description' => $entry->description,
+            'debit' => (float) $entry->debit,
+            'credit' => (float) $entry->credit,
+            'balance' => (float) $entry->balance_after,
+            'amount' => (float) $entry->debit - (float) $entry->credit,
+            'date' => $entry->entry_date?->toIso8601String(),
+        ])->values()->all();
+
+        $seen = array_column($rows, 'reference');
         foreach (SupplierPayment::query()->where('purchase_order_id', $order)->get() as $payment) {
-            $entries->push([
+            if (in_array($payment->reference, $seen, true)) {
+                continue;
+            }
+            $rows[] = [
                 'id' => 'payment-'.$payment->id,
                 'type' => 'payment',
                 'reference' => $payment->reference,
+                'description' => 'Payment '.$payment->reference,
+                'debit' => 0.0,
+                'credit' => (float) $payment->amount,
+                'balance' => 0.0,
                 'amount' => -(float) $payment->amount,
-                'date' => $payment->created_at?->toIso8601String(),
-            ]);
+                'date' => $payment->payment_date?->toIso8601String(),
+            ];
         }
 
-        return ApiResponse::success($entries->sortByDesc('date')->values()->all());
+        usort($rows, fn (array $a, array $b) => strcmp((string) ($a['date'] ?? ''), (string) ($b['date'] ?? '')));
+
+        return ApiResponse::success($rows);
     }
 
     // -------------------------------------------------------------- ledger

@@ -128,6 +128,10 @@ class PurchaseOrderWorkflowService
         }
 
         return DB::transaction(function () use ($user, $order, $destination, $notes) {
+            $order = PurchaseOrder::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+            if (! in_array($order->status, ['pending_approval', 'draft'], true)) {
+                throw new ApiException('ORDER_NOT_APPROVABLE', 'Only a pending purchase order can be approved.', 422);
+            }
             $order->loadMissing('items');
 
             if ($destination === 'direct') {
@@ -162,6 +166,10 @@ class PurchaseOrderWorkflowService
         }
 
         return DB::transaction(function () use ($user, $order, $notes) {
+            $order = PurchaseOrder::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+            if ($order->status !== 'awaiting_store' || $order->destination !== 'store') {
+                throw new ApiException('ORDER_NOT_AWAITING_STORE', 'This order is not awaiting store approval.', 422);
+            }
             $this->store->receive($user, [
                 'purchase_order_id' => (int) $order->id,
                 'notes' => $notes ?? ' store receipt for '.$order->reference,

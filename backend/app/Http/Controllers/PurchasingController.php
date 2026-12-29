@@ -146,7 +146,7 @@ class PurchasingController extends Controller
         $monthStart = Carbon::now()->startOfMonth();
 
         $receivedThisMonth = PurchaseOrder::query()
-            ->where('status', 'received')
+            ->whereIn('status', ['completed', 'store_received', 'received'])
             ->where('updated_at', '>=', $monthStart)
             ->selectRaw('COUNT(*) as aggregate_count, COALESCE(SUM(total), 0) as aggregate_value')
             ->first();

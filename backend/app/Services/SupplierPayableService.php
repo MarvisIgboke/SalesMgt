@@ -43,7 +43,9 @@ class SupplierPayableService
         $invoiced = SupplierInvoiceItem::query()
             ->whereNotNull('source_type')
             ->whereIn('source_type', ['goods_receipt_item', 'purchase_item'])
-            ->pluck('source_id')->all();
+            ->get(['source_type', 'source_id'])
+            ->map(fn (SupplierInvoiceItem $row) => $row->source_type.':'.$row->source_id)
+            ->all();
 
         $receiptIds = GoodsReceipt::query()
             ->where('supplier_id', $supplierId)
@@ -64,7 +66,7 @@ class SupplierPayableService
                 'description' => $item->product?->name ?? 'Received item',
                 'quantity' => (float) $item->quantity,
                 'unit_price' => (float) $item->cost_price,
-                'invoiced' => in_array((int) $item->id, $invoiced, true),
+                'invoiced' => in_array('goods_receipt_item:'.$item->id, $invoiced, true),
             ])->all();
 
         if ($items !== [] || $purchaseOrderId !== null) {
@@ -86,15 +88,15 @@ class SupplierPayableService
                     'description' => $item->product?->name ?? 'Ordered item',
                     'quantity' => (float) $item->quantity,
                     'unit_price' => (float) $item->unit_cost,
-                    'invoiced' => in_array((int) $item->id, $invoiced, true),
+                    'invoiced' => in_array('purchase_item:'.$item->id, $invoiced, true),
                 ])->all();
 
             $seen = [];
             foreach ($items as $item) {
-                $seen[$item['product_id'].'|'.$item['quantity'].'|'.$item['unit_price']] = true;
+                $seen[$item['source_type'].':'.$item['source_id']] = true;
             }
             foreach ($orderItems as $item) {
-                $key = $item['product_id'].'|'.$item['quantity'].'|'.$item['unit_price'];
+                $key = $item['source_type'].':'.$item['source_id'];
                 if (! isset($seen[$key])) {
                     $items[] = $item;
                 }
@@ -114,11 +116,11 @@ class SupplierPayableService
         $supplier = Supplier::query()->findOrFail((int) $data['supplier_id']);
         $order = PurchaseOrder::query()->with('items.product')->findOrFail($poId);
 
-        if (SupplierInvoice::query()->where('purchase_order_id', $poId)->exists()) {
-            throw new ApiException('INVOICE_ALREADY_EXISTS', 'This purchase order already has an invoice.', 422);
-        }
         if ($order->supplier_id !== null && (int) $order->supplier_id !== (int) $supplier->id) {
             throw new ApiException('PO_SUPPLIER_MISMATCH', 'The selected supplier does not own this purchase order.', 422);
+        }
+        if (in_array($order->status, ['draft', 'cancelled'], true)) {
+            throw new ApiException('INVALID_PO_STATUS', 'Cannot invoice a draft or cancelled purchase order.', 422);
         }
         $poItems = $order->items->values();
         if ($poItems->isEmpty()) {
@@ -137,7 +139,11 @@ class SupplierPayableService
             'discount' => 0,
         ])->all();
 
-        return DB::transaction(function () use ($user, $supplier, $order, $data, $lines) {
+        return DB::transaction(function () use ($user, $supplier, $order, $data, $lines, $poId) {
+            PurchaseOrder::query()->whereKey($poId)->lockForUpdate()->firstOrFail();
+            if (SupplierInvoice::query()->where('purchase_order_id', $poId)->exists()) {
+                throw new ApiException('INVOICE_ALREADY_EXISTS', 'This purchase order already has an invoice.', 422);
+            }
             if ($order->supplier_id === null) {
                 $order->forceFill(['supplier_id' => $supplier->id])->save();
             }
@@ -198,7 +204,7 @@ class SupplierPayableService
             }
             $entry = $this->postEntry(
                 $account, 'invoice_charge', $total, 0,
-                now()->toDateString(), $invoice->reference,
+                (string) ($invoice->issue_date?->toDateString() ?? now()->toDateString()), $invoice->reference,
                 'PO '.$order->reference.' · Invoice '.$invoice->reference,
                 ['supplier_invoice_id' => $invoice->id, 'purchase_order_id' => (int) $order->id],
                 $user,
@@ -236,6 +242,9 @@ class SupplierPayableService
 
         return DB::transaction(function () use ($user, $invoice) {
             $invoice = SupplierInvoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+            if (! in_array($invoice->status, ['draft', 'submitted'], true)) {
+                throw new ApiException('INVOICE_NOT_APPROVABLE', 'This invoice cannot be approved.', 422);
+            }
             $account = SupplierAccount::query()->where('supplier_id', $invoice->supplier_id)->lockForUpdate()->first();
             if ($account === null) {
                 $account = SupplierAccount::create([
@@ -244,21 +253,26 @@ class SupplierPayableService
                 ]);
             }
 
-            $entry = $this->postEntry($account, 'invoice_charge', (float) $invoice->amount, 0,
-                now()->toDateString(), $invoice->reference, 'Supplier invoice '.$invoice->reference,
-                ['supplier_invoice_id' => $invoice->id], $user);
+            $alreadyPosted = SupplierLedgerEntry::query()
+                ->where('supplier_invoice_id', $invoice->id)
+                ->where('type', 'invoice_charge')
+                ->exists();
 
-            $account->balance = (float) $entry->balance_after;
+            if (! $alreadyPosted) {
+                $entry = $this->postEntry($account, 'invoice_charge', (float) $invoice->amount, 0,
+                    (string) ($invoice->issue_date?->toDateString() ?? now()->toDateString()),
+                    $invoice->reference, 'Supplier invoice '.$invoice->reference,
+                    ['supplier_invoice_id' => $invoice->id], $user);
+                $account->last_ledger_id = $entry->id;
+                $account->save();
+            }
 
             $invoice->forceFill([
                 'status' => 'approved',
                 'approved_by' => $user->id,
                 'approved_at' => now(),
-                'balance_due' => (float) $invoice->amount,
+                'balance_due' => round(max(0, (float) $invoice->amount - (float) $invoice->amount_allocated), 2),
             ])->save();
-
-            $account->last_ledger_id = $entry->id;
-            $account->save();
 
             AuditLog::record('supplier_invoice.approved', 'supplier_invoice', $invoice->id, [
                 'reference' => $invoice->reference, 'amount' => $invoice->amount,
@@ -270,10 +284,16 @@ class SupplierPayableService
 
     public function rejectInvoice(User $user, SupplierInvoice $invoice, string $reason): SupplierInvoice
     {
-        $invoice->forceFill(['status' => 'draft', 'notes' => trim(($invoice->notes ?? '').' [Rejected: '.$reason.']')])->save();
-        AuditLog::record('supplier_invoice.rejected', 'supplier_invoice', $invoice->id, ['reason' => $reason]);
+        return DB::transaction(function () use ($user, $invoice, $reason) {
+            $locked = SupplierInvoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+            if (! in_array($locked->status, ['draft', 'submitted'], true)) {
+                throw new ApiException('INVOICE_NOT_REJECTABLE', 'This invoice has already been approved and cannot be rejected.', 422);
+            }
+            $locked->forceFill(['status' => 'draft', 'notes' => trim(($locked->notes ?? '').' [Rejected: '.$reason.']')])->save();
+            AuditLog::record('supplier_invoice.rejected', 'supplier_invoice', $locked->id, ['reason' => $reason]);
 
-        return $invoice->fresh();
+            return $locked->fresh();
+        });
     }
 
     // ---------------------------------------------------------------- payments
@@ -411,16 +431,22 @@ class SupplierPayableService
 
     public function rejectPayment(User $user, SupplierPayment $payment, string $reason): SupplierPayment
     {
-        $payment->forceFill([
-            'status' => 'rejected',
-            'notes' => trim(($payment->notes ?? '').' [Rejected: '.$reason.']'),
-            'approved_by' => $user->id,
-            'approved_at' => now(),
-        ])->save();
-        SupplierPaymentAllocation::query()->where('supplier_payment_id', $payment->id)->delete();
-        AuditLog::record('supplier_payment.rejected', 'supplier_payment', $payment->id, ['reason' => $reason]);
+        return DB::transaction(function () use ($user, $payment, $reason) {
+            $locked = SupplierPayment::query()->whereKey($payment->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'pending_approval') {
+                throw new ApiException('PAYMENT_NOT_PENDING', 'Only a pending payment can be rejected.', 422);
+            }
+            $locked->forceFill([
+                'status' => 'rejected',
+                'notes' => trim(($locked->notes ?? '').' [Rejected: '.$reason.']'),
+                'approved_by' => $user->id,
+                'approved_at' => now(),
+            ])->save();
+            SupplierPaymentAllocation::query()->where('supplier_payment_id', $locked->id)->delete();
+            AuditLog::record('supplier_payment.rejected', 'supplier_payment', $locked->id, ['reason' => $reason]);
 
-        return $payment->fresh();
+            return $locked->fresh();
+        });
     }
 
     /** @return array{0: SupplierLedgerEntry, 1: SupplierReceipt} */
@@ -454,7 +480,7 @@ class SupplierPayableService
         $payment->forceFill(['receipt_id' => $receipt->id])->save();
 
         $ledger = $this->postEntry($account, 'payment', 0, (float) $payment->amount,
-            now()->toDateString(),
+            $payment->payment_date?->toDateString() ?? now()->toDateString(),
             $receipt->reference, 'Payment '.$payment->reference.' · Receipt '.$receipt->reference,
             ['supplier_payment_id' => $payment->id, 'supplier_receipt_id' => $receipt->id], $user);
 
@@ -477,6 +503,12 @@ class SupplierPayableService
         $amount = round((float) $data['amount'], 2);
         if ($amount <= 0) {
             throw new ApiException('INVALID_AMOUNT', 'Credit note amount must be greater than zero.', 422);
+        }
+        if (isset($data['supplier_invoice_id'])) {
+            $invoice = SupplierInvoice::query()->findOrFail((int) $data['supplier_invoice_id']);
+            if ((int) $invoice->supplier_id !== (int) $supplier->id) {
+                throw new ApiException('INVOICE_SUPPLIER_MISMATCH', 'The selected invoice belongs to a different supplier.', 422);
+            }
         }
 
         $note = SupplierCreditNote::create([
@@ -502,6 +534,10 @@ class SupplierPayableService
         }
 
         return DB::transaction(function () use ($user, $note) {
+            $note = SupplierCreditNote::query()->whereKey($note->id)->lockForUpdate()->firstOrFail();
+            if ($note->status !== 'draft') {
+                throw new ApiException('CREDIT_NOTE_NOT_APPROVABLE', 'Only draft credit notes can be approved.', 422);
+            }
             $account = SupplierAccount::query()->where('supplier_id', $note->supplier_id)->lockForUpdate()->first();
             if ($account === null) {
                 $account = SupplierAccount::create([
@@ -511,14 +547,11 @@ class SupplierPayableService
             }
 
             if ($note->supplier_invoice_id !== null) {
-                // Applying an existing unapplied credit consumes it first.
-                $consumed = min((float) $account->credit_balance, (float) $note->amount);
-                if ($consumed > 0) {
-                    $account->credit_balance = round((float) $account->credit_balance - $consumed, 2);
+                $invoice = SupplierInvoice::query()->whereKey($note->supplier_invoice_id)->lockForUpdate()->firstOrFail();
+                if ((int) $invoice->supplier_id !== (int) $note->supplier_id) {
+                    throw new ApiException('INVOICE_SUPPLIER_MISMATCH', 'The selected invoice belongs to a different supplier.', 422);
                 }
-
-                $invoice = SupplierInvoice::query()->findOrFail($note->supplier_invoice_id);
-                $applied = round((float) $invoice->amount_allocated + (float) $note->amount, 2);
+                $applied = round(min((float) $invoice->amount, (float) $invoice->amount_allocated + (float) $note->amount), 2);
                 $balance = round(max(0, (float) $invoice->amount - $applied), 2);
                 $invoice->forceFill([
                     'amount_allocated' => $applied,
@@ -553,36 +586,53 @@ class SupplierPayableService
             ->when(! empty($filters['type']), fn ($q) => $q->where('type', $filters['type']))
             ->when(! empty($filters['from']), fn ($q) => $q->whereDate('entry_date', '>=', $filters['from']))
             ->when(! empty($filters['to']), fn ($q) => $q->whereDate('entry_date', '<=', $filters['to']))
-            ->orderBy('id')
+            ->orderBy('entry_date')->orderBy('id')
             ->paginate($perPage);
     }
 
     /** Balance sheet: PO/Invoice charges vs Payment/Receipt credits and resulting balance due. */
     public function payableSheet(Supplier $supplier, ?string $from = null, ?string $to = null): array
     {
-        $entries = SupplierLedgerEntry::query()
-            ->with(['invoice', 'purchaseOrder', 'payment', 'receipt'])
-            ->where('supplier_id', $supplier->id)
+        $base = SupplierLedgerEntry::query()->where('supplier_id', $supplier->id);
+        $opening = $from === null
+            ? 0.0
+            : (float) (clone $base)->where('entry_date', '<', Carbon::parse($from)->startOfDay())
+                ->selectRaw('COALESCE(SUM(debit - credit), 0) AS opening')->value('opening');
+
+        $entries = (clone $base)->with(['invoice', 'purchaseOrder', 'payment', 'receipt'])
             ->when($from !== null, fn ($q) => $q->whereDate('entry_date', '>=', $from))
             ->when($to !== null, fn ($q) => $q->whereDate('entry_date', '<=', $to))
-            ->orderBy('id')->get();
+            ->orderBy('entry_date')->orderBy('id')->get();
 
+        $poQuery = PurchaseOrder::query()->where('supplier_id', $supplier->id)
+            ->when($from !== null, fn ($q) => $q->whereDate('created_at', '>=', $from))
+            ->when($to !== null, fn ($q) => $q->whereDate('created_at', '<=', $to));
         $invoicedPoIds = SupplierInvoice::query()
+            ->when($from !== null, fn ($q) => $q->whereDate('issue_date', '>=', $from))
+            ->when($to !== null, fn ($q) => $q->whereDate('issue_date', '<=', $to))
             ->where('supplier_id', $supplier->id)
             ->pluck('purchase_order_id')->filter()->all();
+
+        $invoiced = round((float) $entries->sum('debit'), 2);
+        $paid = round((float) $entries->sum('credit'), 2);
 
         return [
             'supplier' => ['id' => (int) $supplier->id, 'name' => $supplier->name],
             'totals' => [
-                'po_total' => round((float) PurchaseOrder::query()->where('supplier_id', $supplier->id)->sum('total'), 2),
-                'invoiced' => round((float) $entries->sum('debit'), 2),
-                'paid' => round((float) $entries->sum('credit'), 2),
-                'balance_due' => round((float) ($entries->last()?->balance_after ?? 0), 2),
-                'po_count' => PurchaseOrder::query()->where('supplier_id', $supplier->id)->count(),
+                'opening_balance' => round($opening, 2),
+                'po_total' => round((float) (clone $poQuery)->sum('total'), 2),
+                'invoiced' => $invoiced,
+                'paid' => $paid,
+                'balance_due' => round($opening + $invoiced - $paid, 2),
+                'po_count' => (clone $poQuery)->count(),
                 'invoice_count' => count($invoicedPoIds),
-                'po_without_invoice' => PurchaseOrder::query()->where('supplier_id', $supplier->id)->whereNotIn('id', $invoicedPoIds)->count(),
-                'payment_count' => SupplierPayment::query()->where('supplier_id', $supplier->id)->where('status', 'confirmed')->count(),
-                'receipt_count' => SupplierReceipt::query()->where('supplier_id', $supplier->id)->count(),
+                'po_without_invoice' => (clone $poQuery)->whereNotIn('id', $invoicedPoIds)->count(),
+                'payment_count' => SupplierPayment::query()->where('supplier_id', $supplier->id)->where('status', 'confirmed')
+                    ->when($from !== null, fn ($q) => $q->whereDate('payment_date', '>=', $from))
+                    ->when($to !== null, fn ($q) => $q->whereDate('payment_date', '<=', $to))->count(),
+                'receipt_count' => SupplierReceipt::query()->where('supplier_id', $supplier->id)
+                    ->when($from !== null, fn ($q) => $q->whereDate('receipt_date', '>=', $from))
+                    ->when($to !== null, fn ($q) => $q->whereDate('receipt_date', '<=', $to))->count(),
             ],
             'rows' => $entries->map(fn (SupplierLedgerEntry $entry) => $entry->present())->values()->all(),
         ];
@@ -764,7 +814,7 @@ class SupplierPayableService
 
     private function notifyRole(string $permission, string $type, string $title, string $body, array $data, int $excludeUserId): void
     {
-        User::query()->where('is_active', true)->whereKeyNot($excludeUserId)->get()
+        User::query()->where('is_active', true)->where('business_id', TenantContext::businessId())->whereKeyNot($excludeUserId)->get()
             ->filter(fn (User $user) => $user->can($permission))
             ->each(fn (User $user) => Notification::notify((int) $user->id, $type, $title, $body, $data));
     }

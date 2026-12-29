@@ -43,6 +43,7 @@ class StoreController extends Controller
 
         $data = $request->validate([
             'store_id' => ['nullable', 'integer', 'exists:stores,id'],
+            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'purchase_order_id' => ['nullable', 'integer', 'exists:purchase_orders,id'],
             'supplier_id' => ['nullable', 'integer', 'exists:suppliers,id'],
             'receipt_date' => ['nullable', 'date'],
@@ -57,6 +58,10 @@ class StoreController extends Controller
             'items.*.expiry_date' => ['nullable', 'date'],
             'items.*.freshness_date' => ['nullable', 'date'],
         ]);
+
+        if (isset($data['branch_id']) && ! $request->user()->hasBranchAccess((int) $data['branch_id'])) {
+            abort(403, 'You do not have access to this branch.');
+        }
 
         return ApiResponse::success(
             $this->store->receive($request->user(), $data)->present(true),

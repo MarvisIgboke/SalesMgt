@@ -64,8 +64,8 @@ export function SupplierPayablesPage() {
     queries: (suppliers.data?.data ?? [])
       .filter((s) => !supplierFilter || String(s.id) === supplierFilter)
       .map((s) => ({
-        queryKey: ['supplier', 'payable-sheet', s.id],
-        queryFn: () => supplierPayableApi.payableSheet(s.id),
+        queryKey: ['supplier', 'payable-sheet', s.id, from, to],
+        queryFn: () => supplierPayableApi.payableSheet(s.id, { from: from || undefined, to: to || undefined }),
         enabled: !!supplierFilter || (suppliers.data?.data ?? []).length > 0,
       })),
   })
@@ -76,7 +76,7 @@ export function SupplierPayablesPage() {
   }))).filter((row) => {
     const day = (row.created_at ?? row.date ?? '').slice(0, 10)
     return (!from || day >= from) && (!to || day <= to)
-  }).sort((a, b) => a.id - b.id)
+  }).sort((a, b) => String(a.date ?? a.created_at ?? '').localeCompare(String(b.date ?? b.created_at ?? '')) || a.id - b.id)
   const latestBySupplier = new Map<number, number>()
   for (const row of rows) latestBySupplier.set(row.supplier_id, Number(row.balance ?? 0))
   const totals = {
@@ -104,10 +104,12 @@ export function SupplierPayablesPage() {
       return supplierPayableApi.recordPayment(form)
     },
     onSuccess: (res) => {
-      toast.success('Payment recorded and receipt issued')
+      toast.success('receipt_id' in res.data && res.data.receipt_id ? 'Payment recorded and receipt issued' : 'Payment queued for finance approval')
       setPaymentOpen(false); setPayAmount(''); setPayNotes(''); setPayAttachment(null)
       void queryClient.invalidateQueries({ queryKey: ['supplier'] })
       void queryClient.invalidateQueries({ queryKey: ['supplier-hub'] })
+      void queryClient.invalidateQueries({ queryKey: ['supplier-profile'] })
+      void queryClient.invalidateQueries({ queryKey: ['suppliers-summary'] })
       navigate(`/suppliers/payments/${res.data.id}`)
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not record payment'),

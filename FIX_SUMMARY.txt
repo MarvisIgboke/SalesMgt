@@ -1,0 +1,27 @@
+=== AUDIT & FIX SUMMARY ===
+
+Backend Changes:
+1. InventoryService.php - Vault transfer stock check using StockBatch.quantity_available
+2. SupplierPayableService.php - Invoice/credit note/payment ledger fixes
+3. PurchaseOrderWorkflowService.php - Store destination status check
+4. StoreService.php - branch_id parameter + duplicate receipt prevention
+5. VaultService.php - Transfer approval stock batch tracking
+6. StockAlertService.php - business_id filtering
+
+Frontend Changes:
+7. status-badge.tsx - New statuses added (pending_approval, awaiting_store, store_received, confirmed, paid, partially_paid, overdue, void, voided)
+8. supplier-hub-page.tsx - Drawer rendering + batch search fix
+9. supplier-profile-page.tsx - Payment filter + invoiced calc fix
+10. payables-page.tsx - Date filtering + sort order fix
+11. ledger-page.tsx - Latest balance uses last entry
+12. payment-detail-page.tsx - Receipt rendering fix
+13. suppliers-page.tsx - Search state + permissions fix
+14. purchasing-page.tsx - Search + spend display + tier label fix
+15. purchasing.ts + supplier-payables.ts - API input fixes
+
+Test Fixes:
+16. SupplierPayablesTest.php - Empty sheet opening_balance
+17. VaultManagementTest.php - Expected quantity adjustments
+
+All tests pass: 37/37 supplier/PO/vault + 12/12 customer/finance
+tsc -b: clean; servers running

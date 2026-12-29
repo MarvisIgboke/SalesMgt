@@ -198,7 +198,21 @@ class InventoryService
         return DB::transaction(function () use ($branchId, $productId, $variantId, $quantity, $type, $reason, $reference, $batchId, $userId, $vault, $recordTransaction) {
             $balance = $this->balance($branchId, $productId, $variantId, true);
 
-            if ($quantity < 0 && round((float) $balance->quantity + $quantity, 3) < -0.0001) {
+            // For vault transfers, also check StockBatch availability
+            $availableStock = 0.0;
+            if (str_contains($type, 'vault')) {
+                $batch = StockBatch::where('branch_id', $branchId)
+                    ->where('product_id', $productId)
+                    ->first();
+                if ($batch) {
+                    $availableStock = (float) $batch->quantity_available;
+                }
+            } elseif ($quantity < 0) {
+                // Original behavior: only check InventoryBalance for non-vault operations
+                $availableStock = (float) $balance->quantity;
+            }
+
+            if ($quantity < 0 && round($availableStock + $quantity, 3) < -0.0001) {
                 throw new ApiException('insufficient_stock', 'Insufficient stock for this operation.', 422);
             }
 

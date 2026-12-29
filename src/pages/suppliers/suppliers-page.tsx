@@ -177,6 +177,7 @@ export function SuppliersPage() {
   const { canAny } = usePermissions()
 
   const [search, setSearch] = useState('')
+  const [searchInput, setSearchInput] = useState('')
   const [page, setPage] = useState(1)
   const [filter, setFilter] = useState<SupplierFilter>('all')
   const [editorOpen, setEditorOpen] = useState(false)
@@ -187,11 +188,12 @@ export function SuppliersPage() {
   const [auditOpen, setAuditOpen] = useState(false)
   const [scannerOpen, setScannerOpen] = useState(false)
 
-  const canManage = canAny('purchases.create', 'purchases.approve', 'purchases.receive')
+  const canManage = canAny('suppliers.create', 'purchases.create')
 
   const searchDebounced = useRef(
     debounce((value: string) => {
       setPage(1)
+      setSearchInput(value)
       setSearch(value)
     }, 350),
   )
@@ -289,8 +291,8 @@ export function SuppliersPage() {
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            defaultValue={search}
-            onChange={(event) => searchDebounced.current(event.target.value)}
+            value={searchInput}
+            onChange={(event) => { setSearchInput(event.target.value); searchDebounced.current(event.target.value) }}
             placeholder="Search vendor, contact or phone…"
             className="h-11 rounded-xl pl-10 pr-16"
           />
@@ -308,7 +310,7 @@ export function SuppliersPage() {
         </Button>
       </div>
 
-      <FilterPills active={filter} counts={summary?.filters} onSelect={setFilter} />
+      <FilterPills active={filter} counts={summary?.filters} onSelect={(next) => { setPage(1); setFilter(next) }} />
 
       <div className="flex items-center justify-between px-0.5">
         <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -406,6 +408,7 @@ export function SuppliersPage() {
           setScannerOpen(false)
           setPage(1)
           setFilter('all')
+          setSearchInput(value)
           setSearch(value)
           toast.info(`Searching “${value}”`)
         }}

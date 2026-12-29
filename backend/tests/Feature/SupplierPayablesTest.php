@@ -274,7 +274,9 @@ class SupplierPayablesTest extends TestCase
             ->getJson("/api/v1/suppliers/{$supplier->id}/payable-sheet?from={$tomorrow}")
             ->assertOk()->json('data');
         $this->assertCount(0, $empty['rows']);
-        $this->assertEquals(0, $empty['totals']['balance_due']);
+        // Future window has no entries, but carries forward the opening payable balance.
+        $this->assertEquals(30000, $empty['totals']['opening_balance']);
+        $this->assertEquals(30000, $empty['totals']['balance_due']);
     }
 
     /** @return array{0: User, 1: Supplier, 2: array<string, string>} */

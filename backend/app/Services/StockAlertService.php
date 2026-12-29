@@ -37,7 +37,7 @@ class StockAlertService
                     sprintf(
                         '%s was stocked %s ago and has exceeded its %d-day freshness window.',
                         $row['product_name'],
-                        (string) ($row['stock_age_days'] ?? 'some time'),
+                        isset($row['stock_age_days']) ? $row['stock_age_days'].' days' : 'some time',
                         (int) ($row['freshness_days'] ?? 0),
                     ),
                     'freshness',
@@ -60,6 +60,7 @@ class StockAlertService
 
         $recipients = User::query()
             ->where('is_active', true)
+            ->where('business_id', \App\Support\TenantContext::businessId())
             ->get()
             ->filter(fn (User $user) => $user->can('inventory.view') || $user->can('products.view'))
             ->filter(fn (User $user) => $branchId === null || $user->hasBranchAccess($branchId));

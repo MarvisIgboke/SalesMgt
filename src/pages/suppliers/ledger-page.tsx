@@ -91,7 +91,7 @@ export function SupplierLedgerPage() {
           <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
             <Tile label="Charges (page)" value={formatCurrency(rows.reduce((n, r) => n + r.debit, 0))} tone="text-warning" />
             <Tile label="Payments (page)" value={formatCurrency(rows.reduce((n, r) => n + r.credit, 0))} tone="text-success" />
-            <Tile label="Latest balance" value={formatCurrency(rows[0]?.balance ?? 0)} tone="text-primary" />
+            <Tile label="Latest balance" value={formatCurrency(rows[rows.length - 1]?.balance ?? 0)} tone="text-primary" />
             <Tile label="Entries" value={formatNumber(rows.length)} />
           </div>
           <CardList>

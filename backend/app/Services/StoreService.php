@@ -91,11 +91,15 @@ class StoreService
         $items = $data['items'] ?? [];
         $supplierId = isset($data['supplier_id']) ? (int) $data['supplier_id'] : null;
         $orderId = isset($data['purchase_order_id']) ? (int) $data['purchase_order_id'] : null;
-        $branchId = (int) (DB::table('branches')->where('business_id', TenantContext::businessId())->orderBy('id')->value('id') ?? 0);
+        $branchId = isset($data['branch_id']) ? (int) $data['branch_id']
+            : (int) (TenantContext::branchId() ?? DB::table('branches')->where('business_id', TenantContext::businessId())->orderBy('id')->value('id') ?? 0);
 
         if ($orderId !== null) {
             $order = PurchaseOrder::query()->findOrFail($orderId);
             abort_unless(in_array($order->status, ['approved', 'completed', 'received', 'awaiting_store'], true), 422, 'Only an approved purchase order can be received.');
+            if (StoreReceipt::query()->where('purchase_order_id', $orderId)->exists()) {
+                throw new ApiException('ALREADY_RECEIVED', 'This purchase order has already been received into the store.', 422);
+            }
             if ($order->supplier_id !== null) {
                 $supplierId = (int) $order->supplier_id;
             }
@@ -522,7 +526,7 @@ class StoreService
 
     private function notifyRole(string $permission, string $type, string $title, string $body, array $data, int $excludeUserId): void
     {
-        User::query()->where('is_active', true)->whereKeyNot($excludeUserId)->get()
+        User::query()->where('is_active', true)->where('business_id', \App\Support\TenantContext::businessId())->whereKeyNot($excludeUserId)->get()
             ->filter(fn (User $user) => $user->can($permission))
             ->each(fn (User $user) => Notification::notify((int) $user->id, $type, $title, $body, $data));
     }

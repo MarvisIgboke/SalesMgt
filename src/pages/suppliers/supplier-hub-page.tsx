@@ -117,6 +117,7 @@ export function SupplierHubPage() {
   const [paymentsPage, setPaymentsPage] = useState(1)
   const [payableType, setPayableType] = useState('all')
   const [batchSearch, setBatchSearch] = useState('')
+  const [batchSearchInput, setBatchSearchInput] = useState('')
   const [supplierFilter, setSupplierFilter] = useState('all')
   const batchSearchDebounced = useRef(debounce((value: string) => {
     setBatchPage(1)
@@ -141,7 +142,11 @@ export function SupplierHubPage() {
 
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['supplier-hub'] })
 
-  const dateParams = { from: `${from}-01`, to: `${to}-28` }
+  const lastDayOfMonth = (ym: string) => {
+    const [y, m] = ym.split('-').map(Number)
+    return new Date(y, m, 0).toLocaleDateString('en-CA')
+  }
+  const dateParams = { from: `${from}-01`, to: lastDayOfMonth(to) }
   const dashboard = useQuery({
     queryKey: ['supplier-hub', 'dashboard', from, to],
     queryFn: () => suppliersApi.dashboard(dateParams),
@@ -923,14 +928,14 @@ export function SupplierHubPage() {
                 <div className="relative min-w-52 flex-1">
                   <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
-                    defaultValue={batchSearch}
-                    onChange={(event) => batchSearchDebounced.current(event.target.value)}
+                    value={batchSearchInput}
+                    onChange={(event) => { setBatchSearchInput(event.target.value); batchSearchDebounced.current(event.target.value) }}
                     placeholder="Filter by Batch No or PO reference…"
                     className="h-10 pl-9"
                   />
                 </div>
                 {batchSearch && (
-                  <Button variant="ghost" size="sm" onClick={() => { setBatchPage(1); setBatchSearch('') }}>
+                  <Button variant="ghost" size="sm" onClick={() => { setBatchPage(1); setBatchSearchInput(''); setBatchSearch('') }}>
                     <X className="h-3.5 w-3.5" /> Clear
                   </Button>
                 )}
@@ -1076,7 +1081,7 @@ export function SupplierHubPage() {
                   <SelectContent>
                     <SelectItem value="all">All entries</SelectItem>
                     <SelectItem value="invoice_charge">Invoice / PO (Dr)</SelectItem>
-                    <SelectItem value="payment">Payment / Receipt (Cr)</SelectItem>
+                    <SelectItem value="credit">Payment / Credit note (Cr)</SelectItem>
                   </SelectContent>
                 </Select>
                 {payableType !== 'all' && (
@@ -1087,7 +1092,10 @@ export function SupplierHubPage() {
               </div>
 
               {(() => {
-                const rows = globalSheetRows.filter((row) => payableType === 'all' || row.type === payableType)
+                const rows = globalSheetRows.filter((row) =>
+                  payableType === 'all'
+                  || (payableType === 'credit' ? row.credit > 0 : row.type === payableType),
+                )
                 if (rows.length === 0) {
                   return (
                     <div className="rounded-2xl border border-dashed border-border bg-surface-sunken/40 py-6">
@@ -1835,12 +1843,15 @@ export function SupplierHubPage() {
                   </div>
                 )
               })}
-              {drawer?.kind === 'po-ledger' && (drawerData.data as unknown[]).map((entry: unknown, index: number) => {
-                const row = entry as { reference?: string; type?: string; amount: number; date?: string | null }
+              {drawer?.kind === 'po-ledger' && ((drawerData.data as { data?: unknown[] }).data ?? []).map((entry: unknown, index: number) => {
+                const row = entry as { reference?: string; type?: string; debit?: number; credit?: number; balance?: number; date?: string | null }
+                const debit = Number(row.debit ?? 0)
+                const credit = Number(row.credit ?? 0)
                 return (
                   <div key={`ledger-${index}`} className="flex items-center justify-between gap-2 rounded-lg border border-border p-2.5 text-xs">
                     <span className="font-mono text-muted-foreground">{row.type} · {row.reference ?? '—'}</span>
-                    <span className={cn('font-mono font-semibold', row.amount < 0 ? 'text-destructive' : 'text-success')}>{formatCurrency(row.amount)}</span>
+                    <span className={cn('font-mono font-semibold', debit > 0 ? 'text-warning' : 'text-success')}>{formatCurrency(debit > 0 ? debit : credit)}</span>
+                    <span className="font-mono text-[10px] text-muted-foreground">Bal {formatCurrency(Number(row.balance ?? 0))}</span>
                     <span className="font-mono text-[10px] text-muted-foreground">{row.date ? formatDateTime(row.date) : '—'}</span>
                   </div>
                 )

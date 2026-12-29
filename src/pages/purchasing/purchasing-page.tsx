@@ -215,6 +215,7 @@ export function PurchasingPage() {
   const [segment, setSegment] = useState<'orders' | 'requisitions'>('orders')
   const [status, setStatus] = useState<(typeof STATUS_OPTIONS)[number]>('all')
   const [search, setSearch] = useState('')
+  const [searchInput, setSearchInput] = useState('')
   const [page, setPage] = useState(1)
   const [requisitionsPage, setRequisitionsPage] = useState(1)
   const [orderDialogOpen, setOrderDialogOpen] = useState(() => presetSupplierId !== undefined && canCreate)
@@ -234,6 +235,7 @@ export function PurchasingPage() {
   const searchDebounced = useRef(
     debounce((value: string) => {
       setPage(1)
+      setSearchInput(value)
       setSearch(value)
     }, 350),
   )
@@ -420,8 +422,8 @@ export function PurchasingPage() {
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                defaultValue={search}
-                onChange={(event) => searchDebounced.current(event.target.value)}
+                value={searchInput}
+                onChange={(event) => { setSearchInput(event.target.value); searchDebounced.current(event.target.value) }}
                 placeholder="Search PO#, vendor, SKU…"
                 className="h-11 rounded-xl pl-10 pr-16"
               />
@@ -659,6 +661,7 @@ export function PurchasingPage() {
         onBarcode={(barcode) => {
           setScannerOpen(false)
           setPage(1)
+          setSearchInput(barcode)
           setSearch(barcode)
         }}
       />
@@ -1014,7 +1017,7 @@ function PurchaseOrderCard({
           <div className="flex items-center gap-2">
             <span className={cn('font-mono text-sm font-bold', meta.referenceTone)}>{order.reference}</span>
             <span className={cn('rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase', meta.chip)}>
-              {order.supplier_name ? 'Tier-1 Direct' : 'Unassigned Vendor'}
+              {order.supplier_name ? 'Assigned vendor' : 'Unassigned vendor'}
             </span>
           </div>
           <h3 className="mt-0.5 truncate text-sm font-bold text-foreground">
@@ -1120,7 +1123,10 @@ function FooterButton({
 }
 
 function PipelineStepper({ status, current }: { status: string; current: string }) {
-  const steps = status === 'received' ? 4 : status === 'approved' ? 2 : status === 'cancelled' ? -1 : 0
+  const steps = ['completed', 'store_received', 'received'].includes(status) ? 4
+    : status === 'awaiting_store' ? 3
+      : status === 'pending_approval' ? 2
+        : status === 'cancelled' ? -1 : 0
 
   return (
     <div className="py-1">
@@ -1315,7 +1321,7 @@ function SpendCard({
                   <div className="min-w-0">
                     <div className="truncate text-xs font-bold text-foreground">{vendor.name}</div>
                     <div className="truncate font-mono text-[10px] text-muted-foreground">
-                      {formatNumber(vendor.purchases)} purchases
+                      {formatCurrency(vendor.purchases)} spend
                     </div>
                   </div>
                 </div>

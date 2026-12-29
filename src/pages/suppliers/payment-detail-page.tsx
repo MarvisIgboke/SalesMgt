@@ -175,6 +175,7 @@ export function SupplierPaymentDetailPage() {
         </CardContent>
       </Card>
 
+      {docData && <div className="hidden print:block"><SupplierDocumentView document={docData} /></div>}
       {docData && (
         <Dialog open={receiptOpen} onOpenChange={setReceiptOpen}>
           <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">

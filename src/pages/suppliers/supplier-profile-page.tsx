@@ -150,8 +150,8 @@ export function SupplierProfilePage() {
   const batchRows = (batches.data?.data ?? []).filter((batch) =>
     (!from || (batch.stocked_at ?? '') >= from) && (!to || (batch.stocked_at ?? '') <= to))
 
-  const totalPoAmount = poRows.reduce((sum, row) => sum + Number(row.total ?? 0), 0) || Number(data.total_purchases ?? 0)
-  const totalPayments = payRows.filter((p) => p.status !== 'rejected').reduce((sum, row) => sum + Number(row.amount ?? 0), 0)
+  const totalPoAmount = poRows.reduce((sum, row) => sum + Number(row.total ?? 0), 0)
+  const totalPayments = payRows.filter((p) => p.status === 'confirmed').reduce((sum, row) => sum + Number(row.amount ?? 0), 0)
   const totalPayables = Number(data.outstanding_balance ?? 0)
   const totalBatchValue = batchRows.reduce((sum, row) => sum + Number(row.value ?? 0), 0)
 
@@ -230,7 +230,7 @@ export function SupplierProfilePage() {
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             <StatTile icon={Package} label="Total POs" value={formatNumber(poRows.length || (data.orders_count ?? 0))} tone="text-primary" />
             <StatTile icon={ArrowUpRight} label="PO Amount" value={formatCurrency(totalPoAmount)} tone="text-foreground" />
-            <StatTile icon={FileText} label="Invoiced" value={formatCurrency(payableSheet.data?.data.totals.invoiced ?? totalPoAmount)} tone="text-info" />
+            <StatTile icon={FileText} label="Invoiced" value={formatCurrency(payableSheet.data?.data.totals.invoiced ?? 0)} tone="text-info" />
             <StatTile icon={Banknote} label="Total Payments" value={formatCurrency(totalPayments)} tone="text-success" />
             <StatTile icon={Wallet} label="Total Payables" value={formatCurrency(totalPayables)} tone="text-warning" />
             <StatTile icon={Boxes} label="Stock Batches" value={formatNumber(batchRows.length)} sub={formatCurrency(totalBatchValue)} tone="text-primary" />
