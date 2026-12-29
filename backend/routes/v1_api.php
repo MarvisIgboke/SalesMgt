@@ -203,6 +203,7 @@ Route::get('/customer-records/receipts', [CustomerRecordsController::class, 'rec
 Route::get('/customer-records/refunds', [CustomerRecordsController::class, 'refunds']);
 Route::post('/debit-customer', [DebitCustomerController::class, 'store'])->middleware('idempotent');
 Route::get('/customer-records/ledger', [CustomerRecordsController::class, 'ledger']);
+Route::get('/customer-records/ledger-stats', [CustomerRecordsController::class, 'ledgerStats']);
 Route::get('/customers/dashboard', [CustomerController::class, 'dashboard']);
 Route::post('/customers', [CustomerController::class, 'store'])->middleware('idempotent');
 Route::get('/customers/{customer}/statement', [CustomerController::class, 'statement'])->whereNumber('customer');

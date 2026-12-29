@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Activity, ArrowDownRight, ArrowLeft, ArrowUpRight, BookOpen, FileText, Plus, RotateCcw, X } from 'lucide-react'
+import { ArrowLeft, BookOpen, FileText, Plus, RotateCcw, X } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
@@ -23,6 +23,7 @@ import { customerSessionApi, type CustomerSessionEligibleItem } from '@/lib/api/
 import { customerRecordsApi, type CustomerRefundRecord } from '@/lib/api/endpoints/customer-records'
 import { customerDepositApi } from '@/lib/api/endpoints/customer-deposits'
 import { SessionDepositPanel } from '@/features/customers/session-deposit-panel'
+import { CustomerLedgerStats } from '@/features/customers/customer-ledger-stats'
 import { NewDebitCustomerDialog } from '@/features/customers/new-debit-customer-dialog'
 import { customerInvoiceApi } from '@/lib/api/endpoints/customer-invoices'
 import { usePermissions } from '@/lib/use-permissions'
@@ -312,11 +313,7 @@ export function CustomerSessionDetailPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 divide-x divide-border/70 rounded-2xl border border-border/70 bg-surface-sunken/70 px-4 py-3">
-                <MiniMetric label="Total sales" value={formatCurrency(data.totals.sales)} tone="text-warning" icon={<ArrowUpRight className="h-3.5 w-3.5 text-warning" />} />
-                <MiniMetric label="Total payments" value={formatCurrency(data.totals.payments)} tone="text-success" icon={<ArrowDownRight className="h-3.5 w-3.5 text-success" />} />
-                <MiniMetric label="Transactions" value={formatNumber(data.items.length)} tone="text-foreground" icon={<Activity className="h-3.5 w-3.5 text-primary" />} />
-              </div>
+              <CustomerLedgerStats customerId={data.session.customer_id} />
 
               <div className="flex items-center justify-between">
                 <p className="text-sm font-semibold">Grouped transactions</p>
@@ -383,11 +380,7 @@ export function CustomerSessionDetailPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 divide-x divide-border/70 rounded-2xl border border-border/70 bg-surface-sunken/70 px-4 py-3">
-                <MiniMetric label="Total Debit" value={formatCurrency(sessionLedgerRows.reduce((s, r) => s + r.debit, 0))} tone="text-warning" icon={<ArrowUpRight className="h-3.5 w-3.5 text-warning" />} />
-                <MiniMetric label="Total Credit" value={formatCurrency(sessionLedgerRows.reduce((s, r) => s + r.credit, 0))} tone="text-success" icon={<ArrowDownRight className="h-3.5 w-3.5 text-success" />} />
-                <MiniMetric label="Entries" value={formatNumber(sessionLedgerRows.length)} tone="text-foreground" icon={<Activity className="h-3.5 w-3.5 text-primary" />} />
-              </div>
+              <CustomerLedgerStats customerId={data.session.customer_id} />
           {sessionLedgerRows.length === 0 ? (
             <EmptyState title="No ledger entries" description="Grouped transactions for this session will appear here as ledger entries." />
           ) : viewMode === 'table' ? (
@@ -557,24 +550,3 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: str
   )
 }
 
-function MiniMetric({
-  label,
-  value,
-  tone,
-  icon,
-}: {
-  label: string
-  value: string
-  tone: string
-  icon: ReactNode
-}) {
-  return (
-    <div className="flex items-center justify-center gap-2 px-2">
-      {icon}
-      <div className="min-w-0 text-center">
-        <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{label}</p>
-        <p className={cn('mt-0.5 truncate font-mono text-sm font-bold', tone)}>{value}</p>
-      </div>
-    </div>
-  )
-}

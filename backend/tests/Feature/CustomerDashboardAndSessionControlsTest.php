@@ -111,6 +111,47 @@ class CustomerDashboardAndSessionControlsTest extends TestCase
         $this->assertEquals(750, $row['outstanding_balance']);
     }
 
+    public function test_dashboard_performance_includes_deposit_activity_without_customer_sales(): void
+    {
+        $branch = Branch::query()->where('code', 'HQ')->firstOrFail();
+        $headers = ['Accept' => 'application/json', 'X-Branch-Id' => (string) $branch->id];
+        $owner = User::query()->where('email', 'owner@demo.local')->firstOrFail();
+
+        $customer = $this->customer($branch);
+        CustomerTransaction::create([
+            'business_id' => (int) $branch->business_id,
+            'customer_id' => $customer->id,
+            'type' => 'deposit',
+            'debit' => 0,
+            'credit' => 50000,
+            'balance_after' => 50000,
+            'created_by' => $owner->id,
+        ]);
+        CustomerTransaction::create([
+            'business_id' => (int) $branch->business_id,
+            'customer_id' => $customer->id,
+            'type' => 'deposit_refund',
+            'debit' => 10000,
+            'credit' => 0,
+            'balance_after' => 40000,
+            'created_by' => $owner->id,
+        ]);
+
+        $data = $this->actingAs($owner, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/customers/dashboard')
+            ->assertOk()->json('data');
+
+        $row = collect($data['performance']['by_customer'])->firstWhere('customer_id', $customer->id);
+        $this->assertNotNull($row);
+        $this->assertEquals(40000, $row['deposits_value']);
+        $this->assertEquals(40000, $row['collections_value']);
+        $this->assertEquals(2, $row['transactions']);
+        $this->assertNotNull($row['last_activity_at']);
+        $this->assertEquals(40000, $data['performance']['total_collections']);
+        $this->assertEquals(40000, $data['performance']['total_deposits']);
+        $this->assertGreaterThanOrEqual(2, $data['performance']['total_transactions']);
+    }
+
     public function test_pos_blocks_sales_outside_allowed_departments_and_above_sale_limit(): void
     {
         $branch = Branch::query()->where('code', 'HQ')->firstOrFail();

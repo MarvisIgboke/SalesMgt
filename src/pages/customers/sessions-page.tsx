@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Activity, ArrowUpRight, BookOpen, CalendarClock, Download, Plus, Search, Users, Wallet,
+  ArrowUpRight, BookOpen, CalendarClock, Download, Plus, Search, Users,
 } from 'lucide-react'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
@@ -11,7 +11,7 @@ import { StatusBadge } from '@/components/common/status-badge'
 import { ViewSwitch } from '@/components/common/view-switch'
 import { CardActions } from '@/components/common/card-actions'
 import { LIST_PAGE_SIZE } from '@/components/common/card-list'
-import { CustomerStatCards } from '@/features/customers/customer-stat-cards'
+import { CustomerLedgerStats } from '@/features/customers/customer-ledger-stats'
 import { CustomerSessionsTable } from '@/features/customers/customers-tables'
 import { Pagination } from '@/components/common/pagination'
 import { Button } from '@/components/ui/button'
@@ -127,14 +127,7 @@ export function CustomerSessionsPage() {
           )}
         </div>
 
-        <CustomerStatCards
-          stats={[
-            { label: 'Total Sessions', value: formatNumber(total), icon: CalendarClock, tone: 'text-primary' },
-            { label: 'Open (this page)', value: formatNumber(rows.filter((r) => r.status === 'open').length), icon: Activity, tone: 'text-success' },
-            { label: 'Sales amount (this page)', value: formatCurrency(rows.reduce((s, r) => s + Number(r.total_sales ?? 0), 0)), icon: Wallet, tone: 'text-info' },
-            { label: 'Closed (this page)', value: formatNumber(rows.filter((r) => r.status === 'closed').length), icon: BookOpen, tone: 'text-muted-foreground' },
-          ]}
-        />
+        <CustomerLedgerStats />
       </div>
 
       <Card>

@@ -14,7 +14,8 @@ import { Label } from '@/components/ui/label'
 import { customersApi } from '@/lib/api/endpoints/customers'
 import { customerSessionApi } from '@/lib/api/endpoints/customer-sessions'
 import { CardList, ListCard, LIST_PAGE_SIZE } from '@/components/common/card-list'
-import { cn, formatCurrency, formatDateTime, formatNumber } from '@/lib/utils'
+import { CustomerLedgerStats } from '@/features/customers/customer-ledger-stats'
+import { formatCurrency, formatDateTime } from '@/lib/utils'
 
 export function CustomerLedgerPage() {
   const navigate = useNavigate()
@@ -45,9 +46,6 @@ export function CustomerLedgerPage() {
   })
 
   const rows = ledger.data?.data ?? []
-  const charges = rows.reduce((sum, row) => sum + row.debit, 0)
-  const payments = rows.reduce((sum, row) => sum + row.credit, 0)
-  const lastBalance = rows.length > 0 ? rows[0].balance : 0
 
   const exportCsv = () => {
     const lines = [
@@ -137,12 +135,7 @@ export function CustomerLedgerPage() {
 
       {rows.length > 0 && (
         <>
-          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-            <Tile label="Shown entries" value={formatNumber(rows.length)} />
-            <Tile label="Charges (page)" value={formatCurrency(charges)} tone="text-warning" />
-            <Tile label="Payments (page)" value={formatCurrency(payments)} tone="text-success" />
-            <Tile label={lastBalance > 0 ? 'Latest deposit balance' : lastBalance < 0 ? 'Latest receivable' : 'Latest balance'} value={formatCurrency(Math.abs(lastBalance))} tone={lastBalance < 0 ? 'text-warning' : 'text-success'} />
-          </div>
+          <CustomerLedgerStats customerId={Number(customerId)} />
 
           <CardList>
             {rows.map((row) => (
@@ -188,11 +181,3 @@ export function CustomerLedgerPage() {
   )
 }
 
-function Tile({ label, value, tone }: { label: string; value: string; tone?: string }) {
-  return (
-    <div className="rounded-2xl border border-border bg-surface-elevated p-3.5">
-      <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{label}</p>
-      <p className={cn('mt-1 font-mono text-sm font-bold', tone ?? 'text-foreground')}>{value}</p>
-    </div>
-  )
-}

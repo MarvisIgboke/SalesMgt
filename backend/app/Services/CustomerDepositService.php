@@ -329,6 +329,7 @@ class CustomerDepositService
             ->with(['customer', 'branch', 'openedSession', 'creator'])
             ->when(! empty($filters['customer_id']), fn (Builder $q) => $q->where('customer_id', (int) $filters['customer_id']))
             ->when(! empty($filters['branch_id']), fn (Builder $q) => $q->where('branch_id', (int) $filters['branch_id']))
+            ->when(! empty($filters['opened_session_id']), fn (Builder $q) => $q->where('opened_session_id', (int) $filters['opened_session_id']))
             ->when(! empty($filters['status']), fn (Builder $q) => $q->where('status', $filters['status']))
             ->when(! empty($filters['search']), function (Builder $q) use ($filters) {
                 $term = '%'.$filters['search'].'%';
@@ -361,7 +362,8 @@ class CustomerDepositService
     {
         $query = CustomerDeposit::query()
             ->when(! empty($filters['customer_id']), fn (Builder $q) => $q->where('customer_id', (int) $filters['customer_id']))
-            ->when(! empty($filters['branch_id']), fn (Builder $q) => $q->where('branch_id', (int) $filters['branch_id']));
+            ->when(! empty($filters['branch_id']), fn (Builder $q) => $q->where('branch_id', (int) $filters['branch_id']))
+            ->when(! empty($filters['opened_session_id']), fn (Builder $q) => $q->where('opened_session_id', (int) $filters['opened_session_id']));
 
         return [
             'total_deposits' => (int) $query->count(),

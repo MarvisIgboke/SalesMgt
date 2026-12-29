@@ -102,6 +102,13 @@ export interface CustomerRecordsFilter {
   per_page?: number
 }
 
+export interface CustomerLedgerStats {
+  total_credit: number
+  total_debit: number
+  total_receivable: number
+  total_deposits: number
+}
+
 export const customerRecordsApi = {
   payments: (params?: CustomerRecordsFilter) =>
     http.get<Paginated<CustomerPaymentRecord>>('/customer-records/payments', { params }),
@@ -120,4 +127,6 @@ export const customerRecordsApi = {
   }) => http.post<ApiEnvelope<{ id: number; reference: string; status: string }>>('/debit-customer', input),
   ledger: (params?: CustomerRecordsFilter) =>
     http.get<Paginated<CustomerLedgerRecord>>('/customer-records/ledger', { params }),
+  ledgerStats: (params?: CustomerRecordsFilter) =>
+    http.get<ApiEnvelope<CustomerLedgerStats>>('/customer-records/ledger-stats', { params }),
 }

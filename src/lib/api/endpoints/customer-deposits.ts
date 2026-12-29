@@ -59,12 +59,13 @@ export interface CustomerDepositSummary {
 }
 
 export const customerDepositApi = {
-  summary: (params?: { customer_id?: number; branch_id?: number }) =>
+  summary: (params?: { customer_id?: number; branch_id?: number; opened_session_id?: number }) =>
     http.get<ApiEnvelope<CustomerDepositSummary>>('/customer-deposits/summary', { params }),
 
   list: (params?: {
     customer_id?: number
     branch_id?: number
+    opened_session_id?: number
     status?: string
     search?: string
     from?: string

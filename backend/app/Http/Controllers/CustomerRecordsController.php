@@ -201,6 +201,18 @@ class CustomerRecordsController extends Controller
         ]);
     }
 
+    public function ledgerStats(Request $request): array
+    {
+        $this->authorize($request, ['customers.view', 'finance.view']);
+
+        return ApiResponse::success(app(\App\Services\CustomerLedgerStatsService::class)->stats(
+            $request->filled('customer_id') ? (int) $request->query('customer_id') : null,
+            $request->filled('branch_id') ? (int) $request->query('branch_id') : null,
+            $request->filled('from') ? (string) $request->query('from') : null,
+            $request->filled('to') ? (string) $request->query('to') : null,
+        ));
+    }
+
     private function authorize(Request $request, array $permissions): void
     {
         $user = $request->user();

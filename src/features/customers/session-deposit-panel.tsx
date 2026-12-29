@@ -57,8 +57,22 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen, v
 
   const panelKey = ['customer-session', sessionId, 'deposits']
   const deposits = useQuery({
-    queryKey: [...panelKey, 'active'],
-    queryFn: () => customerDepositApi.list({ customer_id: customerId, status: 'active', per_page: 50 }),
+    queryKey: [...panelKey, 'session', 'active'],
+    queryFn: () => customerDepositApi.list({
+      customer_id: customerId,
+      opened_session_id: sessionId,
+      status: 'active',
+      per_page: 50,
+    }),
+    enabled: canView,
+  })
+
+  const summary = useQuery({
+    queryKey: [...panelKey, 'session', 'summary'],
+    queryFn: () => customerDepositApi.summary({
+      customer_id: customerId,
+      opened_session_id: sessionId,
+    }),
     enabled: canView,
   })
 
@@ -105,9 +119,11 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen, v
   if (! canView) return null
 
   const rows = deposits.data?.data ?? []
-  const available = rows.reduce((sum, row) => sum + Number(row.available_balance ?? 0), 0)
-
-  const totalDeposited = rows.reduce((sum, row) => sum + Number(row.amount ?? 0), 0)
+  // Session-scoped deposit balance: Deposited - Deducted - Refunded = Available.
+  const totalDeposited = Number(summary.data?.data.total_deposited ?? 0)
+  const totalDeducted = Number(summary.data?.data.total_deducted ?? 0)
+  const totalRefunded = Number(summary.data?.data.total_refunded ?? 0)
+  const available = Number(summary.data?.data.available_balance ?? 0)
 
   return (
     <div className="space-y-4">
@@ -126,7 +142,7 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen, v
                     {formatNumber(rows.length)} active
                   </span>
                 </div>
-                <p className="mt-0.5 text-xs text-muted-foreground">Prepaid wallet · entries pinned to this session</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Session deposit balance · deposits, deductions and refunds in this session</p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-4">
@@ -142,9 +158,11 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen, v
             </div>
           </div>
 
-          <div className="grid grid-cols-2 divide-x divide-border/70 rounded-2xl border border-border/70 bg-surface-sunken/70 px-4 py-3">
-            <MiniMetric label="Total deposited" value={formatCurrency(totalDeposited)} tone="text-foreground" icon={<ArrowUpRight className="h-3.5 w-3.5 text-success" />} />
-            <MiniMetric label="Available" value={formatCurrency(available)} tone="text-success" icon={<Wallet className="h-3.5 w-3.5 text-success" />} />
+          <div className="grid grid-cols-2 divide-x divide-border/70 rounded-2xl border border-border/70 bg-surface-sunken/70 px-4 py-3 sm:grid-cols-4">
+            <MiniMetric label="Deposited" value={formatCurrency(totalDeposited)} tone="text-success" icon={<ArrowUpRight className="h-3.5 w-3.5 text-success" />} />
+            <MiniMetric label="Deducted" value={formatCurrency(totalDeducted)} tone="text-warning" icon={<ArrowUpRight className="h-3.5 w-3.5 text-warning" />} />
+            <MiniMetric label="Refunded" value={formatCurrency(totalRefunded)} tone="text-destructive" icon={<ArrowUpRight className="h-3.5 w-3.5 text-destructive" />} />
+            <MiniMetric label="Session balance" value={formatCurrency(available)} tone="text-primary" icon={<Wallet className="h-3.5 w-3.5 text-primary" />} />
           </div>
 
           {deposits.isLoading ? (

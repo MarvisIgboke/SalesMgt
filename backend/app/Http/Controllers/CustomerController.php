@@ -253,6 +253,18 @@ class CustomerController extends Controller
             ->whereBetween('created_at', [$from, $to])
             ->get(['id', 'customer_id', 'total', 'created_at']);
 
+        // Ledger entries are the single source of truth for money received from
+        // customers (deposits + invoice payments) and other activity (charges,
+        // refunds, debits). Without these, customers with deposits but no
+        // customer-linked sales show an empty performance card.
+        $ledgerQuery = CustomerTransaction::query()
+            ->where('business_id', $businessId)
+            ->when($customerId !== null, fn ($q) => $q->where('customer_id', $customerId))
+            ->when($branchId !== null, fn ($q) => $q->whereHas('session', fn ($s) => $s->where('branch_id', $branchId)))
+            ->whereBetween('created_at', [$from, $to]);
+        $ledger = (clone $ledgerQuery)->get(['id', 'customer_id', 'type', 'sale_id', 'payment_id', 'debit', 'credit', 'created_at']);
+        $ledgerSaleIds = $ledger->pluck('sale_id')->filter()->all();
+
         $payments = CustomerPayment::query()
             ->where('business_id', $businessId)
             ->where('status', 'confirmed')
@@ -272,6 +284,8 @@ class CustomerController extends Controller
                 'sales_value' => 0.0,
                 'sales_count' => 0,
                 'payments_value' => 0.0,
+                'deposits_value' => 0.0,
+                'collections_value' => 0.0,
                 'transactions' => 0,
                 'outstanding_balance' => $balance,
                 'credit_limit' => $customer->credit_limit === null ? null : (float) $customer->credit_limit,
@@ -287,7 +301,9 @@ class CustomerController extends Controller
             $row = &$byCustomer[$sale->customer_id];
             $row['sales_value'] += (float) $sale->total;
             $row['sales_count'] += 1;
-            $row['transactions'] += 1;
+            if (! in_array((int) $sale->id, $ledgerSaleIds, true)) {
+                $row['transactions'] += 1;
+            }
             $row['last_activity_at'] = $sale->created_at?->toIso8601String();
             unset($row);
         }
@@ -296,8 +312,35 @@ class CustomerController extends Controller
                 continue;
             }
             $row = &$byCustomer[$payment->customer_id];
-            $row['payments_value'] += (float) $payment->amount;
-            $row['transactions'] += 1;
+            // Only count invoice payments that have no matching ledger credit.
+            $hasLedgerCredit = $ledger->contains(fn (CustomerTransaction $t) => (int) $t->payment_id === (int) $payment->id);
+            if (! $hasLedgerCredit) {
+                $row['payments_value'] += (float) $payment->amount;
+                $row['collections_value'] += (float) $payment->amount;
+                $row['transactions'] += 1;
+            }
+            unset($row);
+        }
+        foreach ($ledger as $entry) {
+            if (! isset($byCustomer[$entry->customer_id])) {
+                continue;
+            }
+            $row = &$byCustomer[$entry->customer_id];
+            $credit = (float) $entry->credit;
+            $debit = (float) $entry->debit;
+            if ($entry->type === 'deposit' || $entry->type === 'deposit_refund') {
+                $row['deposits_value'] += $credit - $debit;
+            } elseif ($credit > 0) {
+                $row['payments_value'] += $credit;
+            }
+            $row['collections_value'] += $credit - ($entry->type === 'deposit_refund' ? $debit : 0);
+            if ($entry->sale_id === null) {
+                $row['transactions'] += 1;
+            }
+            $at = $entry->created_at?->toIso8601String();
+            if ($at !== null && ($row['last_activity_at'] === null || $at > $row['last_activity_at'])) {
+                $row['last_activity_at'] = $at;
+            }
             unset($row);
         }
 
@@ -305,11 +348,13 @@ class CustomerController extends Controller
         foreach ($byCustomer as $row) {
             $row['sales_value'] = round($row['sales_value'], 2);
             $row['payments_value'] = round($row['payments_value'], 2);
+            $row['deposits_value'] = round($row['deposits_value'], 2);
+            $row['collections_value'] = round($row['collections_value'], 2);
             $row['average_order_value'] = $row['sales_count'] > 0 ? round($row['sales_value'] / $row['sales_count'], 2) : 0.0;
-            $row['repeat_rate_pct'] = $row['sales_count'] >= 2 ? 100.0 : ($row['sales_count'] === 1 ? 0.0 : 0.0);
+            $row['repeat_rate_pct'] = $row['sales_count'] >= 2 ? 100.0 : 0.0;
             $performance[] = $row;
         }
-        usort($performance, fn ($a, $b) => $b['sales_value'] <=> $a['sales_value']);
+        usort($performance, fn ($a, $b) => ($b['collections_value'] <=> $a['collections_value']) ?: ($b['sales_value'] <=> $a['sales_value']));
 
         $months = [];
         $cursor = $from->copy()->startOfMonth();
@@ -328,9 +373,19 @@ class CustomerController extends Controller
         foreach ($months as $label => $range) {
             $monthSales = $sales->filter(fn (Sale $s) => $s->created_at->between($range['start'], $range['end']));
             $monthPayments = $payments->filter(fn (CustomerPayment $p) => $p->created_at->between($range['start'], $range['end']));
+            $monthLedger = $ledger->filter(fn (CustomerTransaction $t) => $t->created_at->between($range['start'], $range['end']));
             $salesValue = round((float) $monthSales->sum('total'), 2);
-            $collectionsValue = round((float) $monthPayments->sum('amount'), 2);
-            $count = $monthSales->count() + $monthPayments->count();
+            $ledgerInflow = (float) $monthLedger->sum('credit');
+            $refundOutflow = (float) $monthLedger->where('type', 'deposit_refund')->sum('debit');
+            $unlinkedPayments = (float) $monthPayments
+                ->filter(fn (CustomerPayment $p) => ! $ledger->contains(fn (CustomerTransaction $t) => (int) $t->payment_id === (int) $p->id))
+                ->sum('amount');
+            $collectionsValue = round($ledgerInflow + $unlinkedPayments - $refundOutflow, 2);
+            $count = $monthSales->filter(fn (Sale $s) => ! in_array((int) $s->id, $ledgerSaleIds, true))->count()
+                + $monthLedger->filter(fn (CustomerTransaction $t) => $t->sale_id === null)->count()
+                + $monthPayments
+                    ->filter(fn (CustomerPayment $p) => ! $ledger->contains(fn (CustomerTransaction $t) => (int) $t->payment_id === (int) $p->id))
+                    ->count();
 
             $barSales[] = ['label' => $label, 'value' => $salesValue, 'color' => 'hsl(var(--primary))'];
             $barCollections[] = ['label' => $label, 'value' => $collectionsValue, 'color' => 'hsl(var(--success))'];
@@ -342,7 +397,12 @@ class CustomerController extends Controller
                 'transactions' => $count,
                 'sales_count' => $monthSales->count(),
                 'average_order_value' => $monthSales->count() > 0 ? round($salesValue / $monthSales->count(), 2) : 0.0,
-                'active_customers' => $monthSales->pluck('customer_id')->merge($monthPayments->pluck('customer_id'))->unique()->count(),
+                'active_customers' => $monthSales->pluck('customer_id')
+                    ->merge($monthPayments->pluck('customer_id'))
+                    ->merge($monthLedger->pluck('customer_id'))
+                    ->filter()
+                    ->unique()
+                    ->count(),
             ];
         }
 
@@ -357,6 +417,8 @@ class CustomerController extends Controller
             $spendShare[] = ['label' => 'Others', 'value' => $others];
         }
 
+        $ledgerStats = app(\App\Services\CustomerLedgerStatsService::class)->stats($customerId, $branchId);
+
         return ApiResponse::success([
             'stats' => [
                 'total_customers' => $totalCustomers,
@@ -364,6 +426,7 @@ class CustomerController extends Controller
                 'total_deposits' => round((float) \App\Models\CustomerDeposit::query()->where('business_id', $businessId)->sum('available_balance'), 2),
                 'total_open_sessions' => $openSessions,
                 'total_active_customers' => $activeCustomers,
+                'ledger' => $ledgerStats,
             ],
             'charts' => [
                 'spend_share' => $spendShare,
@@ -375,8 +438,9 @@ class CustomerController extends Controller
                 'by_customer' => $performance,
                 'monthly' => $monthlyPerformance,
                 'total_sales' => round((float) $sales->sum('total'), 2),
-                'total_collections' => round((float) $payments->sum('amount'), 2),
-                'total_transactions' => $sales->count() + $payments->count(),
+                'total_collections' => round(array_sum(array_column($monthlyPerformance, 'collections_value')), 2),
+                'total_deposits' => round(array_sum(array_column($performance, 'deposits_value')), 2),
+                'total_transactions' => array_sum(array_column($monthlyPerformance, 'transactions')),
             ],
             'filters' => [
                 'from' => $from->toDateString(),

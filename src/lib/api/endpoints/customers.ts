@@ -172,8 +172,15 @@ export interface CustomerDashboard {
   stats: {
     total_customers: number
     total_receivable: number
+    total_deposits: number
     total_open_sessions: number
     total_active_customers: number
+    ledger: {
+      total_credit: number
+      total_debit: number
+      total_receivable: number
+      total_deposits: number
+    }
   }
   charts: {
     spend_share: ChartDatum[]
@@ -190,6 +197,8 @@ export interface CustomerDashboard {
       sales_value: number
       sales_count: number
       payments_value: number
+      deposits_value: number
+      collections_value: number
       transactions: number
       average_order_value: number
       repeat_rate_pct: number
@@ -209,6 +218,7 @@ export interface CustomerDashboard {
     }>
     total_sales: number
     total_collections: number
+    total_deposits: number
     total_transactions: number
   }
   filters: { from: string; to: string; branch_id: number | null }
