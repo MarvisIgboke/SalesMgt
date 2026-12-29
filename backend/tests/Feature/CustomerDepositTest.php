@@ -311,6 +311,56 @@ class CustomerDepositTest extends TestCase
             ])->assertStatus(422)->assertJsonPath('code', 'INVALID_SESSION');
     }
 
+    public function test_deposit_summary_and_list_can_be_scoped_to_opened_session(): void
+    {
+        [$admin, $branch, $customer, $headers] = $this->boot();
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-sessions', ['customer_id' => $customer->id, 'branch_id' => $branch->id])
+            ->assertOk();
+
+        $created = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-deposits', ['customer_id' => $customer->id, 'amount' => 5000, 'method' => 'cash'])
+            ->assertOk()->json('data');
+        $sessionId = (int) $created['opened_session_id'];
+
+        // Close the first session and open a second one for the customer.
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/customer-sessions/{$sessionId}/close", ['notes' => 'First session'])
+            ->assertOk();
+        $second = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-sessions', ['customer_id' => $customer->id, 'branch_id' => $branch->id])
+            ->assertOk()->json('data');
+        $secondSessionId = (int) $second['id'];
+
+        // Summary scoped to the deposit's session reflects that session's deposit.
+        $summaryScoped = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/customer-deposits/summary?customer_id={$customer->id}&opened_session_id={$sessionId}")
+            ->assertOk()->json('data');
+        $this->assertEquals(1, $summaryScoped['total_deposits']);
+        $this->assertEquals(5000, $summaryScoped['total_deposited']);
+        $this->assertEquals(5000, $summaryScoped['available_balance']);
+
+        // Summary scoped to another session has no deposits.
+        $summaryOther = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/customer-deposits/summary?customer_id={$customer->id}&opened_session_id={$secondSessionId}")
+            ->assertOk()->json('data');
+        $this->assertEquals(0, $summaryOther['total_deposits']);
+        $this->assertEquals(0, $summaryOther['total_deposited']);
+        $this->assertEquals(0, $summaryOther['available_balance']);
+
+        // List scoped to the session returns only that session's active deposit.
+        $listScoped = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/customer-deposits?customer_id={$customer->id}&opened_session_id={$sessionId}&status=active&per_page=50")
+            ->assertOk()->json('data');
+        $this->assertCount(1, $listScoped);
+
+        $listOther = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/customer-deposits?customer_id={$customer->id}&opened_session_id={$secondSessionId}&status=active&per_page=50")
+            ->assertOk()->json('data');
+        $this->assertCount(0, $listOther);
+    }
+
     public function test_customer_ledger_running_balance_uses_credit_minus_debit_and_deposit_sign(): void
     {
         [$admin, $branch, $customer, $headers] = $this->boot();
