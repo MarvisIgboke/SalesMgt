@@ -29,7 +29,12 @@ export function CustomerReceiptPage() {
 
   return (
     <div className="animate-fade-in space-y-4">
-      <PageHeader title={`Receipt ${doc.reference}`} description="Payment receipt issued for a customer invoice.">
+      <PageHeader
+        title={`Receipt ${doc.reference}`}
+        description={doc.type === 'deposit' ? 'Deposit receipt issued to the customer.'
+          : doc.type === 'refund' ? 'Deposit refund receipt issued to the customer.'
+            : 'Payment receipt issued for a customer invoice.'}
+      >
         <div className="flex flex-wrap gap-2">
           {doc.invoice_reference && (
             <Button variant="outline" size="sm" onClick={() => {

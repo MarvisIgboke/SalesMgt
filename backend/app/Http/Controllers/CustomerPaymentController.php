@@ -30,6 +30,16 @@ class CustomerPaymentController extends Controller
 
         $customer = Customer::query()->findOrFail($data['customer_id']);
 
+        if (isset($data['customer_invoice_id'])) {
+            $invoice = \App\Models\CustomerInvoice::query()->findOrFail($data['customer_invoice_id']);
+            abort_unless((int) $invoice->customer_id === (int) $customer->id, 422, 'The invoice belongs to a different customer.');
+            abort_unless($invoice->status !== 'voided', 422, 'Cannot pay a voided invoice.');
+        }
+        if (isset($data['customer_session_id'])) {
+            $session = \App\Models\CustomerSession::query()->findOrFail($data['customer_session_id']);
+            abort_unless((int) $session->customer_id === (int) $customer->id, 422, 'The session belongs to a different customer.');
+        }
+
         [$payment] = $this->ledger->recordPayment(
             $customer,
             (float) $data['amount'],
@@ -54,10 +64,15 @@ class CustomerPaymentController extends Controller
 
     public function confirm(Request $request, int $payment)
     {
-        abort_unless($request->user()->canAny(['finance.payment_approve', 'customers.credit']), 403);
+        $financeMode = \App\Models\BusinessSetting::value('customer_payment_confirmation_mode', null) === 'finance';
+        abort_unless($request->user()->can($financeMode ? 'finance.payment_approve' : 'customers.credit'), 403);
 
         $model = \App\Models\CustomerPayment::query()->findOrFail($payment);
-        [$confirmed, $transaction, $receipt] = $this->ledger->confirmPayment($model, $request->user());
+        [$confirmed, $transaction, $receipt] = $this->ledger->confirmPayment(
+            $model,
+            $request->user(),
+            $request->filled('customer_session_id') ? (int) $request->query('customer_session_id') : null,
+        );
 
         return ApiResponse::success([
             'id' => (int) $confirmed->id,

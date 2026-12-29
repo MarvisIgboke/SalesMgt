@@ -72,7 +72,7 @@ export function CustomerSessionDetailPage() {
     enabled: !!session?.customer_id,
   })
   const eligibleCredits = useQuery({
-    queryKey: ['invoice', 'eligible', session?.customer_id],
+    queryKey: ['customer-invoices', 'eligible', session?.customer_id],
     queryFn: () => customerInvoiceApi.eligibleCredits(session!.customer_id),
     enabled: invoiceOpen && !!session,
   })
@@ -134,6 +134,7 @@ export function CustomerSessionDetailPage() {
     setSelected((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])
   }
 
+  const csvCell = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`
   const exportReport = () => {
     const report = data?.report
     if (!report) return
@@ -152,7 +153,7 @@ export function CustomerSessionDetailPage() {
       '',
       'DATE,TYPE,REFERENCE,DESCRIPTION,AMOUNT,RUNNING',
       ...(report.snapshot.lines ?? []).map((line) =>
-        `"${line.date}","${line.type}","${line.reference}","${line.description}","${line.amount}","${line.running_balance}"`,
+        [line.date, line.type, line.reference, line.description, line.amount, line.running_balance].map(csvCell).join(','),
       ),
     ]
     saveBlob(new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' }), `${report.report_no}.csv`)
@@ -189,7 +190,7 @@ export function CustomerSessionDetailPage() {
     .reduce<SessionLedgerRow[]>((acc, item) => {
       const amount = Math.abs(Number(item.amount ?? 0))
       const type = (item.transaction_type || item.source_type || '').toLowerCase()
-      const isDebit = ['sale', 'refund', 'manual_charge', 'charge', 'deposit_refund'].includes(type) || (type === '' && Number(item.amount) >= 0)
+      const isDebit = ['sale', 'refund', 'debit_customer', 'manual_charge', 'charge', 'deposit_refund'].includes(type) || (type === '' && Number(item.amount) >= 0)
       const debit = isDebit ? amount : 0
       const credit = isDebit ? 0 : amount
       const prev = acc.length > 0 ? acc[acc.length - 1].balance : 0
@@ -268,6 +269,7 @@ export function CustomerSessionDetailPage() {
         customerId={data.session.customer_id}
         branchId={data.session.branch_id}
         isOpen={isOpen}
+        viewMode={viewMode}
       />
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as 'transactions' | 'ledger')} activationMode="manual" className="space-y-3">
@@ -296,9 +298,9 @@ export function CustomerSessionDetailPage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-4">
                   <div className="text-right">
-                    <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Net position</p>
-                    <p className={cn('mt-0.5 font-mono text-2xl font-extrabold tracking-tight', data.totals.net < 0 ? 'text-warning' : 'text-success')}>
-                      {formatCurrency(data.totals.net)}
+                    <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Net balance</p>
+                    <p className={cn('mt-0.5 font-mono text-2xl font-extrabold tracking-tight', (data.totals.net_balance ?? -data.totals.net) < 0 ? 'text-warning' : 'text-success')}>
+                      {formatCurrency(data.totals.net_balance ?? -data.totals.net)}
                     </p>
                   </div>
                   {isOpen && can('customer_invoice.issue') && saleItems.length > 0 && (

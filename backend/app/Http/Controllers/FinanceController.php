@@ -313,9 +313,16 @@ class FinanceController extends Controller
             if ($data['decision'] === 'approved') {
                 $this->completeSale($sale, $request->user()->id);
             } else {
+                app(\App\Services\SalePaymentService::class)->voidForSale($sale);
+                \App\Models\CustomerSessionItem::query()
+                    ->where('source_type', 'sale')
+                    ->where('source_id', $sale->id)
+                    ->delete();
                 $sale->forceFill([
                     'status' => 'cancelled',
-                    'payment_status' => 'unpaid',
+                    'payment_status' => 'cancelled',
+                    'verification_status' => 'rejected',
+                    'customer_session_id' => null,
                     'approval_state' => array_merge((array) $sale->approval_state, ['status' => 'rejected']),
                 ])->save();
             }
@@ -421,33 +428,12 @@ class FinanceController extends Controller
             }
         }
 
-        $total = (float) $sale->total;
-
-        if ($method === 'credit' && $sale->customer !== null) {
-            $this->ledger->charge($sale->customer, $total, 'Credit sale '.$sale->reference, $sale->reference, 'charge');
-            $paymentStatus = 'credit';
-        } else {
-            Payment::create([
-                'business_id' => TenantContext::businessId(),
-                'branch_id' => $sale->branch_id,
-                'sale_id' => $sale->id,
-                'customer_id' => $sale->customer_id,
-                'reference' => ReferenceGenerator::make('PAY'),
-                'method' => $method,
-                'amount' => $total,
-                'status' => 'confirmed',
-                'client_request_id' => $sale->client_request_id,
-                'created_by' => $userId,
-                'confirmed_by' => $userId,
-                'confirmed_at' => now(),
-            ]);
-            $paymentStatus = 'paid';
-        }
+        $actor = \App\Models\User::query()->findOrFail($userId);
+        app(\App\Services\SalePaymentService::class)->confirmForSale($sale, $actor, $method);
 
         $sale->forceFill([
-            'status' => 'completed',
-            'payment_status' => $paymentStatus,
-            'paid_amount' => $method === 'credit' ? 0 : $total,
+            'status' => \App\Services\FinanceApprovalService::isFullGate() ? 'verified' : 'completed',
+            'verification_status' => 'verified',
             'approval_state' => array_merge($state, ['status' => 'approved']),
         ])->save();
     }

@@ -51,7 +51,7 @@ export function CustomerInvoicesPage() {
   })
   const customers = useQuery({ queryKey: ['customers', 'picker'], queryFn: () => customersApi.list({ per_page: 100 }) })
   const eligible = useQuery({
-    queryKey: ['invoice', 'eligible', customerId],
+    queryKey: ['customer-invoices', 'eligible', customerId],
     queryFn: () => customerInvoiceApi.eligibleCredits(Number(customerId)),
     enabled: !!customerId,
   })

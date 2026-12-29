@@ -81,6 +81,7 @@ export interface CustomerSessionDetail {
     credit: number
     payments: number
     net: number
+    net_balance?: number
   }
 }
 

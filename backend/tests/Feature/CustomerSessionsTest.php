@@ -285,7 +285,7 @@ class CustomerSessionsTest extends TestCase
         $this->assertNotNull($row);
         $this->assertEquals(900, $row['debit']);
         $this->assertEquals($sale->id, $row['sale_id']);
-        $this->assertEquals(900, $row['balance']);
+        $this->assertEquals(-900, $row['balance']);
     }
 
     /** @return array{0: User, 1: Branch, 2: Customer, 3: array<string, string>} */
@@ -344,7 +344,7 @@ class CustomerSessionsTest extends TestCase
             'description' => 'Credit sale',
             'debit' => $amount,
             'credit' => 0,
-            'balance_after' => $account->balance,
+            'balance_after' => -round((float) $account->balance, 2),
             'reference' => $reference,
             'created_by' => $admin->id,
         ]);

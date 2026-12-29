@@ -73,16 +73,13 @@ class CustomerDepositService
                 'happened_at' => now(),
             ]);
 
-            // Credit entry on the customer's session ledger (prepaid funds; AR balance unchanged).
-            CustomerTransaction::create([
-                'customer_id' => $customer->id,
-                'business_id' => (int) $deposit->business_id,
+            // Credit entry on the customer's ledger (prepaid funds; AR balance unchanged).
+            $this->ledger->postTransaction($customer, [
                 'customer_session_id' => $session->id,
                 'type' => 'deposit',
                 'description' => 'Deposit received ('.$deposit->reference.')',
                 'debit' => 0,
                 'credit' => $amount,
-                'balance_after' => (float) (\App\Models\CustomerAccount::query()->where('customer_id', $customer->id)->value('balance') ?? 0),
                 'reference' => $receipt->reference,
                 'created_by' => $user->id,
             ]);
@@ -122,12 +119,15 @@ class CustomerDepositService
             throw new ApiException('INVALID_AMOUNT', 'Deduction amount must be greater than zero.', 422);
         }
 
-        $session = $this->resolveSession($deposit->customer, $data);
+        $session = $this->resolveSession($deposit->customer, $data, $deposit->branch_id === null ? null : (int) $deposit->branch_id);
         $saleId = isset($data['sale_id']) ? (int) $data['sale_id'] : null;
         if ($saleId !== null) {
             $sale = Sale::query()->findOrFail($saleId);
             if ((int) $sale->customer_id !== (int) $deposit->customer_id) {
                 throw new ApiException('INVALID_SALE', 'The sale does not belong to this customer.', 422);
+            }
+            if (! \App\Services\CustomerSessionService::isApprovedSale($sale)) {
+                throw new ApiException('INVALID_SALE', 'Only approved sales can be settled from a deposit.', 422);
             }
         }
 
@@ -279,7 +279,7 @@ class CustomerDepositService
             $locked->forceFill([
                 'available_balance' => $balanceAfter,
                 'total_refunded' => round((float) $locked->total_refunded + $amount, 2),
-                'status' => $balanceAfter <= 0.001 ? 'closed' : 'active',
+                'status' => $balanceAfter <= 0.001 ? 'depleted' : 'active',
             ])->save();
 
             $receipt = $this->receipts->forDeposit($locked, $amount, 'refund', $user);
@@ -297,6 +297,16 @@ class CustomerDepositService
                 'description' => trim((string) ($data['description'] ?? 'Deposit refunded to customer')),
                 'created_by' => $user->id,
                 'happened_at' => now(),
+            ]);
+
+            $this->ledger->postTransaction($locked->customer, [
+                'customer_session_id' => $session?->id,
+                'type' => 'deposit_refund',
+                'description' => 'Deposit refunded ('.$locked->reference.')',
+                'debit' => $amount,
+                'credit' => 0,
+                'reference' => $receipt->reference,
+                'created_by' => $user->id,
             ]);
 
             $branchId = $locked->branch_id === null ? null : (int) $locked->branch_id;

@@ -31,6 +31,7 @@ export interface CustomerDepositRecord {
   total_refunded: number
   status: string
   method?: string | null
+  receipt_id?: number | null
   receipt_reference?: string | null
   created_at?: string | null
 }

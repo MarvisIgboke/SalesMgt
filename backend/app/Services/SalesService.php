@@ -256,7 +256,7 @@ class SalesService
 
                 $sale->forceFill(['status' => 'cancelled', 'payment_status' => $paymentStatus])->save();
                 app(SalePaymentService::class)->voidForSale($sale);
-            } elseif ($from === 'awaiting_approval') {
+            } elseif (in_array($from, ['awaiting_approval', 'awaiting_verification'], true)) {
                 SaleApproval::query()
                     ->where('sale_id', $sale->id)
                     ->where('status', 'pending')
@@ -266,10 +266,22 @@ class SalesService
                         'reason' => $reason ?? 'Sale cancelled',
                         'decided_at' => now(),
                     ]);
+                \App\Models\FinanceApproval::query()
+                    ->where('subject_type', 'sale')
+                    ->where('subject_id', $sale->id)
+                    ->where('status', 'pending')
+                    ->update([
+                        'status' => 'rejected',
+                        'approver_id' => $userId,
+                        'notes' => $reason ?? 'Sale cancelled',
+                        'decided_at' => now(),
+                    ]);
+                app(SalePaymentService::class)->voidForSale($sale);
 
                 $sale->forceFill([
                     'status' => 'cancelled',
-                    'payment_status' => 'unpaid',
+                    'payment_status' => 'cancelled',
+                    'verification_status' => 'rejected',
                     'approval_state' => array_merge((array) $sale->approval_state, ['status' => 'cancelled']),
                 ])->save();
             } else {
@@ -429,20 +441,18 @@ class SalesService
                     );
 
                     // If customer has deposit (positive balance), apply it so only excess becomes receivable.
-                    if ($isCharge) {
-                        $this->applyDepositsToCharge(
-                            $refund->customer,
-                            (float) $refund->total,
-                            (string) $refund->reference,
-                            $sessionId,
-                            $refund->created_by,
-                            null,
-                        );
-                    }
+                    $this->applyDepositsToCharge(
+                        $refund->customer,
+                        (float) $refund->total,
+                        (string) $refund->reference,
+                        $sessionId,
+                        $refund->created_by,
+                        null,
+                    );
 
                     if ($sessionId !== null) {
                         CustomerSessionItem::query()->firstOrCreate(
-                            ['source_type' => 'refund', 'source_id' => $refund->id],
+                            ['source_type' => 'debit_customer', 'source_id' => $refund->id],
                             [
                                 'business_id' => (int) $refund->business_id,
                                 'branch_id' => $refund->branch_id,
@@ -496,7 +506,7 @@ class SalesService
 
                     if ($sessionId !== null) {
                         CustomerSessionItem::query()->firstOrCreate(
-                            ['source_type' => 'refund', 'source_id' => $refund->id],
+                            ['source_type' => 'debit_customer', 'source_id' => $refund->id],
                             [
                                 'business_id' => (int) $refund->business_id,
                                 'branch_id' => $refund->branch_id ?? $sale->branch_id,
@@ -529,17 +539,41 @@ class SalesService
                     }
                 }
 
-                // Refund to Customer: Debit entry on the customer's session ledger.
+                // Refund to Customer: Debit entry on the customer's session ledger,
+                // consuming any available deposit first so only excess becomes receivable.
                 if ($sale->customer !== null) {
-                    $this->ledger->refund(
+                    $this->ledger->charge(
                         $sale->customer,
                         (float) $refund->total,
                         'Debit Customer · Refund to Customer '.$refund->reference,
                         (string) $refund->reference,
-                        'refund',
-                        null,
+                        'debit_customer_refund',
+                        $sale->id,
                         $sessionId,
                     );
+                    $this->applyDepositsToCharge(
+                        $sale->customer,
+                        (float) $refund->total,
+                        (string) $refund->reference,
+                        $sessionId,
+                        $approverId,
+                        null,
+                    );
+                    if ($sessionId !== null) {
+                        CustomerSessionItem::query()->firstOrCreate(
+                            ['source_type' => 'debit_customer', 'source_id' => $refund->id],
+                            [
+                                'business_id' => (int) $refund->business_id,
+                                'branch_id' => $refund->branch_id ?? $sale->branch_id,
+                                'customer_session_id' => $sessionId,
+                                'transaction_type' => 'manual_charge',
+                                'amount' => round((float) $refund->total, 2),
+                                'currency' => $sale->currency ?? null,
+                                'attached_by' => $refund->created_by,
+                                'attached_at' => now(),
+                            ],
+                        );
+                    }
                 }
 
                 $from = $sale->status;
@@ -613,7 +647,7 @@ class SalesService
             $deposit->forceFill([
                 'available_balance' => $balanceAfter,
                 'total_deducted' => round((float) $deposit->total_deducted + $take, 2),
-                'status' => $balanceAfter <= 0.001 ? 'used' : 'active',
+                'status' => $balanceAfter <= 0.001 ? 'depleted' : 'active',
             ])->save();
 
             CustomerDepositLedgerEntry::create([

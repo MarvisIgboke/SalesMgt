@@ -50,7 +50,9 @@ class SalePaymentService
                     'notes' => $input['notes'] ?? null,
                     'cash_received' => $tender['cash_received'] ?? null,
                     'change_due' => $tender['change_due'] ?? 0,
-                    'client_request_id' => $clientRequestId,
+                    // Unique per (business_id, client_request_id): keep it only on
+                    // the first tender of a split checkout.
+                    'client_request_id' => $groupId === null ? $clientRequestId : null,
                     'created_by' => $user->id,
                 ]);
 
@@ -176,20 +178,13 @@ class SalePaymentService
                 }
                 $this->deposits->applyToSale($actor, $deposit, $sale, $locked);
             } elseif ($locked->source === 'credit_settlement') {
-                if ($sale->customer === null) {
-                    throw new ApiException('customer_required', 'A credit sale requires a customer.', 422);
-                }
-                $this->ledger->charge(
-                    $sale->customer,
-                    (float) $locked->amount,
-                    'Credit sale '.$sale->reference,
-                    $sale->reference,
-                    'charge',
-                    (int) $sale->id,
-                    null,
-                    null,
-                    (int) $locked->id,
-                );
+                // Credit sales must not have a payment record/entry. Legacy pending
+                // credit settlement payments are voided; confirmForSale posts the
+                // customer ledger charge directly.
+                $locked->forceFill(['status' => 'voided', 'confirmed_at' => now()])->save();
+                $this->refreshSalePaymentState($sale);
+
+                return $locked;
             }
 
             $locked->forceFill([

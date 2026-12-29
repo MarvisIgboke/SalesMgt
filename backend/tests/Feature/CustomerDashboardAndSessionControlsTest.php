@@ -86,7 +86,7 @@ class CustomerDashboardAndSessionControlsTest extends TestCase
         ]);
         CustomerTransaction::create([
             'business_id' => (int) $branch->business_id, 'customer_id' => $customer->id,
-            'type' => 'charge', 'debit' => 1200, 'credit' => 0, 'balance_after' => 750,
+            'type' => 'charge', 'debit' => 1200, 'credit' => 0, 'balance_after' => -750,
             'created_by' => $owner->id,
         ]);
 

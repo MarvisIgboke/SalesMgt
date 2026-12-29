@@ -27,6 +27,7 @@ class AppServiceProvider extends ServiceProvider
             'payment' => CustomerPayment::class,
             'manual_charge' => CustomerTransaction::class,
             'refund' => CustomerTransaction::class,
+            'debit_customer' => \App\Models\Refund::class,
             'deposit' => CustomerDeposit::class,
         ]);
 

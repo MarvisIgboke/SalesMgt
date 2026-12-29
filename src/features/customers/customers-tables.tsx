@@ -36,6 +36,8 @@ export function CustomersTable({
   onLedger,
   onPayment,
   onEdit,
+  canCredit = false,
+  canEdit = false,
 }: {
   rows: CustomerCard[]
   currency: string
@@ -45,6 +47,8 @@ export function CustomersTable({
   onInvoices: (card: CustomerCard) => void
   onLedger: (card: CustomerCard) => void
   onPayment: (card: CustomerCard) => void
+  canCredit?: boolean
+  canEdit?: boolean
   onEdit: (card: CustomerCard) => void
 }) {
   const visibility = useColumnVisibility('customers-directory', CUSTOMER_COLUMNS)
@@ -90,8 +94,8 @@ export function CustomersTable({
                   { label: 'Invoices', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => onInvoices(card) },
                   { label: 'Ledger', icon: <BookOpen className="h-3.5 w-3.5" />, onClick: () => onLedger(card) },
                   { label: 'Sessions', icon: <CalendarClock className="h-3.5 w-3.5" />, onClick: () => onSessions(card) },
-                  { label: 'Record payment', icon: <CreditCard className="h-3.5 w-3.5" />, onClick: () => onPayment(card) },
-                  { label: 'Edit customer', icon: <ArrowUpRight className="h-3.5 w-3.5" />, onClick: () => onEdit(card) },
+                  ...(canCredit ? [{ label: 'Record payment', icon: <CreditCard className="h-3.5 w-3.5" />, onClick: () => onPayment(card) }] : []),
+                  ...(canEdit ? [{ label: 'Edit customer', icon: <ArrowUpRight className="h-3.5 w-3.5" />, onClick: () => onEdit(card) }] : []),
                 ]} />
               </TableCell>
             </TableRow>

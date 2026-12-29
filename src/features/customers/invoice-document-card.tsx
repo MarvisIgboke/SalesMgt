@@ -6,7 +6,7 @@ import { cn, formatCurrency, formatDate, formatDateTime, formatNumber } from '@/
 export function PremiumInvoiceDocument({ doc }: { doc: CustomerInvoiceDocument }) {
   const currency = 'NGN'
   const statusTone =
-    doc.status === 'void' || doc.status === 'cancelled'
+    doc.status === 'voided' || doc.status === 'void' || doc.status === 'cancelled'
       ? 'bg-destructive/10 text-destructive'
       : doc.balance_due <= 0
         ? 'bg-success/10 text-success'
@@ -214,7 +214,7 @@ export function PremiumReceiptDocument({ doc }: { doc: CustomerReceiptDocument }
         )}
 
         <footer className="mt-7 flex items-center justify-between border-t border-border pt-4 font-mono text-[9px] text-muted-foreground">
-          <span>{isDeposit ? 'Prepaid deposit credit — usable in open customer sessions' : 'Thank you for your payment'}</span>
+          <span>{isDeposit ? 'Prepaid deposit credit — usable in open customer sessions' : doc.type === 'refund' ? 'Deposit refunded to customer' : 'Thank you for your payment'}</span>
           <span>{doc.reference}</span>
         </footer>
       </div>

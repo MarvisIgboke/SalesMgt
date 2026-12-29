@@ -45,12 +45,16 @@ class CustomerDepositController extends Controller
         $this->authorize($request, 'customer_deposit.create');
         $data = $request->validate([
             'customer_id' => ['required', 'integer', 'exists:customers,id'],
-            'branch_id' => ['nullable', 'integer'],
+            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'customer_session_id' => ['nullable', 'integer', 'exists:customer_sessions,id'],
             'amount' => ['required', 'numeric', 'min:0.01'],
             'method' => ['nullable', 'string', 'max:30'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
+
+        if (isset($data['branch_id']) && ! $request->user()->hasBranchAccess((int) $data['branch_id'])) {
+            abort(403, 'You do not have access to this branch.');
+        }
 
         return ApiResponse::success(
             $this->deposits->create($request->user(), $data)->present(true),

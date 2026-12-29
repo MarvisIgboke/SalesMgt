@@ -78,7 +78,9 @@ class CustomerDepositTest extends TestCase
         $this->assertEquals(-1500, $entry['amount']);
         $this->assertEquals(3500, $entry['balance_after']);
         $this->assertEquals(3500, (float) CustomerDeposit::findOrFail($created['id'])->available_balance);
-        $this->assertSame(1, CustomerTransaction::query()->where('type', 'deposit_deduction')->count());
+        // Deposit was already credited on the customer ledger; applying it does not double-credit.
+        $this->assertSame(0, CustomerTransaction::query()->where('type', 'deposit_deduction')->count());
+        $this->assertEquals(5000, (float) CustomerTransaction::query()->where('customer_id', $customer->id)->orderByDesc('id')->value('balance_after'));
         $this->assertSame(2, CustomerDepositLedgerEntry::query()->where('customer_deposit_id', $created['id'])->count());
 
         $ledger = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
@@ -91,7 +93,7 @@ class CustomerDepositTest extends TestCase
             ->assertOk()->json('data');
         $this->assertSame('refund', $refund['entry']['type']);
         $this->assertEquals(0, (float) CustomerDeposit::findOrFail($created['id'])->available_balance);
-        $this->assertSame('closed', CustomerDeposit::findOrFail($created['id'])->status);
+        $this->assertSame('depleted', CustomerDeposit::findOrFail($created['id'])->status);
         $this->assertSame('refund', CustomerReceipt::query()->findOrFail($refund['receipt_id'])->type);
     }
 
@@ -261,8 +263,16 @@ class CustomerDepositTest extends TestCase
             ->postJson('/api/v1/customer-sessions', ['customer_id' => $customer->id, 'branch_id' => $branch->id])
             ->assertOk()->json('data');
         $otherBranch = Branch::query()->whereKeyNot($branch->id)->firstOrFail();
-        $sessionB = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+        // One open session per customer globally: cannot open another while A is open.
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->postJson('/api/v1/customer-sessions', ['customer_id' => $customer->id, 'branch_id' => $otherBranch->id])
+            ->assertStatus(422)->assertJsonPath('code', 'SESSION_ALREADY_OPEN');
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-sessions/'.$sessionA['id'].'/close', ['notes' => 'Done'])
+            ->assertOk();
+        $sessionB = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-sessions', ['customer_id' => $customer->id, 'branch_id' => $branch->id])
             ->assertOk()->json('data');
 
         $this->assertNotSame($sessionA['id'], $sessionB['id']);
@@ -270,24 +280,24 @@ class CustomerDepositTest extends TestCase
         $deposit = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->postJson('/api/v1/customer-deposits', [
                 'customer_id' => $customer->id, 'amount' => 2000, 'method' => 'cash',
-                'customer_session_id' => $sessionA['id'],
+                'customer_session_id' => $sessionB['id'],
             ])->assertOk()->json('data');
-        $this->assertSame($sessionA['id'], $deposit['opened_session_id']);
+        $this->assertSame($sessionB['id'], $deposit['opened_session_id']);
 
         $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->postJson('/api/v1/customer-deposits/'.$deposit['id'].'/deduct', [
-                'amount' => 500, 'customer_session_id' => $sessionA['id'],
+                'amount' => 500, 'customer_session_id' => $sessionB['id'],
             ])->assertOk();
 
         $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->postJson('/api/v1/customer-deposits/'.$deposit['id'].'/refund', [
-                'amount' => 1500, 'customer_session_id' => $sessionA['id'],
+                'amount' => 1500, 'customer_session_id' => $sessionB['id'],
             ])->assertOk();
 
         $entries = CustomerDepositLedgerEntry::query()->where('customer_deposit_id', $deposit['id'])->get();
         $this->assertCount(3, $entries);
         foreach ($entries as $entry) {
-            $this->assertSame((int) $sessionA['id'], (int) $entry->customer_session_id);
+            $this->assertSame((int) $sessionB['id'], (int) $entry->customer_session_id);
         }
 
         // A session belonging to another customer is rejected.
@@ -299,6 +309,41 @@ class CustomerDepositTest extends TestCase
             ->postJson('/api/v1/customer-deposits', [
                 'customer_id' => $customer->id, 'amount' => 100, 'customer_session_id' => $foreignSession['id'],
             ])->assertStatus(422)->assertJsonPath('code', 'INVALID_SESSION');
+    }
+
+    public function test_customer_ledger_running_balance_uses_credit_minus_debit_and_deposit_sign(): void
+    {
+        [$admin, $branch, $customer, $headers] = $this->boot();
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-sessions', ['customer_id' => $customer->id, 'branch_id' => $branch->id])
+            ->assertOk();
+
+        // Deposit of 35,000 => positive ledger balance (Deposit).
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-deposits', ['customer_id' => $customer->id, 'amount' => 35000, 'method' => 'cash'])
+            ->assertOk();
+
+        // Approved Debit Customer charge of 10,000 => 25,000 Deposit remaining.
+        $requested = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/debit-customer', [
+                'customer_id' => $customer->id, 'type' => 'charge_customer', 'amount' => 10000,
+            ])->assertOk()->json('data');
+        $approval = \App\Models\FinanceApproval::query()
+            ->where('subject_type', 'refund')
+            ->where('subject_id', $requested['id'])
+            ->firstOrFail();
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/finance/requests/{$approval->id}/decide", ['decision' => 'approved'])
+            ->assertOk();
+
+        $entries = CustomerTransaction::query()->where('customer_id', $customer->id)->orderBy('id')->get();
+        $this->assertCount(2, $entries);
+        $running = 0;
+        foreach ($entries as $entry) {
+            $running = round($running + (float) $entry->credit - (float) $entry->debit, 2);
+            $this->assertEquals($running, (float) $entry->balance_after);
+        }
+        $this->assertEquals(25000, $running);
     }
 
     /** @return array{0: User, 1: Branch, 2: Customer, 3: array<string, string>} */

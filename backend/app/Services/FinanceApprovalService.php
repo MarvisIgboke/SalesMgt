@@ -121,6 +121,11 @@ class FinanceApprovalService
         }
 
         return DB::transaction(function () use ($approval, $decision, $approver, $notes) {
+            $locked = FinanceApproval::query()->whereKey($approval->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'pending') {
+                throw new ApiException('invalid_state', 'This request has already been decided.', 422);
+            }
+            $approval = $locked;
             $approval->forceFill([
                 'status' => $decision,
                 'approver_id' => $approver->id,

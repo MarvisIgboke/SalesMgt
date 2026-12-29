@@ -76,6 +76,7 @@ class CustomerDeposit extends Model
             'method' => $this->method,
             'notes' => $this->notes,
             'created_by_name' => $this->creator?->name,
+            'receipt_id' => $this->receipts()->where('type', 'deposit')->value('id'),
             'created_at' => $this->created_at?->toIso8601String(),
         ];
 

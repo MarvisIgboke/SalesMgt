@@ -43,7 +43,11 @@ class CustomerInvoiceService
         return Sale::query()
             ->where('customer_id', $customer->id)
             ->where('payment_status', 'credit')
-            ->whereNotIn('status', ['cancelled', 'refunded'])
+            ->whereIn('status', ['completed', 'verified'])
+            ->where(function ($q) {
+                $q->where('requires_approval', false)
+                    ->orWhereIn('verification_status', ['verified', 'approved']);
+            })
             ->whereNotIn('id', $invoicedIds)
             ->orderByDesc('created_at')
             ->get()
@@ -163,8 +167,11 @@ class CustomerInvoiceService
         if (! in_array($invoice->status, ['draft', 'issued', 'partially_paid'], true)) {
             throw new ApiException('INVOICE_NOT_VOIDABLE', 'This invoice cannot be voided.', 422);
         }
-        if ((float) $invoice->amount_paid > 0) {
-            throw new ApiException('INVOICE_HAS_PAYMENTS', 'Voiding an invoice with confirmed payments is not allowed.', 422);
+        if ((float) $invoice->amount_paid > 0 || \App\Models\CustomerPayment::query()
+            ->where('customer_invoice_id', $invoice->id)
+            ->where('status', 'pending')
+            ->exists()) {
+            throw new ApiException('INVOICE_HAS_PAYMENTS', 'Voiding an invoice with confirmed or pending payments is not allowed.', 422);
         }
 
         $invoice->forceFill([
@@ -180,18 +187,22 @@ class CustomerInvoiceService
 
     public function applyPayment(CustomerInvoice $invoice, float $amount): CustomerInvoice
     {
-        $paid = round((float) $invoice->amount_paid + $amount, 2);
-        $status = $paid >= (float) $invoice->total - 0.001
-            ? 'paid'
-            : ($paid > 0 ? 'partially_paid' : ($invoice->status === 'draft' ? 'draft' : 'issued'));
+        return DB::transaction(function () use ($invoice, $amount) {
+            $locked = CustomerInvoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+            abort_unless($locked->status !== 'voided', 422, 'Cannot apply payment to a voided invoice.');
+            $paid = min(round((float) $locked->total, 2), round((float) $locked->amount_paid + $amount, 2));
+            $status = $paid >= (float) $locked->total - 0.001
+                ? 'paid'
+                : ($paid > 0 ? 'partially_paid' : ($locked->status === 'draft' ? 'draft' : 'issued'));
 
-        $invoice->forceFill([
-            'amount_paid' => $paid,
-            'balance_due' => round(max(0, (float) $invoice->total - $paid), 2),
-            'status' => $status,
-        ])->save();
+            $locked->forceFill([
+                'amount_paid' => $paid,
+                'balance_due' => round(max(0, (float) $locked->total - $paid), 2),
+                'status' => $status,
+            ])->save();
 
-        return $invoice->fresh();
+            return $locked->fresh();
+        });
     }
 
     public function document(CustomerInvoice $invoice): array

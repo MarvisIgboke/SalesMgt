@@ -60,24 +60,7 @@ class CustomerSession extends Model
 
     public function present(): array
     {
-        $items = $this->relationLoaded('items') ? $this->items : $this->items()->with('source')->get();
-        $visible = $items->filter(function (CustomerSessionItem $item): bool {
-            if ($item->source_type !== 'sale') {
-                return true;
-            }
-            $sale = $item->source;
-            if (! $sale instanceof Sale) {
-                return false;
-            }
-            if (in_array($sale->status, ['cancelled', 'awaiting_approval'], true)) {
-                return false;
-            }
-            if ((bool) $sale->requires_approval && $sale->verification_status !== 'approved') {
-                return false;
-            }
-
-            return true;
-        });
+        $visible = \App\Services\CustomerSessionService::visibleItems($this);
 
         $sales = (float) $visible->where('transaction_type', 'sale')->sum('amount');
         $payments = (float) $visible->where('transaction_type', 'payment')->sum('amount');

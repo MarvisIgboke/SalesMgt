@@ -143,8 +143,9 @@ export function CustomersPage() {
   const canOpenSession = can('customer_session.open')
 
   const today = new Date()
-  const [from, setFrom] = useState(new Date(today.getFullYear(), today.getMonth() - 5, 1).toISOString().slice(0, 10))
-  const [to, setTo] = useState(today.toISOString().slice(0, 10))
+  const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const [from, setFrom] = useState(localDate(new Date(today.getFullYear(), today.getMonth() - 5, 1)))
+  const [to, setTo] = useState(localDate(today))
   const [branchId] = useState('all')
   const [listTab, setListTab] = useState('customers')
   const [customerFilter, setCustomerFilter] = useState('all')
@@ -168,11 +169,12 @@ export function CustomersPage() {
   })
 
   const dashboardQuery = useQuery({
-    queryKey: ['customers', 'dashboard', from, to, branchId],
+    queryKey: ['customers', 'dashboard', from, to, branchId, customerFilter],
     queryFn: () => customersApi.dashboard({
       from,
       to,
       branch_id: branchId === 'all' ? undefined : Number(branchId),
+      customer_id: customerFilter === 'all' ? undefined : Number(customerFilter),
     }),
     placeholderData: (prev) => prev,
   })
@@ -198,8 +200,9 @@ export function CustomersPage() {
   const filters = buildFilters(summary)
 
   const reload = () => {
-    void queryClient.invalidateQueries({ queryKey: ['customers'] })
-    void queryClient.invalidateQueries({ queryKey: ['customer-sessions'] })
+    for (const key of ['customers', 'customer-records', 'customer-deposits', 'customer-invoices', 'customer-invoice', 'invoice', 'customer-session', 'customer-sessions', 'customer-ledger', 'sales', 'finance']) {
+      void queryClient.invalidateQueries({ queryKey: [key] })
+    }
   }
 
   const openCreate = () => {
@@ -334,7 +337,7 @@ export function CustomersPage() {
               },
               {
                 label: 'Total Deposits',
-                value: formatCurrency(visible.reduce((s, c) => s + Math.max(0, -c.outstanding_balance), 0), summary?.currency ?? 'NGN'),
+                value: formatCurrency(visible.reduce((s, c) => s + (c.deposit_balance ?? Math.max(0, -c.outstanding_balance)), 0), summary?.currency ?? 'NGN'),
                 icon: Banknote, tone: 'text-success',
               },
               {
@@ -460,6 +463,8 @@ export function CustomersPage() {
                 onLedger={(card) => navigate(`/customers/ledger?customer_id=${card.id}`)}
                 onPayment={(card) => setPaying(card)}
                 onEdit={openEdit}
+                canCredit={canCredit}
+                canEdit={canEdit}
               />
             )
           )}
@@ -852,7 +857,7 @@ function toInput(form: CustomerFormState): CustomerInput {
     address: form.address.trim() || undefined,
     sex: form.sex.trim() || undefined,
     company: form.company.trim() || undefined,
-    credit_limit: form.credit_limit ? Number(form.credit_limit) : undefined,
+    credit_limit: form.credit_limit ? Number(form.credit_limit) : null,
     tier: form.tier,
   }
 }
@@ -1086,10 +1091,9 @@ function PaymentDialog({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="cash">Cash</SelectItem>
+                <SelectItem value="bank_transfer">Bank transfer</SelectItem>
                 <SelectItem value="card">Card</SelectItem>
-                <SelectItem value="transfer">Bank transfer</SelectItem>
-                <SelectItem value="mobile_money">Mobile money</SelectItem>
-                <SelectItem value="pos">POS</SelectItem>
+                <SelectItem value="online">Online</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -1164,9 +1168,9 @@ function StatementDialog({ card, onClose }: { card: CustomerCard; onClose: () =>
                 </p>
               </div>
               <div className="col-span-3 rounded-xl border border-border/70 p-3">
-                <p className="text-[11px] text-muted-foreground">Closing balance</p>
-                <p className="text-lg font-bold tabular-nums text-foreground">
-                  {formatCurrency(data.data.closing_balance)}
+                <p className="text-[11px] text-muted-foreground">{data.data.closing_balance > 0 ? 'Closing deposit' : data.data.closing_balance < 0 ? 'Closing receivable' : 'Closing balance'}</p>
+                <p className={cn('text-lg font-bold tabular-nums', data.data.closing_balance < 0 ? 'text-warning' : 'text-success')}>
+                  {formatCurrency(Math.abs(data.data.closing_balance))}
                 </p>
               </div>
             </div>
@@ -1196,10 +1200,10 @@ function StatementDialog({ card, onClose }: { card: CustomerCard; onClose: () =>
                         tone: entry.credit ? 'text-success' : undefined,
                       },
                       {
-                        label: 'Balance',
-                        value: formatCurrency(entry.balance),
+                        label: entry.balance > 0 ? 'Deposit balance' : entry.balance < 0 ? 'Receivable' : 'Balance',
+                        value: formatCurrency(Math.abs(entry.balance)),
                         mono: true,
-                        tone: 'font-semibold text-foreground',
+                        tone: entry.balance < 0 ? 'font-semibold text-warning' : 'font-semibold text-success',
                       },
                     ]}
                   />
@@ -1427,10 +1431,11 @@ function CustomerSessionsTab({
   if (loading) return <LoadingState rows={3} />
   if (errored) return <ErrorState error={new Error('Could not load sessions')} onRetry={onRetry} />
 
+  const normalizedTerm = term.trim().toLowerCase()
   const visibleSessions = sessions.filter((session) => {
-    if (!term) return true
+    if (!normalizedTerm) return true
     return [session.reference, session.customer_name ?? '', session.status]
-      .some((value) => (value ?? '').toLowerCase().includes(term))
+      .some((value) => (value ?? '').toLowerCase().includes(normalizedTerm))
   })
 
   if (viewMode === 'table') {
@@ -1450,7 +1455,7 @@ function CustomerSessionsTab({
                 'Reference,Customer,Branch,Opened,Sales,Payments,Tx,Net',
                 ...visibleSessions.map((s) => [
                   s.reference, s.customer_name ?? '', s.branch_name ?? '', s.opened_at,
-                  formatNumber(s.total_sales), formatNumber(s.total_payments), formatNumber(s.total_transactions), formatCurrency(s.net_position),
+                  formatCurrency(s.total_sales), formatCurrency(s.total_payments), formatNumber(s.total_transactions), formatCurrency(s.net_position),
                 ].join(',')),
               ]
               onExport(lines, 'customer-sessions')
@@ -1468,7 +1473,7 @@ function CustomerSessionsTab({
           onLedger={onLedger}
           onCustomerSessions={onCustomerSessions}
         />
-        {sessions.length === 0 && (
+        {visibleSessions.length === 0 && (
           <EmptyState title="No customer sessions" description="Open a session from the Customer Sessions page." icon={<CalendarClock className="h-6 w-6" />} />
         )}
       </div>
@@ -1491,7 +1496,7 @@ function CustomerSessionsTab({
               'Reference,Customer,Branch,Opened,Sales,Payments,Tx,Net',
               ...visibleSessions.map((s) => [
                 s.reference, s.customer_name ?? '', s.branch_name ?? '', s.opened_at,
-                formatNumber(s.total_sales), formatNumber(s.total_payments), formatNumber(s.total_transactions), formatCurrency(s.net_position),
+                formatCurrency(s.total_sales), formatCurrency(s.total_payments), formatNumber(s.total_transactions), formatCurrency(s.net_position),
               ].join(',')),
             ]
             onExport(lines, 'customer-sessions')
@@ -1550,16 +1555,16 @@ function CustomerSessionsTab({
                   </div>
                 </div>
                 <div className="shrink-0 text-right">
-                  <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Net position</p>
-                  <p className={cn('mt-0.5 font-mono text-sm font-extrabold', session.net_position < 0 ? 'text-warning' : 'text-success')}>
-                    {formatCurrency(session.net_position)}
+                  <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Net balance</p>
+                  <p className={cn('mt-0.5 font-mono text-sm font-extrabold', -session.net_position < 0 ? 'text-warning' : 'text-success')}>
+                    {formatCurrency(-session.net_position)}
                   </p>
                 </div>
               </div>
               <div className="mt-3 grid grid-cols-4 divide-x divide-border/60 rounded-xl border border-border/60 bg-surface-sunken/60 px-2 py-2.5">
                 {[
-                  { label: 'Sales', value: formatNumber(session.total_sales) },
-                  { label: 'Payments', value: formatNumber(session.total_payments) },
+                  { label: 'Sales', value: formatCurrency(session.total_sales) },
+                  { label: 'Payments', value: formatCurrency(session.total_payments) },
                   { label: 'Tx', value: formatNumber(session.total_transactions) },
                   { label: 'Opened by', value: session.opened_by_name?.split(' ')[0] ?? '—' },
                 ].map((metric) => (

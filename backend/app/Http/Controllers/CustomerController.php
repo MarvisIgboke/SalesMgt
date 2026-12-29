@@ -100,7 +100,7 @@ class CustomerController extends Controller
         $cards = [];
 
         foreach ($customers as $customer) {
-            $balance = (float) ($customer->account->balance ?? 0);
+            $balance = max(0, (float) ($customer->account->balance ?? 0));
             $limit = $customer->credit_limit === null ? null : (float) $customer->credit_limit;
             $hasCredit = $limit !== null && $limit > 0;
             $row = $lifetime->get($customer->id);
@@ -150,7 +150,8 @@ class CustomerController extends Controller
                 'tier' => $customer->tier ?: $this->tier($spend, $limit),
                 'credit_limit' => $limit,
                 'outstanding_balance' => round($balance, 2),
-                'credit_remaining' => $limit === null ? null : round($limit - $balance, 2),
+                'deposit_balance' => round((float) \App\Models\CustomerDeposit::query()->where('customer_id', $customer->id)->sum('available_balance'), 2),
+                'credit_remaining' => $limit === null ? null : round(max(0, $limit - $balance), 2),
                 'utilisation_pct' => $utilisation,
                 'over_limit' => $hasCredit && $balance > $limit,
                 'lifetime_spend' => round($spend, 2),
@@ -223,17 +224,22 @@ class CustomerController extends Controller
             ? Carbon::parse($request->query('from'))->startOfDay()
             : $to->copy()->subMonths(5)->startOfMonth();
         $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+        $customerId = $request->filled('customer_id') ? (int) $request->query('customer_id') : null;
 
-        $customers = Customer::query()->with('account')->orderBy('name')->get();
+        $customers = Customer::query()->with('account')
+            ->when($customerId !== null, fn ($q) => $q->where('id', $customerId))
+            ->orderBy('name')->get();
         $totalCustomers = $customers->count();
         $totalReceivable = round((float) $customers->sum(fn (Customer $c) => max(0, (float) ($c->account->balance ?? 0))), 2);
         $openSessions = (int) CustomerSession::query()
             ->where('business_id', $businessId)
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->when($customerId !== null, fn ($q) => $q->where('customer_id', $customerId))
             ->where('status', 'open')
             ->count();
         $activeCustomers = (int) CustomerTransaction::query()
             ->where('business_id', $businessId)
+            ->when($customerId !== null, fn ($q) => $q->where('customer_id', $customerId))
             ->where('created_at', '>=', now()->subDays(30))
             ->distinct()
             ->count('customer_id');
@@ -243,12 +249,15 @@ class CustomerController extends Controller
             ->whereIn('status', ['completed', 'verified', 'partially_refunded'])
             ->whereNotNull('customer_id')
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->when($customerId !== null, fn ($q) => $q->where('customer_id', $customerId))
             ->whereBetween('created_at', [$from, $to])
             ->get(['id', 'customer_id', 'total', 'created_at']);
 
         $payments = CustomerPayment::query()
             ->where('business_id', $businessId)
+            ->where('status', 'confirmed')
             ->when($branchId !== null, fn ($q) => $q->whereHas('invoice', fn ($i) => $i->where('branch_id', $branchId)))
+            ->when($customerId !== null, fn ($q) => $q->where('customer_id', $customerId))
             ->whereBetween('created_at', [$from, $to])
             ->get(['id', 'customer_id', 'amount', 'created_at']);
 
@@ -352,6 +361,7 @@ class CustomerController extends Controller
             'stats' => [
                 'total_customers' => $totalCustomers,
                 'total_receivable' => $totalReceivable,
+                'total_deposits' => round((float) \App\Models\CustomerDeposit::query()->where('business_id', $businessId)->sum('available_balance'), 2),
                 'total_open_sessions' => $openSessions,
                 'total_active_customers' => $activeCustomers,
             ],
@@ -494,12 +504,16 @@ class CustomerController extends Controller
 
     public function statement(Request $request, int $customer)
     {
-        $this->authorize($request, ['customers.view', 'customers.credit']);
+        $this->authorize($request, ['customer_ledger.view', 'customers.view', 'finance.view']);
 
         $customer = $this->find($customer);
+        $dates = $request->validate([
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
+        ]);
 
         return ApiResponse::success(
-            $this->ledger->statement($customer, $request->query('from'), $request->query('to')),
+            $this->ledger->statement($customer, $dates['from'] ?? null, $dates['to'] ?? null),
         );
     }
 
@@ -511,6 +525,11 @@ class CustomerController extends Controller
 
         $paginator = Sale::query()
             ->where('customer_id', $customer->id)
+            ->whereIn('status', ['completed', 'verified', 'partially_refunded', 'refunded'])
+            ->where(function ($q) {
+                $q->where('requires_approval', false)
+                    ->orWhereIn('verification_status', ['verified', 'approved']);
+            })
             ->orderByDesc('id')
             ->paginate($this->perPage($request));
 
@@ -553,7 +572,7 @@ class CustomerController extends Controller
 
     private function present(Customer $customer): array
     {
-        $balance = (float) ($customer->account->balance ?? 0);
+        $balance = max(0, (float) ($customer->account->balance ?? 0));
         $creditLimit = $customer->credit_limit === null ? null : (float) $customer->credit_limit;
 
         return [
@@ -567,7 +586,7 @@ class CustomerController extends Controller
             'sex' => $customer->sex,
             'company' => $customer->company,
             'outstanding_balance' => round($balance, 2),
-            'credit_remaining' => $creditLimit === null ? null : round($creditLimit - $balance, 2),
+            'credit_remaining' => $creditLimit === null ? null : round(max(0, $creditLimit - $balance), 2),
             'total_purchases' => (float) ($customer->total_purchases ?? 0),
             'created_at' => $customer->created_at?->toIso8601String(),
         ];

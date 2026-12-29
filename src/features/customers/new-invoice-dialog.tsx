@@ -35,6 +35,10 @@ export function NewInvoiceDialog({
     defaultCustomerId && defaultCustomerId !== 'all' ? defaultCustomerId : 'all',
   )
   const [selectedSaleIds, setSelectedSaleIds] = useState<number[]>([])
+  const selectCustomer = (id: string) => {
+    setSelectedCustomerId(id)
+    setSelectedSaleIds([])
+  }
 
   const eligibleQuery = useQueryEligible(selectedCustomerId !== 'all' ? Number(selectedCustomerId) : null, open)
 
@@ -63,7 +67,7 @@ export function NewInvoiceDialog({
         <div className="grid gap-3">
           <div className="grid gap-1.5">
             <Label>Customer</Label>
-            <Select value={selectedCustomerId} onValueChange={setSelectedCustomerId}>
+            <Select value={selectedCustomerId} onValueChange={selectCustomer}>
               <SelectTrigger><SelectValue placeholder="Select customer" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Select customer</SelectItem>

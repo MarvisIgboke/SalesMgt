@@ -105,8 +105,8 @@ export function CustomerInvoiceDetailPage() {
     }
   }
 
-  const exportInvoice = () => {
-    const doc = documentQuery.data?.data
+  const exportInvoice = async () => {
+    const doc = await loadDocument()
     if (!doc) return
     const lines = [
       `${doc.business.name ?? 'SalesMgt'}`,
@@ -134,7 +134,7 @@ export function CustomerInvoiceDetailPage() {
           <Button variant="outline" size="sm" onClick={printDocument}><Printer className="h-4 w-4" /> Print document</Button>
           <Button variant="outline" size="sm" onClick={() => void exportPdf()}><FileText className="h-4 w-4" /> PDF</Button>
           <Button variant="outline" size="sm" onClick={() => void exportImage()}><ImageIcon className="h-4 w-4" /> Image</Button>
-          <Button variant="outline" size="sm" onClick={exportInvoice}><Download className="h-4 w-4" /> CSV</Button>
+          <Button variant="outline" size="sm" onClick={() => void exportInvoice()}><Download className="h-4 w-4" /> CSV</Button>
           {canCredit && ['issued', 'partially_paid'].includes(invoice.status) && (
             <Button size="sm" onClick={() => { setAmount(String(invoice.balance_due)); setPayOpen(true) }}>Record payment</Button>
           )}
@@ -209,7 +209,7 @@ export function CustomerInvoiceDetailPage() {
                 <option value="cash">Cash</option>
                 <option value="bank_transfer">Bank transfer</option>
                 <option value="card">Card</option>
-                <option value="wallet">Wallet</option>
+                <option value="online">Online</option>
               </select>
             </div>
             <div className="grid gap-1.5">

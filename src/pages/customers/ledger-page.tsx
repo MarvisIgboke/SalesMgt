@@ -95,7 +95,11 @@ export function CustomerLedgerPage() {
               <option value="charge">Charges</option>
               <option value="payment">Payments</option>
               <option value="refund">Refunds</option>
-              <option value="manual_charge">Manual charges</option>
+              <option value="reversal">Reversals</option>
+              <option value="deposit">Deposits</option>
+              <option value="deposit_refund">Deposit refunds</option>
+              <option value="debit_customer_charge">Debit · Charge</option>
+              <option value="debit_customer_refund">Debit · Refund</option>
             </select>
           </div>
           {sessionGroup && (
@@ -106,7 +110,7 @@ export function CustomerLedgerPage() {
                 onChange={(e) => { setSessionId(e.target.value); setPage(1) }}
                 className="h-9 w-56 rounded-lg border border-input bg-background px-3 text-sm"
               >
-                <option value="">Ungrouped entries</option>
+                <option value="">All entries (no session filter)</option>
                 {(sessions.data?.data ?? []).map((session) => (
                   <option key={session.id} value={session.id}>
                     {session.reference} · {session.status}
@@ -137,7 +141,7 @@ export function CustomerLedgerPage() {
             <Tile label="Shown entries" value={formatNumber(rows.length)} />
             <Tile label="Charges (page)" value={formatCurrency(charges)} tone="text-warning" />
             <Tile label="Payments (page)" value={formatCurrency(payments)} tone="text-success" />
-            <Tile label="Latest balance" value={formatCurrency(lastBalance)} tone="text-primary" />
+            <Tile label={lastBalance > 0 ? 'Latest deposit balance' : lastBalance < 0 ? 'Latest receivable' : 'Latest balance'} value={formatCurrency(Math.abs(lastBalance))} tone={lastBalance < 0 ? 'text-warning' : 'text-success'} />
           </div>
 
           <CardList>

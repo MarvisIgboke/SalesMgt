@@ -58,9 +58,7 @@ class CustomerLedgerService
             $account->balance = round((float) $account->balance + $amount, 2);
             $account->save();
 
-            return CustomerTransaction::create([
-                'customer_id' => $customer->id,
-                'business_id' => TenantContext::businessId(),
+            return $this->postTransaction($customer, [
                 'customer_session_id' => $sessionId,
                 'invoice_id' => $invoiceId,
                 'pos_payment_id' => $posPaymentId,
@@ -69,11 +67,36 @@ class CustomerLedgerService
                 'description' => $description,
                 'debit' => $amount,
                 'credit' => 0,
-                'balance_after' => $account->balance,
                 'reference' => $reference,
                 'created_by' => auth()->id(),
             ]);
         });
+    }
+
+    /**
+     * Append a customer ledger entry with a self-consistent running balance.
+     * Convention: balance_after = previous balance + credit - debit, so a
+     * positive balance is a Deposit and a negative balance is a Receivable.
+     */
+    public function postTransaction(Customer $customer, array $attributes): CustomerTransaction
+    {
+        // Serialise the running-balance chain per customer.
+        Customer::query()->whereKey($customer->id)->lockForUpdate()->first();
+        $previous = (float) (CustomerTransaction::query()
+            ->where('customer_id', $customer->id)
+            ->orderByDesc('id')
+            ->value('balance_after') ?? 0);
+        $debit = round((float) ($attributes['debit'] ?? 0), 2);
+        $credit = round((float) ($attributes['credit'] ?? 0), 2);
+        $balanceAfter = round($previous + $credit - $debit, 2);
+
+        return CustomerTransaction::create(array_merge($attributes, [
+            'customer_id' => $customer->id,
+            'business_id' => TenantContext::businessId() ?? (int) $customer->business_id,
+            'debit' => $debit,
+            'credit' => $credit,
+            'balance_after' => $balanceAfter,
+        ]));
     }
 
     /**
@@ -168,38 +191,27 @@ class CustomerLedgerService
         ?int $sessionId,
         string $reference,
         string $description,
-    ): CustomerTransaction {
+    ): void {
         $amount = round($amount, 2);
         $account = $this->lockAccount($customer);
-        $account->balance = round((float) $account->balance - $amount, 2);
+        $receivable = max(0, (float) $account->balance);
+        $settled = min($amount, $receivable);
+        $account->balance = round($receivable - $settled, 2);
         $account->save();
 
-        $transaction = CustomerTransaction::create([
-            'customer_id' => $customer->id,
-            'business_id' => TenantContext::businessId() ?? (int) $customer->business_id,
-            'customer_session_id' => $sessionId,
-            'sale_id' => $saleId,
-            'type' => 'deposit_deduction',
-            'description' => $description,
-            'debit' => 0,
-            'credit' => $amount,
-            'balance_after' => $account->balance,
-            'reference' => $reference,
-            'created_by' => auth()->id(),
-        ]);
-
-        if ($saleId !== null) {
+        // The deposit was already credited to the customer ledger when received;
+        // applying it to a sale/charge only settles AR and does not create a
+        // second credit entry (which would double-count the customer's balance).
+        if ($saleId !== null && $settled > 0) {
             $sale = Sale::query()->whereKey($saleId)->first();
             if ($sale !== null && (int) $sale->customer_id === (int) $customer->id) {
-                $paid = round((float) $sale->paid_amount + $amount, 2);
+                $paid = round((float) $sale->paid_amount + $settled, 2);
                 $sale->forceFill([
                     'paid_amount' => min($paid, (float) $sale->total),
                     'payment_status' => $paid + 0.001 >= (float) $sale->total ? 'paid' : 'partially_paid',
                 ])->save();
             }
         }
-
-        return $transaction;
     }
 
     private function postPayment(CustomerPayment $payment, ?int $sessionId = null): CustomerTransaction
@@ -210,9 +222,7 @@ class CustomerLedgerService
         $account->balance = round((float) $account->balance - $amount, 2);
         $account->save();
 
-        $transaction = CustomerTransaction::create([
-            'customer_id' => $customer->id,
-            'business_id' => TenantContext::businessId() ?? (int) $payment->business_id,
+        $transaction = $this->postTransaction($customer, [
             'customer_session_id' => $sessionId,
             'invoice_id' => $payment->customer_invoice_id,
             'payment_id' => $payment->id,
@@ -220,7 +230,6 @@ class CustomerLedgerService
             'description' => 'Payment received'.($payment->notes ? ': '.$payment->notes : ''),
             'debit' => 0,
             'credit' => $amount,
-            'balance_after' => $account->balance,
             'reference' => $payment->reference,
             'created_by' => auth()->id(),
         ]);
@@ -248,10 +257,9 @@ class CustomerLedgerService
         }
 
         if ($payment->customer_invoice_id !== null) {
-            app(CustomerInvoiceService::class)->applyPayment(
-                CustomerInvoice::query()->findOrFail($payment->customer_invoice_id),
-                $amount,
-            );
+            $invoice = CustomerInvoice::query()->findOrFail($payment->customer_invoice_id);
+            abort_unless((int) $invoice->customer_id === (int) $payment->customer_id, 422, 'The invoice belongs to a different customer.');
+            app(CustomerInvoiceService::class)->applyPayment($invoice, $amount);
         }
 
         $this->receipts->forPayment($payment, auth()->user());
@@ -284,9 +292,7 @@ class CustomerLedgerService
             $account->balance = round((float) $account->balance - $amount, 2);
             $account->save();
 
-            return CustomerTransaction::create([
-                'customer_id' => $customer->id,
-                'business_id' => TenantContext::businessId(),
+            return $this->postTransaction($customer, [
                 'customer_session_id' => $sessionId,
                 'invoice_id' => $invoiceId,
                 'reversal_of' => $reversalOf,
@@ -294,7 +300,6 @@ class CustomerLedgerService
                 'description' => $description,
                 'debit' => 0,
                 'credit' => $amount,
-                'balance_after' => $account->balance,
                 'reference' => $reference,
                 'created_by' => auth()->id(),
             ]);
@@ -311,7 +316,6 @@ class CustomerLedgerService
             ->when(! empty($filters['to']), fn ($q) => $q->whereDate('created_at', '<=', $filters['to']))
             ->when(! empty($filters['customer_session_id']), fn ($q) => $q->where('customer_session_id', (int) $filters['customer_session_id']))
             ->when(! empty($filters['invoice_id']), fn ($q) => $q->where('invoice_id', (int) $filters['invoice_id']))
-            ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->paginate($perPage);
     }
@@ -324,13 +328,12 @@ class CustomerLedgerService
             ? 0.0
             : (float) (clone $base)
                 ->where('created_at', '<', Carbon::parse($from)->startOfDay())
-                ->selectRaw('COALESCE(SUM(debit - credit), 0) AS opening')
+                ->selectRaw('COALESCE(SUM(credit - debit), 0) AS opening')
                 ->value('opening');
 
         $entries = (clone $base)
             ->when($from, fn ($q) => $q->where('created_at', '>=', Carbon::parse($from)->startOfDay()))
             ->when($to, fn ($q) => $q->where('created_at', '<=', Carbon::parse($to)->endOfDay()))
-            ->orderBy('created_at')
             ->orderBy('id')
             ->get();
 
@@ -342,7 +345,7 @@ class CustomerLedgerService
             'opening_balance' => round($opening, 2),
             'charges' => round($charges, 2),
             'payments' => round($payments, 2),
-            'closing_balance' => round($opening + $charges - $payments, 2),
+            'closing_balance' => round($opening - $charges + $payments, 2),
             'entries' => $entries->map(fn (CustomerTransaction $entry) => [
                 'id' => $entry->id,
                 'date' => $entry->created_at?->toIso8601String(),

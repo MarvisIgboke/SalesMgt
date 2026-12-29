@@ -92,10 +92,11 @@ export function CustomerSessionsPage() {
   })
 
   const rows = sessions.data?.data ?? []
+  const normalizedTerm = term.trim().toLowerCase()
   const visibleRows = rows.filter((row) => {
-    if (!term) return true
+    if (!normalizedTerm) return true
     return [row.reference, row.title ?? '', row.customer_name ?? '', row.status]
-      .some((value) => (value ?? '').toLowerCase().includes(term))
+      .some((value) => (value ?? '').toLowerCase().includes(normalizedTerm))
   })
   const total = sessions.data?.meta?.total ?? rows.length
 
@@ -129,9 +130,9 @@ export function CustomerSessionsPage() {
         <CustomerStatCards
           stats={[
             { label: 'Total Sessions', value: formatNumber(total), icon: CalendarClock, tone: 'text-primary' },
-            { label: 'Total Opened Sessions', value: formatNumber(rows.filter((r) => r.status === 'open').length), icon: Activity, tone: 'text-success' },
-            { label: 'Total Session Amount', value: formatCurrency(rows.reduce((s, r) => s + Number(r.total_sales ?? 0), 0)), icon: Wallet, tone: 'text-info' },
-            { label: 'Total Closed Sessions', value: formatNumber(rows.filter((r) => r.status === 'closed').length), icon: BookOpen, tone: 'text-muted-foreground' },
+            { label: 'Open (this page)', value: formatNumber(rows.filter((r) => r.status === 'open').length), icon: Activity, tone: 'text-success' },
+            { label: 'Sales amount (this page)', value: formatCurrency(rows.reduce((s, r) => s + Number(r.total_sales ?? 0), 0)), icon: Wallet, tone: 'text-info' },
+            { label: 'Closed (this page)', value: formatNumber(rows.filter((r) => r.status === 'closed').length), icon: BookOpen, tone: 'text-muted-foreground' },
           ]}
         />
       </div>
@@ -259,16 +260,16 @@ export function CustomerSessionsPage() {
                     </div>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Net position</p>
-                    <p className={cn('mt-0.5 font-mono text-sm font-extrabold', session.net_position < 0 ? 'text-warning' : 'text-success')}>
-                      {formatCurrency(session.net_position)}
+                    <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Net balance</p>
+                    <p className={cn('mt-0.5 font-mono text-sm font-extrabold', -session.net_position < 0 ? 'text-warning' : 'text-success')}>
+                      {formatCurrency(-session.net_position)}
                     </p>
                   </div>
                 </div>
                 <div className="mt-3 grid grid-cols-4 divide-x divide-border/60 rounded-xl border border-border/60 bg-surface-sunken/60 px-2 py-2.5">
                   {[
-                    { label: 'Sales', value: formatNumber(session.total_sales) },
-                    { label: 'Payments', value: formatNumber(session.total_payments) },
+                    { label: 'Sales', value: formatCurrency(session.total_sales) },
+                    { label: 'Payments', value: formatCurrency(session.total_payments) },
                     { label: 'Tx', value: formatNumber(session.total_transactions) },
                     { label: 'Opened by', value: session.opened_by_name?.split(' ')[0] ?? '—' },
                   ].map((metric) => (

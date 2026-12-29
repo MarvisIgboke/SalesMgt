@@ -23,12 +23,34 @@ use Illuminate\Support\Facades\DB;
 
 class CustomerSessionService
 {
+    public static function isApprovedSale(?Sale $sale): bool
+    {
+        if (! $sale instanceof Sale) {
+            return false;
+        }
+        if (in_array($sale->status, ['cancelled', 'awaiting_approval', 'awaiting_verification'], true)) {
+            return false;
+        }
+        if (in_array($sale->verification_status, ['rejected', 'pending'], true) && (bool) $sale->requires_approval) {
+            return false;
+        }
+
+        return true;
+    }
+
     public function open(User $user, array $data): CustomerSession
     {
         $customer = Customer::query()->findOrFail((int) $data['customer_id']);
         $branchId = $data['branch_id'] ?? TenantContext::branchId();
 
-        $existing = self::openFor($customer, $branchId === null ? null : (int) $branchId);
+        // A customer may have only ONE open session at a time, across all branches.
+        $existing = DB::transaction(function () use ($customer) {
+            Customer::query()->whereKey($customer->id)->lockForUpdate()->first();
+            return CustomerSession::query()
+                ->where('customer_id', $customer->id)
+                ->where('status', 'open')
+                ->first();
+        });
         if ($existing !== null) {
             throw new ApiException(
                 'SESSION_ALREADY_OPEN',
@@ -85,9 +107,9 @@ class CustomerSessionService
 
     public static function openFor(Customer $customer, ?int $branchId): ?CustomerSession
     {
+        // One open session per customer globally, regardless of branch.
         return CustomerSession::query()
             ->where('customer_id', $customer->id)
-            ->where('branch_id', $branchId)
             ->where('status', 'open')
             ->first();
     }
@@ -159,6 +181,11 @@ class CustomerSessionService
         $sales = Sale::query()
             ->where('customer_id', $customer->id)
             ->whereNotIn('id', $groupedSales)
+            ->whereIn('status', ['completed', 'verified', 'partially_refunded', 'refunded'])
+            ->where(function ($q) {
+                $q->where('requires_approval', false)
+                    ->orWhereIn('verification_status', ['verified', 'approved']);
+            })
             ->orderByDesc('created_at')
             ->limit(100)
             ->get()
@@ -173,6 +200,7 @@ class CustomerSessionService
 
         $payments = CustomerPayment::query()
             ->where('customer_id', $customer->id)
+            ->where('status', 'confirmed')
             ->whereNotIn('id', $groupedPayments)
             ->orderByDesc('created_at')
             ->limit(100)
@@ -189,33 +217,33 @@ class CustomerSessionService
         return array_merge($sales, $payments);
     }
 
-    public function detail(CustomerSession $session): array
+    /** Session items that represent approved/final transactions only. */
+    public static function visibleItems(CustomerSession $session)
     {
-        $items = $session->items()->with('source')->orderBy('attached_at')->get()
+        return $session->items()->with('source')->orderBy('attached_at')->get()
             ->filter(function (CustomerSessionItem $item): bool {
                 if ($item->source_type !== 'sale') {
                     return true;
                 }
 
-                $sale = $item->source;
-                if (! $sale instanceof Sale) {
-                    return false;
-                }
-                if (in_array($sale->status, ['cancelled', 'awaiting_approval'], true)) {
-                    return false;
-                }
-                if ((bool) $sale->requires_approval && $sale->verification_status !== 'approved') {
-                    return false;
-                }
-
-                return true;
+                return self::isApprovedSale($item->source);
             })
             ->values();
+    }
+
+    public function detail(CustomerSession $session): array
+    {
+        $items = self::visibleItems($session);
         $sales = (float) $items->where('transaction_type', 'sale')->sum('amount');
         $payments = (float) $items->where('transaction_type', 'payment')->sum('amount');
         $credit = (float) $items->where('transaction_type', 'sale')
             ->filter(fn (CustomerSessionItem $item) => $item->source?->payment_status === 'credit')
             ->sum('amount');
+        $netBalance = (float) $items->sum(function (CustomerSessionItem $item) {
+            return in_array($item->transaction_type, ['sale', 'manual_charge', 'refund'], true)
+                ? -abs((float) $item->amount)
+                : abs((float) $item->amount);
+        });
 
         return [
             'session' => $session->present(),
@@ -227,6 +255,7 @@ class CustomerSessionService
                 'credit' => round($credit, 2),
                 'payments' => round(abs($payments), 2),
                 'net' => round($sales + $payments, 2),
+                'net_balance' => round($netBalance, 2),
             ],
         ];
     }
@@ -296,11 +325,17 @@ class CustomerSessionService
         if ($item->source_type === 'payment') {
             CustomerTransaction::query()->where('payment_id', $item->source_id)->update(['customer_session_id' => null]);
         }
-        if ($item->source_type === 'manual_charge' || $item->source_type === 'refund') {
+        if ($item->source_type === 'manual_charge') {
+            CustomerTransaction::query()->whereKey($item->source_id)->update(['customer_session_id' => null]);
+        }
+        if ($item->source_type === 'refund' && ! \App\Models\Refund::query()->whereKey($item->source_id)->exists()) {
             CustomerTransaction::query()->whereKey($item->source_id)->update(['customer_session_id' => null]);
         }
         if ($item->source_type === 'deposit') {
             CustomerDeposit::query()->whereKey($item->source_id)->update(['opened_session_id' => null]);
+            \App\Models\CustomerDepositLedgerEntry::query()
+                ->where('customer_deposit_id', $item->source_id)
+                ->update(['customer_session_id' => null]);
         }
 
         $item->delete();
@@ -313,7 +348,7 @@ class CustomerSessionService
 
         return DB::transaction(function () use ($user, $session, $notes) {
             $session = CustomerSession::query()->whereKey($session->id)->lockForUpdate()->firstOrFail();
-            $items = $session->items()->with('source')->orderBy('attached_at')->get();
+            $items = self::visibleItems($session);
 
             $sales = (float) $items->where('transaction_type', 'sale')->sum('amount');
             $payments = (float) $items->where('transaction_type', 'payment')->sum('amount');
@@ -321,18 +356,22 @@ class CustomerSessionService
                 ->filter(fn (CustomerSessionItem $item) => $item->source?->payment_status === 'credit')
                 ->sum('amount');
 
-            $dayStart = $session->opened_at->copy()->startOfDay();
             $opening = (float) CustomerTransaction::query()
                 ->where('customer_id', $session->customer_id)
                 ->where('created_at', '<', $session->opened_at)
-                ->selectRaw('COALESCE(SUM(debit - credit), 0) AS opening')
+                ->selectRaw('COALESCE(SUM(credit - debit), 0) AS opening')
                 ->value('opening');
-            $account = $session->customer->account;
-            $closing = (float) ($account?->balance ?? 0);
+            $closing = (float) (CustomerTransaction::query()
+                ->where('customer_id', $session->customer_id)
+                ->orderByDesc('id')
+                ->value('balance_after') ?? $opening);
 
             $running = $opening;
             $lines = $items->map(function (CustomerSessionItem $item) use (&$running) {
-                $running += (float) $item->amount;
+                $delta = in_array($item->transaction_type, ['sale', 'manual_charge', 'refund'], true)
+                    ? -abs((float) $item->amount)
+                    : abs((float) $item->amount);
+                $running += $delta;
                 return [
                     'date' => $item->attached_at?->toIso8601String(),
                     'type' => $item->transaction_type,
@@ -412,6 +451,19 @@ class CustomerSessionService
             throw new ApiException('SESSION_NOT_CLOSED', 'Only a closed session can be reopened.', 422);
         }
 
+        $alreadyOpen = CustomerSession::query()
+            ->where('customer_id', $session->customer_id)
+            ->where('status', 'open')
+            ->whereKeyNot($session->id)
+            ->first();
+        if ($alreadyOpen !== null) {
+            throw new ApiException(
+                'SESSION_ALREADY_OPEN',
+                sprintf('This customer already has an open session (%s).', $alreadyOpen->reference),
+                422,
+            );
+        }
+
         $session->forceFill(['status' => 'open', 'closed_by' => null, 'closed_at' => null])->save();
         AuditLog::record('customer_session.reopened', 'customer_session', $session->id, []);
         $this->notify(
@@ -457,11 +509,13 @@ class CustomerSessionService
             'sale' => (function () use ($sourceId, $session) {
                 $sale = Sale::query()->findOrFail($sourceId);
                 abort_unless((int) $sale->customer_id === (int) $session->customer_id, 422, 'The sale belongs to a different customer.');
+                abort_unless(self::isApprovedSale($sale), 422, 'Only approved sales can be grouped into a session.');
                 return [$sale, (float) $sale->total, 'sale'];
             })(),
             'payment' => (function () use ($sourceId, $session) {
                 $payment = CustomerPayment::query()->findOrFail($sourceId);
                 abort_unless((int) $payment->customer_id === (int) $session->customer_id, 422, 'The payment belongs to a different customer.');
+                abort_unless($payment->status === 'confirmed', 422, 'Only confirmed payments can be grouped into a session.');
                 return [$payment, -(float) $payment->amount, 'payment'];
             })(),
             'manual_charge' => (function () use ($sourceId, $session) {

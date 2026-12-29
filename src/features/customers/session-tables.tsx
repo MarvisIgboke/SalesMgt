@@ -1,4 +1,4 @@
-import { ArrowUpRight, BookOpen, ReceiptText, X } from 'lucide-react'
+import { ReceiptText, X } from 'lucide-react'
 import { CardActions } from '@/components/common/card-actions'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -79,17 +79,17 @@ export function SessionTransactionsTable({
                         : c.key === 'Attached by'
                           ? <span className="text-xs text-muted-foreground">{item.attached_by_name ?? 'System'}</span>
                           : c.key === 'Amount'
-                            ? <span className={cn('font-mono text-xs font-bold text-right', item.amount >= 0 ? 'text-warning' : 'text-success')}>{formatCurrency(item.amount)}</span>
+                            ? <span className={cn('font-mono text-xs font-bold text-right', ['sale', 'refund', 'debit_customer', 'manual_charge', 'charge', 'deposit_refund'].includes(String(item.transaction_type ?? '').toLowerCase()) ? 'text-warning' : 'text-success')}>{formatCurrency(item.amount)}</span>
                             : null}
                 </TableCell>
               ))}
               <TableCell className="text-right">
-                <CardActions
-                  iconOnly
-                  actions={canRemove
-                    ? [{ label: 'Remove', icon: <X className="h-3.5 w-3.5" />, onClick: () => onRemove(item.id) }]
-                    : [{ label: 'Inspect', icon: <ArrowUpRight className="h-3.5 w-3.5" />, onClick: () => undefined }]}
-                />
+                {canRemove && (
+                  <CardActions
+                    iconOnly
+                    actions={[{ label: 'Remove', icon: <X className="h-3.5 w-3.5" />, onClick: () => onRemove(item.id) }]}
+                  />
+                )}
               </TableCell>
             </TableRow>
           ))}
@@ -156,12 +156,7 @@ export function SessionLedgerTable({ rows }: { rows: SessionLedgerRow[] }) {
                               : null}
                 </TableCell>
               ))}
-              <TableCell className="text-right">
-                <CardActions
-                  iconOnly
-                  actions={[{ label: 'View transaction', icon: <BookOpen className="h-3.5 w-3.5" />, onClick: () => undefined }]}
-                />
-              </TableCell>
+              <TableCell className="text-right" />
             </TableRow>
           ))}
         </TableBody>

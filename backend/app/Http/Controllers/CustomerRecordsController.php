@@ -29,11 +29,13 @@ class CustomerRecordsController extends Controller
 
         $rows = collect();
 
+        $effectiveStatus = $status ?: 'confirmed';
+
         $customerPayments = CustomerPayment::query()
             ->with(['customer', 'invoice'])
             ->when($customerId !== null, fn ($q) => $q->where('customer_id', $customerId))
             ->when($method, fn ($q) => $q->where('method', $method))
-            ->when($status, fn ($q) => $q->where('status', $status))
+            ->where('status', $effectiveStatus)
             ->when($from, fn ($q) => $q->whereDate('created_at', '>=', $from))
             ->when($to, fn ($q) => $q->whereDate('created_at', '<=', $to))
             ->get()
@@ -61,7 +63,7 @@ class CustomerRecordsController extends Controller
             ->when($customerId !== null, fn ($q) => $q->where('customer_id', $customerId))
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
             ->when($method, fn ($q) => $q->where('method', $method))
-            ->when($status, fn ($q) => $q->where('status', $status))
+            ->where('status', $effectiveStatus)
             ->when($from, fn ($q) => $q->whereDate('created_at', '>=', $from))
             ->when($to, fn ($q) => $q->whereDate('created_at', '<=', $to))
             ->get()
@@ -106,7 +108,7 @@ class CustomerRecordsController extends Controller
             ->paginate($this->perPage($request));
 
         return ApiResponse::paginator($paginator, map: fn (CustomerDeposit $d) => array_merge($d->present(), [
-            'receipt_reference' => $d->receipts->first()?->reference,
+            'receipt_reference' => $d->receipts->firstWhere('type', 'deposit')?->reference,
         ]));
     }
 

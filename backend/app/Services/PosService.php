@@ -634,7 +634,8 @@ class PosService
                 }
 
                 if ($customerSession->sale_limit !== null) {
-                    $sessionSales = (float) $customerSession->items()->where('transaction_type', 'sale')->sum('amount');
+                    $sessionSales = (float) \App\Services\CustomerSessionService::visibleItems($customerSession)
+                        ->where('transaction_type', 'sale')->sum('amount');
                     if ($sessionSales + $total > (float) $customerSession->sale_limit + 0.001) {
                         throw new ApiException(
                             'CUSTOMER_SESSION_SALE_LIMIT',

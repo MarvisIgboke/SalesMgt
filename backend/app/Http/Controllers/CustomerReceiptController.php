@@ -15,7 +15,7 @@ class CustomerReceiptController extends Controller
 
     public function show(Request $request, int $receipt)
     {
-        abort_unless($request->user()->can('customer_invoice.view'), 403);
+        abort_unless($request->user()->canAny(['customer_invoice.view', 'customer_deposit.view']), 403);
 
         $model = CustomerReceipt::query()->findOrFail($receipt);
 
@@ -24,7 +24,7 @@ class CustomerReceiptController extends Controller
 
     public function document(Request $request, int $receipt)
     {
-        abort_unless($request->user()->can('customer_invoice.view'), 403);
+        abort_unless($request->user()->canAny(['customer_invoice.view', 'customer_deposit.view']), 403);
 
         $model = CustomerReceipt::query()->findOrFail($receipt);
 

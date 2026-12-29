@@ -29,13 +29,17 @@ class CustomerSessionController extends Controller
 
         $data = $request->validate([
             'customer_id' => ['required', 'integer', 'exists:customers,id'],
-            'branch_id' => ['nullable', 'integer'],
+            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'title' => ['nullable', 'string', 'max:120'],
             'sale_limit' => ['nullable', 'numeric', 'min:0'],
             'allowed_department_ids' => ['nullable', 'array'],
             'allowed_department_ids.*' => ['integer'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
+
+        if (isset($data['branch_id']) && ! $request->user()->hasBranchAccess((int) $data['branch_id'])) {
+            abort(403, 'You do not have access to this branch.');
+        }
 
         return ApiResponse::success($this->sessions->open($request->user(), $data)->present(), 'Customer session opened.');
     }
@@ -63,7 +67,7 @@ class CustomerSessionController extends Controller
         abort_unless($request->user()->can('customer_session.operate'), 403);
 
         $data = $request->validate([
-            'source_type' => ['required', 'in:sale,payment,manual_charge,refund'],
+            'source_type' => ['required', 'in:sale,payment,manual_charge,refund,deposit'],
             'source_id' => ['required', 'integer'],
         ]);
 

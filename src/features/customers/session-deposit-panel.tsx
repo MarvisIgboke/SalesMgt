@@ -2,7 +2,6 @@ import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowDownRight,
   ArrowUpRight,
   Banknote,
   Building2,
@@ -11,14 +10,12 @@ import {
   Globe,
   Plus,
   ReceiptText,
-  RotateCcw,
   Wallet,
 } from 'lucide-react'
 import { CardActions, type CardAction } from '@/components/common/card-actions'
 import { EmptyState } from '@/components/common/empty-state'
 import { LoadingState } from '@/components/common/loading-state'
 import { StatusBadge } from '@/components/common/status-badge'
-import { ViewSwitch } from '@/components/common/view-switch'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { SessionDepositsTable } from './session-tables'
@@ -43,9 +40,10 @@ interface Props {
   customerId: number
   branchId?: number | null
   isOpen: boolean
+  viewMode: 'cards' | 'table'
 }
 
-export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }: Props) {
+export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen, viewMode }: Props) {
   const { can } = usePermissions()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -53,7 +51,6 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }:
   const canCreate = can('customer_deposit.create')
 
   const [createOpen, setCreateOpen] = useState(false)
-  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
   const [amount, setAmount] = useState('')
   const [method, setMethod] = useState('cash')
   const [description, setDescription] = useState('')
@@ -97,10 +94,9 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }:
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not generate receipt'),
   })
 
-  const openReceipt = (deposit: { id: number; receipts?: Array<{ id: number }> | null }) => {
-    const existing = deposit.receipts?.[0]
-    if (existing) {
-      navigate(`/customers/receipts/${existing.id}`)
+  const openReceipt = (deposit: { id: number; receipt_id?: number | null }) => {
+    if (deposit.receipt_id) {
+      navigate(`/customers/receipts/${deposit.receipt_id}`)
       return
     }
     issueReceipt.mutate(deposit.id)
@@ -112,8 +108,6 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }:
   const available = rows.reduce((sum, row) => sum + Number(row.available_balance ?? 0), 0)
 
   const totalDeposited = rows.reduce((sum, row) => sum + Number(row.amount ?? 0), 0)
-  const totalDeducted = rows.reduce((sum, row) => sum + Number(row.total_deducted ?? 0), 0)
-  const totalRefunded = rows.reduce((sum, row) => sum + Number(row.total_refunded ?? 0), 0)
 
   return (
     <div className="space-y-4">
@@ -145,14 +139,12 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }:
                   <Plus className="h-4 w-4" /> Record deposit
                 </Button>
               )}
-              <ViewSwitch value={viewMode} onChange={setViewMode} />
             </div>
           </div>
 
-          <div className="grid grid-cols-3 divide-x divide-border/70 rounded-2xl border border-border/70 bg-surface-sunken/70 px-4 py-3">
+          <div className="grid grid-cols-2 divide-x divide-border/70 rounded-2xl border border-border/70 bg-surface-sunken/70 px-4 py-3">
             <MiniMetric label="Total deposited" value={formatCurrency(totalDeposited)} tone="text-foreground" icon={<ArrowUpRight className="h-3.5 w-3.5 text-success" />} />
-            <MiniMetric label="Total deducted" value={formatCurrency(totalDeducted)} tone="text-warning" icon={<ArrowDownRight className="h-3.5 w-3.5 text-warning" />} />
-            <MiniMetric label="Total refunded" value={formatCurrency(totalRefunded)} tone="text-muted-foreground" icon={<RotateCcw className="h-3.5 w-3.5 text-muted-foreground" />} />
+            <MiniMetric label="Available" value={formatCurrency(available)} tone="text-success" icon={<Wallet className="h-3.5 w-3.5 text-success" />} />
           </div>
 
           {deposits.isLoading ? (
@@ -161,7 +153,7 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen }:
             <div className="rounded-2xl border border-dashed border-border bg-surface-sunken/40 py-6">
               <EmptyState
                 title="No active deposits"
-                description={isOpen ? 'Record prepaid funds for this customer; a receipt is issued immediately.' : 'Open the session to record or deduct deposits.'}
+                description={isOpen ? 'Record prepaid funds for this customer; a receipt is issued immediately.' : 'Open the session to record deposits.'}
                 icon={<Wallet className="h-6 w-6" />}
               />
             </div>

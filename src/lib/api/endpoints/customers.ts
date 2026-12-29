@@ -23,6 +23,7 @@ export interface Customer {
   company?: string | null
   tier?: string | null
   outstanding_balance: number
+  deposit_balance?: number
   credit_remaining?: number | null
   total_purchases: number
   created_at?: string
@@ -33,7 +34,7 @@ export interface CustomerInput {
   email?: string
   phone?: string
   address?: string
-  credit_limit?: number
+  credit_limit?: number | null
   sex?: string
   company?: string
   tier?: string
@@ -136,6 +137,7 @@ export interface CustomerCard {
   tier: string
   credit_limit: number | null
   outstanding_balance: number
+  deposit_balance?: number
   credit_remaining: number | null
   utilisation_pct: number
   over_limit: boolean
@@ -218,7 +220,7 @@ export const customersApi = {
 
   summary: () => http.get<ApiEnvelope<CustomerSummary>>('/customers/summary'),
 
-  dashboard: (params?: { from?: string; to?: string; branch_id?: number }) =>
+  dashboard: (params?: { from?: string; to?: string; branch_id?: number; customer_id?: number }) =>
     http.get<ApiEnvelope<CustomerDashboard>>('/customers/dashboard', { params }),
 
   get: (id: number) => http.get<ApiEnvelope<Customer>>(`/customers/${id}`),
