@@ -108,6 +108,8 @@ export function StaffHubPage() {
   const [documentFile, setDocumentFile] = useState<File | null>(null)
   const [previewDoc, setPreviewDoc] = useState<StaffDocument | null>(null)
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
+  const [staffPerfView, setStaffPerfView] = useState<'cards' | 'table'>('cards')
+  const [deptPerfView, setDeptPerfView] = useState<'cards' | 'table'>('cards')
   const [params] = useSearchParams()
   const initialTab = params.get('tab')
   const [listTab, setListTab] = useState<'staff' | 'departments' | 'engagement'>(
@@ -422,7 +424,7 @@ export function StaffHubPage() {
                 { label: 'Orders', value: formatNumber(r.orders) },
                 { label: 'Shifts', value: formatNumber(r.shifts) },
               ]}
-              viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
+              viewMode={staffPerfView} onViewModeChange={setStaffPerfView}
             />
             <StaffDataPanel
               title="Department performance"
@@ -440,7 +442,7 @@ export function StaffHubPage() {
                 { label: 'Staff', value: formatNumber(r.staff_count) },
                 { label: 'Items sold', value: formatNumber(r.items_sold) },
               ]}
-              viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
+              viewMode={deptPerfView} onViewModeChange={setDeptPerfView}
             />
           </div>
         </>
