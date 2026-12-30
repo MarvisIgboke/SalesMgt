@@ -109,6 +109,18 @@ class CustomerDashboardAndSessionControlsTest extends TestCase
         $this->assertGreaterThanOrEqual(1200, $row['sales_value']);
         $this->assertEquals(1200, $row['average_order_value']);
         $this->assertEquals(750, $row['outstanding_balance']);
+        $this->assertEquals(0, $row['overall_credit']);
+        $this->assertEquals(1200, $row['overall_debit']);
+        $this->assertEquals(1200, $row['total_receivable']);
+        $this->assertEquals(0, $row['total_deposit_balance']);
+
+        $summary = $this->actingAs($owner, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/customers/summary')
+            ->assertOk()->json('data');
+        $card = collect($summary['customers'])->firstWhere('id', $customer->id);
+        $this->assertEquals(0, $card['overall_credit']);
+        $this->assertEquals(1200, $card['overall_debit']);
+        $this->assertEquals(-750, $card['net_balance']);
     }
 
     public function test_dashboard_performance_includes_deposit_activity_without_customer_sales(): void
@@ -147,9 +159,24 @@ class CustomerDashboardAndSessionControlsTest extends TestCase
         $this->assertEquals(40000, $row['collections_value']);
         $this->assertEquals(2, $row['transactions']);
         $this->assertNotNull($row['last_activity_at']);
+        $this->assertEquals(50000, $row['overall_credit']);
+        $this->assertEquals(10000, $row['overall_debit']);
+        $this->assertEquals(0, $row['total_receivable']);
+        $this->assertEquals(40000, $row['total_deposit_balance']);
         $this->assertEquals(40000, $data['performance']['total_collections']);
         $this->assertEquals(40000, $data['performance']['total_deposits']);
+        $this->assertEquals(50000, $data['performance']['total_credit']);
+        $this->assertEquals(10000, $data['performance']['total_debit']);
+        $this->assertEquals(40000, $data['performance']['total_deposit_balance']);
         $this->assertGreaterThanOrEqual(2, $data['performance']['total_transactions']);
+
+        $summary = $this->actingAs($owner, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/customers/summary')
+            ->assertOk()->json('data');
+        $card = collect($summary['customers'])->firstWhere('id', $customer->id);
+        $this->assertEquals(50000, $card['overall_credit']);
+        $this->assertEquals(10000, $card['overall_debit']);
+        $this->assertEquals(40000, $card['net_balance']);
     }
 
     public function test_pos_blocks_sales_outside_allowed_departments_and_above_sale_limit(): void

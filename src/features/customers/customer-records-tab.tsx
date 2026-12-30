@@ -39,7 +39,6 @@ import { customerInvoiceApi, type CustomerInvoice } from '@/lib/api/endpoints/cu
 import { NewInvoiceDialog } from './new-invoice-dialog'
 import { NewDebitCustomerDialog } from './new-debit-customer-dialog'
 import { CancelSaleDialog } from './cancel-sale-dialog'
-import { RefundDepositDialog } from './refund-deposit-dialog'
 import { usePermissions } from '@/lib/use-permissions'
 import {
   customerRecordsApi,
@@ -202,7 +201,6 @@ export function CustomerRecordsTab({
   const [newInvoiceOpen, setNewInvoiceOpen] = useState(false)
   const [newDebitOpen, setNewDebitOpen] = useState(false)
   const [cancellingSale, setCancellingSale] = useState<SaleListItem | null>(null)
-  const [refundingDeposit, setRefundingDeposit] = useState<CustomerDepositRecord | null>(null)
   const [paymentRefundOpen, setPaymentRefundOpen] = useState(false)
   const [debitCustomerId, setDebitCustomerId] = useState<string>('')
 
@@ -400,10 +398,7 @@ export function CustomerRecordsTab({
   const visiblePaymentRows = paymentRows.slice((paymentsPage - 1) * LIST_PAGE_SIZE, paymentsPage * LIST_PAGE_SIZE)
 
   const paymentRefundAction = (row: UnifiedPaymentRow): (() => void) | null => {
-    if (row.sourceKind === 'deposit' && can('customer_deposit.refund') && (row.availableBalance ?? 0) > 0) {
-      const deposit = (depositsData ?? []).find((d) => d.id === row.recordId) ?? null
-      return deposit ? () => setRefundingDeposit(deposit) : null
-    }
+    // Deposits are intentionally not refunded from the Deposits/Payments cards.
     if ((row.sourceKind === 'pos_payment' || row.sourceKind === 'customer_payment') && can('sales.refund') && row.customerId) {
       return () => { setDebitCustomerId(String(row.customerId)); setPaymentRefundOpen(true) }
     }
@@ -956,7 +951,6 @@ export function CustomerRecordsTab({
       />
     )}
     <CancelSaleDialog sale={cancellingSale} onClose={() => setCancellingSale(null)} onSaved={refreshAll} />
-    <RefundDepositDialog deposit={refundingDeposit} onClose={() => setRefundingDeposit(null)} onSaved={refreshAll} />
     {tab === 'payments' && (
       <NewDebitCustomerDialog
         key={`payment-refund-${debitCustomerId}-${String(paymentRefundOpen)}`}

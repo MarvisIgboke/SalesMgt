@@ -78,7 +78,7 @@ import { usePermissions } from '@/lib/use-permissions'
 import { downloadAccountingImage, downloadAccountingPdf } from '@/features/accounting/accounting-document'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
-import { cn, formatCurrency, formatDate, formatNumber, formatRelative, initials } from '@/lib/utils'
+import { cn, formatCurrency, formatDate, formatNumber, initials } from '@/lib/utils'
 
 const ALL = 'all'
 const CREDIT_DUE = 'credit_due'
@@ -110,15 +110,14 @@ function buildPerformanceExportLines(dashboard?: CustomerDashboard): string[] {
     'CUSTOMER PERFORMANCE ANALYSIS',
     `Period: ${formatDate(dashboard.filters.from)} - ${formatDate(dashboard.filters.to)}`,
     '',
-    `Total Revenue: ${formatCurrency(dashboard.performance.total_sales)}`,
-    `Total Collections: ${formatCurrency(dashboard.performance.total_collections)}`,
-    `Total Deposits: ${formatCurrency(dashboard.performance.total_deposits ?? 0)}`,
-    `Transactions: ${formatNumber(dashboard.performance.total_transactions)}`,
-    `Active Customers (30d): ${formatNumber(dashboard.stats.total_active_customers)}`,
+    `Overall Credit: ${formatCurrency(dashboard.performance.total_credit)}`,
+    `Overall Debit: ${formatCurrency(dashboard.performance.total_debit)}`,
+    `Total Receivable: ${formatCurrency(dashboard.performance.total_receivable)}`,
+    `Total Deposits Balance: ${formatCurrency(dashboard.performance.total_deposit_balance)}`,
     '',
     'BY CUSTOMER',
     ...dashboard.performance.by_customer.map((row) =>
-      `${row.customer_name}: sales ${formatCurrency(row.sales_value)} | orders ${row.sales_count} | avg ${formatCurrency(row.average_order_value)} | payments ${formatCurrency(row.payments_value)} | deposits ${formatCurrency(row.deposits_value ?? 0)} | collections ${formatCurrency(row.collections_value ?? 0)} | outstanding ${formatCurrency(row.outstanding_balance)} | utilisation ${row.utilisation_pct}%`),
+      `${row.customer_name}: overall credit ${formatCurrency(row.overall_credit)} | overall debit ${formatCurrency(row.overall_debit)} | total receivable ${formatCurrency(row.total_receivable)} | total deposits balance ${formatCurrency(row.total_deposit_balance)}`),
   ]
 }
 
@@ -743,26 +742,21 @@ function CustomerAccountCard({
 
         <div className="mt-3 grid grid-cols-3 gap-2">
           <div className="min-w-0">
-            <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Lifetime</p>
-            <p className="truncate font-mono text-xs font-semibold text-foreground">
-              {formatCurrency(card.lifetime_spend)}
+            <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Overall Credit</p>
+            <p className="truncate font-mono text-xs font-semibold text-success">
+              {formatCurrency(card.overall_credit ?? 0)}
             </p>
-            <p className="font-mono text-[10px] text-muted-foreground">{formatNumber(card.orders_total)} orders</p>
           </div>
           <div className="min-w-0 border-l border-border/60 pl-2">
-            <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">30D Volume</p>
-            <p className="truncate font-mono text-xs font-semibold text-foreground">
-              {formatCurrency(card.spend_30d)}
+            <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Overall Debit</p>
+            <p className="truncate font-mono text-xs font-semibold text-warning">
+              {formatCurrency(card.overall_debit ?? 0)}
             </p>
-            <p className="font-mono text-[10px] text-muted-foreground">{formatNumber(card.orders_30d)} orders</p>
           </div>
           <div className="min-w-0 border-l border-border/60 pl-2">
-            <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Region</p>
-            <p className="truncate font-mono text-xs font-semibold text-foreground">
-              {card.address ? card.address.split(',')[0] : '—'}
-            </p>
-            <p className="font-mono text-[10px] text-muted-foreground">
-              {card.last_purchase_at ? `Last ${formatRelative(card.last_purchase_at)}` : 'No purchases'}
+            <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Net Balance</p>
+            <p className={cn('truncate font-mono text-xs font-semibold', (card.net_balance ?? 0) < 0 ? 'text-warning' : 'text-success')}>
+              {formatCurrency(card.net_balance ?? 0)}
             </p>
           </div>
         </div>
@@ -1259,9 +1253,10 @@ function CustomerAnalytics({
           </Select>
         </div>
         <span className="ml-auto font-mono text-[10px] text-muted-foreground">
-          {formatCurrency(dashboard?.performance.total_sales ?? 0)} sales ·{' '}
-          {formatCurrency(dashboard?.performance.total_collections ?? 0)} collections ·{' '}
-          {formatNumber(dashboard?.performance.total_transactions ?? 0)} transactions
+          {formatCurrency(dashboard?.performance.total_credit ?? 0)} credit ·{' '}
+          {formatCurrency(dashboard?.performance.total_debit ?? 0)} debit ·{' '}
+          {formatCurrency(dashboard?.performance.total_receivable ?? 0)} receivable ·{' '}
+          {formatCurrency(dashboard?.performance.total_deposit_balance ?? 0)} deposit balance
         </span>
       </div>
 
@@ -1285,23 +1280,11 @@ function CustomerAnalytics({
                 key={row.customer_id}
                 title={row.customer_name}
                 subtitle={`${row.tier ? ` · ${row.tier}` : ''}${row.phone ? ` · ${row.phone}` : ''}`}
-                meta={
-                  <button
-                    type="button"
-                    onClick={() => onCustomer(row.customer_id)}
-                    className="font-mono text-sm font-bold text-primary hover:underline"
-                  >
-                    {formatCurrency(row.collections_value ?? 0)}
-                  </button>
-                }
                 fields={[
-                  { label: 'Sales', value: formatCurrency(row.sales_value), mono: true },
-                  { label: 'Orders', value: formatNumber(row.sales_count), mono: true },
-                  { label: 'Avg order', value: formatCurrency(row.average_order_value), mono: true },
-                  { label: 'Payments', value: formatCurrency(row.payments_value), mono: true },
-                  { label: 'Deposits', value: formatCurrency(row.deposits_value ?? 0), mono: true },
-                  { label: 'Outstanding', value: formatCurrency(row.outstanding_balance), mono: true },
-                  { label: 'Utilisation', value: `${row.utilisation_pct}%`, mono: true },
+                  { label: 'Overall Credit', value: formatCurrency(row.overall_credit), mono: true, tone: 'text-success' },
+                  { label: 'Overall Debit', value: formatCurrency(row.overall_debit), mono: true, tone: 'text-warning' },
+                  { label: 'Total Receivable', value: formatCurrency(row.total_receivable), mono: true, tone: 'text-destructive' },
+                  { label: 'Total Deposits Balance', value: formatCurrency(row.total_deposit_balance), mono: true, tone: 'text-primary' },
                 ]}
                 actions={
                   <Button variant="ghost" size="sm" onClick={() => onCustomer(row.customer_id)}>
@@ -1322,14 +1305,10 @@ function CustomerAnalytics({
                 <TableRow className="bg-surface-sunken/70">
                   <TableHead>Customer</TableHead>
                   <TableHead>Tier</TableHead>
-                  <TableHead className="text-right">Sales</TableHead>
-                  <TableHead className="text-right">Orders</TableHead>
-                  <TableHead className="text-right">Avg order</TableHead>
-                  <TableHead className="text-right">Payments</TableHead>
-                  <TableHead className="text-right">Deposits</TableHead>
-                  <TableHead className="text-right">Collections</TableHead>
-                  <TableHead className="text-right">Outstanding</TableHead>
-                  <TableHead className="text-right">Utilisation</TableHead>
+                  <TableHead className="text-right">Overall Credit</TableHead>
+                  <TableHead className="text-right">Overall Debit</TableHead>
+                  <TableHead className="text-right">Total Receivable</TableHead>
+                  <TableHead className="text-right">Total Deposits Balance</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1337,19 +1316,15 @@ function CustomerAnalytics({
                   <TableRow key={row.customer_id}>
                     <TableCell className="font-semibold">{row.customer_name}</TableCell>
                     <TableCell>{row.tier ?? '—'}</TableCell>
-                    <TableCell className="text-right">{formatCurrency(row.sales_value)}</TableCell>
-                    <TableCell className="text-right">{formatNumber(row.sales_count)}</TableCell>
-                    <TableCell className="text-right">{formatCurrency(row.average_order_value)}</TableCell>
-                    <TableCell className="text-right">{formatCurrency(row.payments_value)}</TableCell>
-                    <TableCell className="text-right">{formatCurrency(row.deposits_value ?? 0)}</TableCell>
-                    <TableCell className="text-right font-semibold">{formatCurrency(row.collections_value ?? 0)}</TableCell>
-                    <TableCell className="text-right">{formatCurrency(row.outstanding_balance)}</TableCell>
-                    <TableCell className="text-right">{row.utilisation_pct}%</TableCell>
+                    <TableCell className="text-right text-success">{formatCurrency(row.overall_credit)}</TableCell>
+                    <TableCell className="text-right text-warning">{formatCurrency(row.overall_debit)}</TableCell>
+                    <TableCell className="text-right text-destructive">{formatCurrency(row.total_receivable)}</TableCell>
+                    <TableCell className="text-right font-semibold text-primary">{formatCurrency(row.total_deposit_balance)}</TableCell>
                   </TableRow>
                 ))}
                 {(dashboard?.performance.by_customer ?? []).length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={10} className="py-6 text-center text-xs text-muted-foreground">No customer performance data yet.</TableCell>
+                    <TableCell colSpan={6} className="py-6 text-center text-xs text-muted-foreground">No customer performance data yet.</TableCell>
                   </TableRow>
                 )}
               </TableBody>

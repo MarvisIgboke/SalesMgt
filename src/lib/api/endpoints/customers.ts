@@ -137,6 +137,9 @@ export interface CustomerCard {
   tier: string
   credit_limit: number | null
   outstanding_balance: number
+  overall_credit?: number
+  overall_debit?: number
+  net_balance?: number
   deposit_balance?: number
   credit_remaining: number | null
   utilisation_pct: number
@@ -196,6 +199,10 @@ export interface CustomerDashboard {
       tier: string | null
       sales_value: number
       sales_count: number
+      overall_credit: number
+      overall_debit: number
+      total_receivable: number
+      total_deposit_balance: number
       payments_value: number
       deposits_value: number
       collections_value: number
@@ -219,6 +226,10 @@ export interface CustomerDashboard {
     total_sales: number
     total_collections: number
     total_deposits: number
+    total_credit: number
+    total_debit: number
+    total_receivable: number
+    total_deposit_balance: number
     total_transactions: number
   }
   filters: { from: string; to: string; branch_id: number | null }

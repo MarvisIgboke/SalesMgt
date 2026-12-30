@@ -81,6 +81,19 @@ class CustomerController extends Controller
         $recent = $this->salesByCustomer($businessId, $completed, $since30);
         $previous = $this->salesByCustomer($businessId, $completed, $since60, $since30);
 
+        $ledgerTotals = \App\Models\CustomerTransaction::query()
+            ->where('business_id', $businessId)
+            ->selectRaw('customer_id, SUM(credit) AS total_credit, SUM(debit) AS total_debit')
+            ->groupBy('customer_id')
+            ->get()
+            ->keyBy('customer_id');
+        $ledgerBalances = \App\Models\CustomerTransaction::query()
+            ->where('business_id', $businessId)
+            ->orderByDesc('id')
+            ->get(['customer_id', 'balance_after'])
+            ->unique('customer_id')
+            ->keyBy('customer_id');
+
         $gmv30 = (float) $recent->sum('value');
         $orders30 = (int) $recent->sum('orders');
         $gmvPrev = (float) $previous->sum('value');
@@ -150,6 +163,9 @@ class CustomerController extends Controller
                 'tier' => $customer->tier ?: $this->tier($spend, $limit),
                 'credit_limit' => $limit,
                 'outstanding_balance' => round($balance, 2),
+                'overall_credit' => round((float) ($ledgerTotals->get($customer->id)?->total_credit ?? 0), 2),
+                'overall_debit' => round((float) ($ledgerTotals->get($customer->id)?->total_debit ?? 0), 2),
+                'net_balance' => round((float) ($ledgerBalances->get($customer->id)?->balance_after ?? 0), 2),
                 'deposit_balance' => round((float) \App\Models\CustomerDeposit::query()->where('customer_id', $customer->id)->sum('available_balance'), 2),
                 'credit_remaining' => $limit === null ? null : round(max(0, $limit - $balance), 2),
                 'utilisation_pct' => $utilisation,
@@ -283,6 +299,10 @@ class CustomerController extends Controller
                 'tier' => $customer->tier,
                 'sales_value' => 0.0,
                 'sales_count' => 0,
+                'overall_credit' => 0.0,
+                'overall_debit' => 0.0,
+                'total_receivable' => 0.0,
+                'total_deposit_balance' => 0.0,
                 'payments_value' => 0.0,
                 'deposits_value' => 0.0,
                 'collections_value' => 0.0,
@@ -317,6 +337,7 @@ class CustomerController extends Controller
             if (! $hasLedgerCredit) {
                 $row['payments_value'] += (float) $payment->amount;
                 $row['collections_value'] += (float) $payment->amount;
+                $row['overall_credit'] += (float) $payment->amount;
                 $row['transactions'] += 1;
             }
             unset($row);
@@ -328,6 +349,8 @@ class CustomerController extends Controller
             $row = &$byCustomer[$entry->customer_id];
             $credit = (float) $entry->credit;
             $debit = (float) $entry->debit;
+            $row['overall_credit'] += $credit;
+            $row['overall_debit'] += $debit;
             if ($entry->type === 'deposit' || $entry->type === 'deposit_refund') {
                 $row['deposits_value'] += $credit - $debit;
             } elseif ($credit > 0) {
@@ -346,6 +369,11 @@ class CustomerController extends Controller
 
         $performance = [];
         foreach ($byCustomer as $row) {
+            $net = round($row['overall_credit'] - $row['overall_debit'], 2);
+            $row['overall_credit'] = round($row['overall_credit'], 2);
+            $row['overall_debit'] = round($row['overall_debit'], 2);
+            $row['total_receivable'] = $net < 0 ? abs($net) : 0.0;
+            $row['total_deposit_balance'] = $net > 0 ? $net : 0.0;
             $row['sales_value'] = round($row['sales_value'], 2);
             $row['payments_value'] = round($row['payments_value'], 2);
             $row['deposits_value'] = round($row['deposits_value'], 2);
@@ -440,6 +468,10 @@ class CustomerController extends Controller
                 'total_sales' => round((float) $sales->sum('total'), 2),
                 'total_collections' => round(array_sum(array_column($monthlyPerformance, 'collections_value')), 2),
                 'total_deposits' => round(array_sum(array_column($performance, 'deposits_value')), 2),
+                'total_credit' => round(array_sum(array_column($performance, 'overall_credit')), 2),
+                'total_debit' => round(array_sum(array_column($performance, 'overall_debit')), 2),
+                'total_receivable' => round(array_sum(array_column($performance, 'total_receivable')), 2),
+                'total_deposit_balance' => round(array_sum(array_column($performance, 'total_deposit_balance')), 2),
                 'total_transactions' => array_sum(array_column($monthlyPerformance, 'transactions')),
             ],
             'filters' => [
