@@ -218,20 +218,44 @@ const SupplierPaymentDetailPage = lazy(() =>
 const SupplierLedgerPage = lazy(() =>
   import('@/pages/suppliers/ledger-page').then((m) => ({ default: m.SupplierLedgerPage })),
 )
-const StaffEodPage = lazy(() =>
-  import('@/pages/staff/staff-eod-page').then((m) => ({ default: m.StaffEodPage })),
-)
 const MiniPage = lazy(() =>
   import('@/pages/mini/mini-page').then((m) => ({ default: m.MiniPage })),
-)
-const HrPage = lazy(() =>
-  import('@/pages/hr/hr-page').then((m) => ({ default: m.HrPage })),
 )
 const StaffHubPage = lazy(() =>
   import('@/pages/staff/staff-hub-page').then((m) => ({ default: m.StaffHubPage })),
 )
-const EmployeePage = lazy(() =>
-  import('@/pages/hr/employee-page').then((m) => ({ default: m.EmployeePage })),
+const StaffDetailsPage = lazy(() =>
+  import('@/pages/staff/staff-details-page').then((m) => ({ default: m.StaffDetailsPage })),
+)
+const AttendanceManagementPage = lazy(() =>
+  import('@/pages/staff/staff-hr-pages').then((m) => ({ default: m.AttendanceManagementPage })),
+)
+const LeaveManagementPage = lazy(() =>
+  import('@/pages/staff/staff-hr-pages').then((m) => ({ default: m.LeaveManagementPage })),
+)
+const SalaryManagementPage = lazy(() =>
+  import('@/pages/staff/staff-hr-pages').then((m) => ({ default: m.SalaryManagementPage })),
+)
+const TasksManagementPage = lazy(() =>
+  import('@/pages/staff/staff-engagement-pages').then((m) => ({ default: m.TasksManagementPage })),
+)
+const QueryManagementPage = lazy(() =>
+  import('@/pages/staff/staff-engagement-pages').then((m) => ({ default: m.QueryManagementPage })),
+)
+const CommentsManagementPage = lazy(() =>
+  import('@/pages/staff/staff-engagement-pages').then((m) => ({ default: m.CommentsManagementPage })),
+)
+const StaffNotificationsPage = lazy(() =>
+  import('@/pages/staff/staff-engagement-pages').then((m) => ({ default: m.StaffNotificationsPage })),
+)
+const StaffSalesShiftsPage = lazy(() =>
+  import('@/pages/staff/staff-operations-pages').then((m) => ({ default: m.StaffSalesShiftsPage })),
+)
+const StaffDocumentsPage = lazy(() =>
+  import('@/pages/staff/staff-operations-pages').then((m) => ({ default: m.StaffDocumentsPage })),
+)
+const StaffEodReportsPage = lazy(() =>
+  import('@/pages/staff/staff-operations-pages').then((m) => ({ default: m.StaffEodReportsPage })),
 )
 const JournalPage = lazy(() =>
   import('@/pages/accounting/journal-page').then((m) => ({ default: m.JournalPage })),
@@ -341,22 +365,8 @@ export const router = createBrowserRouter([
                 ),
               },
               { path: '/stock/store', element: <Navigate to="/stock/vaults" replace /> },
-              {
-                path: '/staff/hr',
-                element: (
-                  <Page variant="cards">
-                    <HrPage />
-                  </Page>
-                ),
-              },
-              {
-                path: '/staff/hr/employees/:id',
-                element: (
-                  <Page variant="cards">
-                    <EmployeePage />
-                  </Page>
-                ),
-              },
+              { path: '/staff/hr', element: <Navigate to="/staff" replace /> },
+              { path: '/staff/hr/employees/:id', element: <LegacyRedirect to="/staff" /> },
               {
                 path: '/dashboard',
                 element: (
@@ -524,6 +534,50 @@ export const router = createBrowserRouter([
                 element: (
                   <Page variant="cards">
                     <StaffPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/staff/attendance',
+                element: (<Page variant="cards"><AttendanceManagementPage /></Page>),
+              },
+              {
+                path: '/staff/leave',
+                element: (<Page variant="cards"><LeaveManagementPage /></Page>),
+              },
+              {
+                path: '/staff/tasks',
+                element: (<Page variant="cards"><TasksManagementPage /></Page>),
+              },
+              {
+                path: '/staff/queries',
+                element: (<Page variant="cards"><QueryManagementPage /></Page>),
+              },
+              {
+                path: '/staff/comments',
+                element: (<Page variant="cards"><CommentsManagementPage /></Page>),
+              },
+              {
+                path: '/staff/notifications',
+                element: (<Page variant="cards"><StaffNotificationsPage /></Page>),
+              },
+              {
+                path: '/staff/salary',
+                element: (<Page variant="cards"><SalaryManagementPage /></Page>),
+              },
+              {
+                path: '/staff/sales-shifts',
+                element: (<Page variant="cards"><StaffSalesShiftsPage /></Page>),
+              },
+              {
+                path: '/staff/documents',
+                element: (<Page variant="cards"><StaffDocumentsPage /></Page>),
+              },
+              {
+                path: '/staff/:id',
+                element: (
+                  <Page variant="cards">
+                    <StaffDetailsPage />
                   </Page>
                 ),
               },
@@ -827,7 +881,7 @@ export const router = createBrowserRouter([
                 path: '/staff/eod',
                 element: (
                   <Page variant="cards">
-                    <StaffEodPage />
+                    <StaffEodReportsPage />
                   </Page>
                 ),
               },

@@ -546,6 +546,7 @@ class StaffController extends Controller
 
         $paginator = AuditLog::query()
             ->where('business_id', TenantContext::businessId())
+            ->when($request->filled('user_id'), fn ($q) => $q->where('user_id', (int) $request->query('user_id')))
             ->with('user:id,name')
             ->orderByDesc('id')
             ->paginate($perPage);

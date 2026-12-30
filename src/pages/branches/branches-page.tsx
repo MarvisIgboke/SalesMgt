@@ -30,7 +30,12 @@ import {
 import { PageHeader } from '@/components/common/page-header'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
+import { ViewSwitch } from '@/components/common/view-switch'
+import { StatusBadge } from '@/components/common/status-badge'
+import { StaffRibbonStats } from '@/features/staff/staff-ribbon-stats'
+import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
 import { ScannerDialog } from '@/features/pos/scanner-dialog'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -155,8 +160,10 @@ export function BranchesPage() {
   const isBusinessAdmin = isSuperAdmin || (session?.user.roles.includes('Business Admin') ?? false)
   const { can } = usePermissions()
   const canManage = can('staff.edit')
+  const analytics = useStaffAnalytics()
 
   const context = useAppStore((s) => s.context)
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState(ALL_FILTER)
   const [selectedBusinessId, setSelectedBusinessId] = useState<number | null>(null)
@@ -276,6 +283,7 @@ export function BranchesPage() {
         )}
       </PageHeader>
 
+      <StaffRibbonStats data={analytics.ribbon} loading={analytics.loading} />
       <MetricGrid summary={summary} loading={summaryQuery.isLoading} errored={summaryQuery.isError} />
 
       <ActionBar
@@ -314,9 +322,12 @@ export function BranchesPage() {
         <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
           Branch Node Matrix
         </span>
-        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-          {formatNumber(visible.length)} of {formatNumber(summary?.nodes.total ?? 0)} nodes
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            {formatNumber(visible.length)} of {formatNumber(summary?.nodes.total ?? 0)} nodes
+          </span>
+          <ViewSwitch value={viewMode} onChange={setViewMode} />
+        </div>
       </div>
 
       {summaryQuery.isLoading && <DirectorySkeleton />}
@@ -344,7 +355,49 @@ export function BranchesPage() {
         />
       )}
 
-      {!summaryQuery.isLoading && !summaryQuery.isError && visible.length > 0 && (
+      {!summaryQuery.isLoading && !summaryQuery.isError && visible.length > 0 && viewMode === 'table' && (
+        <div className="overflow-x-auto rounded-2xl border border-border/80 bg-surface-elevated">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-surface-sunken/70">
+                <TableHead>Branch</TableHead>
+                <TableHead>Code</TableHead>
+                <TableHead>Type</TableHead>
+                <TableHead>Address</TableHead>
+                <TableHead>Phone</TableHead>
+                <TableHead>GPS</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visible.map((branch) => (
+                <TableRow key={branch.id} className="hover:bg-surface-sunken/40">
+                  <TableCell className="font-semibold">{branch.name}</TableCell>
+                  <TableCell className="font-mono text-xs">{branch.code ?? '—'}</TableCell>
+                  <TableCell>{branch.type ?? '—'}</TableCell>
+                  <TableCell className="max-w-52 truncate text-xs">{branch.address ?? '—'}</TableCell>
+                  <TableCell className="font-mono text-xs">{branch.phone ?? '—'}</TableCell>
+                  <TableCell className="font-mono text-[10px]">
+                    {branch.latitude != null && branch.longitude != null
+                      ? `${Number(branch.latitude).toFixed(4)}, ${Number(branch.longitude).toFixed(4)}` : '—'}
+                  </TableCell>
+                  <TableCell><StatusBadge status={branch.is_active ? 'active' : 'inactive'} /></TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-1">
+                      {canManage && <Button variant="ghost" size="sm" onClick={() => openEdit(branch)}>Edit</Button>}
+                      {isBusinessAdmin && <Button variant="ghost" size="sm" onClick={() => setGpsBranch(branch)}>GPS</Button>}
+                      <Button variant="ghost" size="sm" onClick={() => navigate('/staff/shifts')}>Roster</Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+
+      {!summaryQuery.isLoading && !summaryQuery.isError && visible.length > 0 && viewMode === 'cards' && (
         <div className="space-y-2.5">
           {visible.map((branch) => (
             <BranchCard

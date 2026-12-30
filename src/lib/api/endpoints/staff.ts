@@ -269,7 +269,7 @@ export const staffApi = {
   createRole: (input: { name: string; description?: string; permissions: string[] }) =>
     http.post<ApiEnvelope<Role>>('/staff/roles', input),
 
-  activity: (params?: { page?: number; per_page?: number }) =>
+  activity: (params?: { user_id?: number; page?: number; per_page?: number }) =>
     http.get<Paginated<ActivityLog>>('/staff/activity', { params }),
 
   sessions: () => http.get<ApiEnvelope<UserSession[]>>('/staff/sessions'),

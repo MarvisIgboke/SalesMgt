@@ -2,11 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
-  BadgeCheck,
   Bell,
   Building2,
   ClipboardCheck,
-  Clock4,
   Eye,
   FileText,
   ImageIcon,
@@ -28,6 +26,9 @@ import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { Pagination } from '@/components/common/pagination'
 import { StatusBadge } from '@/components/common/status-badge'
+import { ViewSwitch } from '@/components/common/view-switch'
+import { StaffRibbonStats } from '@/features/staff/staff-ribbon-stats'
+import { hrApi } from '@/lib/api/endpoints/hr'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -106,10 +107,13 @@ export function StaffHubPage() {
   const [documentTitle, setDocumentTitle] = useState('')
   const [documentFile, setDocumentFile] = useState<File | null>(null)
   const [previewDoc, setPreviewDoc] = useState<StaffDocument | null>(null)
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
 
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['staff-hub'] })
 
   const dashboard = useQuery({ queryKey: ['staff-hub', 'dashboard'], queryFn: () => staffApi.dashboard() })
+  const attendance = useQuery({ queryKey: ['staff-hub', 'attendance'], queryFn: () => hrApi.attendance({ per_page: 100 }) })
+  const payroll = useQuery({ queryKey: ['staff-hub', 'payroll'], queryFn: () => hrApi.payrollRuns({ per_page: 50 }) })
   const staff = useQuery({
     queryKey: ['staff-hub', 'staff', page, search, role, departmentFilter, sex],
     queryFn: () => staffApi.list({
@@ -330,12 +334,16 @@ export function StaffHubPage() {
       {dashboard.isError && <ErrorState error={dashboard.error} onRetry={() => dashboard.refetch()} />}
       {data && (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <DashStat icon={Users} label="Total staff" value={formatNumber(data.stats.total_staff)} />
-            <DashStat icon={BadgeCheck} label="Active staff" value={formatNumber(data.stats.active_staff)} />
-            <DashStat icon={Clock4} label="On duty" value={formatNumber(data.stats.on_duty)} />
-            <DashStat icon={Building2} label="Departments" value={formatNumber(data.stats.total_departments)} />
-          </div>
+          <StaffRibbonStats
+            loading={dashboard.isLoading || attendance.isLoading || payroll.isLoading}
+            data={{
+              sales: (data.performance ?? []).reduce((s, row) => s + Number(row.sales ?? 0), 0),
+              shifts: (data.performance ?? []).reduce((s, row) => s + Number(row.shifts ?? 0), 0),
+              hours: (attendance.data?.data ?? []).reduce((s, row) => s + Number(row.hours ?? 0), 0),
+              payroll: (payroll.data?.data ?? []).reduce((s, row) => s + Number(row.total_net ?? 0), 0),
+              currency: 'NGN',
+            }}
+          />
 
           <div className="grid gap-3 lg:grid-cols-3">
             <ChartCard title="Staff by department" subtitle="Headcount share"><PieChart data={mixData} /></ChartCard>
@@ -415,6 +423,7 @@ export function StaffHubPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="font-mono text-[10px] uppercase text-muted-foreground">{staff.data?.meta?.total ?? 0} staff</p>
             <div className="flex flex-wrap items-center gap-2">
+              <ViewSwitch value={viewMode} onChange={setViewMode} />
               <Button variant="outline" size="sm" onClick={printList}><Printer className="h-4 w-4" /> Print</Button>
               <Button variant="outline" size="sm" onClick={exportPdf}><FileText className="h-4 w-4" /> PDF</Button>
               <Button variant="outline" size="sm" onClick={() => void exportImage()}><ImageIcon className="h-4 w-4" /> Image</Button>
@@ -427,6 +436,41 @@ export function StaffHubPage() {
           {!staff.isLoading && staffRows.length === 0 && (
             <EmptyState title="No staff found" description="Adjust filters or add a staff member." icon={<Users className="h-6 w-6" />} />
           )}
+          {viewMode === 'table' ? (
+            <div className="staff-print overflow-x-auto rounded-2xl border border-border/80 bg-surface-elevated">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-surface-sunken/70">
+                    <TableHead>Staff</TableHead>
+                    <TableHead>Role</TableHead>
+                    <TableHead>Department</TableHead>
+                    <TableHead>Phone</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {staffRows.map((member) => (
+                    <TableRow key={member.id} className="hover:bg-surface-sunken/40">
+                      <TableCell>
+                        <button type="button" onClick={() => navigate(`/staff/${member.id}`)} className="text-left font-semibold text-primary hover:underline">
+                          {member.name}
+                        </button>
+                        <p className="font-mono text-[10px] text-muted-foreground">{member.email}</p>
+                      </TableCell>
+                      <TableCell>{member.roles.join(', ') || '—'}</TableCell>
+                      <TableCell>{member.department ?? '—'}</TableCell>
+                      <TableCell className="font-mono text-xs">{member.phone ?? '—'}</TableCell>
+                      <TableCell><StatusBadge status={member.is_active ? 'active' : 'inactive'} /></TableCell>
+                      <TableCell className="text-right">
+                        <Button variant="ghost" size="sm" onClick={() => navigate(`/staff/${member.id}`)}>Details</Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          ) : (
           <div className="staff-print grid gap-3 lg:grid-cols-2">
             {staffRows.map((member) => (
               <Card key={member.id}>
@@ -440,7 +484,9 @@ export function StaffHubPage() {
                         </AvatarFallback>
                       </Avatar>
                       <div className="min-w-0">
-                        <p className="font-semibold text-foreground">{member.name}</p>
+                        <button type="button" onClick={() => navigate(`/staff/${member.id}`)} className="text-left font-semibold text-foreground hover:text-primary hover:underline">
+                          {member.name}
+                        </button>
                         <p className="truncate text-xs text-muted-foreground">{member.email} · {member.roles.join(', ') || 'No role'}</p>
                       </div>
                     </div>
@@ -475,9 +521,10 @@ export function StaffHubPage() {
                       label: 'Documents', icon: <FileText className="h-3.5 w-3.5" />,
                       onClick: () => setDrawer({ kind: 'staff-documents', staff: member }),
                     },
-                    { label: 'Attendance', icon: <ClipboardCheck className="h-3.5 w-3.5" />, onClick: () => navigate('/hr') },
-                    { label: 'Payroll', icon: <Wallet className="h-3.5 w-3.5" />, onClick: () => navigate('/hr') },
-                    { label: 'EOD', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => navigate('/staff-eod') },
+                    { label: 'Details', icon: <Eye className="h-3.5 w-3.5" />, onClick: () => navigate(`/staff/${member.id}`) },
+                    { label: 'Attendance', icon: <ClipboardCheck className="h-3.5 w-3.5" />, onClick: () => navigate(`/staff/${member.id}`) },
+                    { label: 'Payroll', icon: <Wallet className="h-3.5 w-3.5" />, onClick: () => navigate(`/staff/${member.id}`) },
+                    { label: 'EOD', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => navigate(`/staff/${member.id}`) },
                     { label: 'Queries', icon: <MessageSquare className="h-3.5 w-3.5" />, onClick: () => setEngagementOpen(true) },
                     {
                       label: 'Department', icon: <Building2 className="h-3.5 w-3.5" />,
@@ -493,6 +540,7 @@ export function StaffHubPage() {
               </Card>
             ))}
           </div>
+          )}
           <Pagination page={page} lastPage={staff.data?.meta?.last_page ?? 1} total={staff.data?.meta?.total} totalLabel="staff" isFetching={staff.isFetching} onPageChange={setPage} />
         </TabsContent>
 
@@ -890,15 +938,6 @@ export function StaffHubPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  )
-}
-
-function DashStat({ icon: Icon, label, value }: { icon: typeof Users; label: string; value: string }) {
-  return (
-    <div className="rounded-2xl border border-border bg-surface-elevated p-3.5">
-      <div className="flex items-center gap-2 text-muted-foreground"><Icon className="h-3.5 w-3.5 text-primary" /><p className="font-mono text-[9px] uppercase tracking-wider">{label}</p></div>
-      <p className="mt-1.5 font-mono text-sm font-bold text-foreground">{value}</p>
     </div>
   )
 }

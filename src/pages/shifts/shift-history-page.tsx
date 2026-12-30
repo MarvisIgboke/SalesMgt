@@ -25,10 +25,14 @@ import { PageHeader } from '@/components/common/page-header'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { StatusBadge } from '@/components/common/status-badge'
+import { ViewSwitch } from '@/components/common/view-switch'
 import { Pagination } from '@/components/common/pagination'
+import { StaffRibbonStats } from '@/features/staff/staff-ribbon-stats'
+import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import {
   Select,
   SelectContent,
@@ -107,6 +111,7 @@ export function ShiftHistoryPage() {
   const { canAny } = usePermissions()
   const navigate = useNavigate()
   const branches = useAppStore((s) => s.branches)
+  const analytics = useStaffAnalytics()
 
   const [scope, setScope] = useState<Scope>('all')
   const [customFrom, setCustomFrom] = useState('')
@@ -115,6 +120,7 @@ export function ShiftHistoryPage() {
   const [bucket, setBucket] = useState<Bucket>('all')
   const [page, setPage] = useState(1)
   const [auditHash, setAuditHash] = useState<string | null>(null)
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
 
   const canView = canAny('shifts.view', 'shifts.operate')
 
@@ -319,6 +325,8 @@ export function ShiftHistoryPage() {
         </span>
       </PageHeader>
 
+      <StaffRibbonStats data={analytics.ribbon} loading={analytics.loading} />
+
       <FilterBar
         scope={scope}
         onScope={setScope}
@@ -363,9 +371,12 @@ export function ShiftHistoryPage() {
             <Layers className="h-4 w-4 text-primary" />
             <h2 className="text-sm font-semibold text-foreground">Shift Audit Journal</h2>
           </div>
-          <span className="rounded-full bg-primary/10 px-2 py-0.5 font-mono text-[10px] text-primary">
-            {filtered.length} Shifts
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="rounded-full bg-primary/10 px-2 py-0.5 font-mono text-[10px] text-primary">
+              {filtered.length} Shifts
+            </span>
+            <ViewSwitch value={viewMode} onChange={setViewMode} />
+          </div>
         </div>
 
         {feedQuery.isLoading && !pageItems.length && (
@@ -384,7 +395,43 @@ export function ShiftHistoryPage() {
           />
         )}
 
-        {pageItems.length > 0 && (
+        {pageItems.length > 0 && viewMode === 'table' && (
+          <div className="overflow-x-auto rounded-2xl border border-border/80 bg-surface-elevated">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-surface-sunken/70">
+                  <TableHead>Reference</TableHead>
+                  <TableHead>Staff</TableHead>
+                  <TableHead>Branch</TableHead>
+                  <TableHead>Opened</TableHead>
+                  <TableHead className="text-right">Expected cash</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {pageItems.map((shift) => (
+                  <TableRow key={shift.id} className="hover:bg-surface-sunken/40">
+                    <TableCell className="font-mono text-xs font-bold text-primary">{shift.reference ?? `SHF-${shift.id}`}</TableCell>
+                    <TableCell>{shift.user_name ?? '—'}</TableCell>
+                    <TableCell>{shift.branch_name ?? '—'}</TableCell>
+                    <TableCell className="font-mono text-[10px]">{formatDateTime(shift.opened_at)}</TableCell>
+                    <TableCell className="text-right font-mono">{formatCurrency(shift.expected_cash)}</TableCell>
+                    <TableCell><StatusBadge status={shift.status} /></TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-1">
+                        <Button variant="ghost" size="sm" onClick={() => navigate(`/staff/shifts/${shift.id}`)}>Open</Button>
+                        <Button variant="ghost" size="sm" onClick={() => printReport(shift)}>Print</Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+
+        {pageItems.length > 0 && viewMode === 'cards' && (
           <div className="flex flex-col gap-3">
             {pageItems.map((shift) => (
               <ShiftAuditCard

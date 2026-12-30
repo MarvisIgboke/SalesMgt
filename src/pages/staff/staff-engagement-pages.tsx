@@ -1,0 +1,280 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CheckCheck, Plus } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { StatusBadge } from '@/components/common/status-badge'
+import { StaffPageShell } from '@/features/staff/staff-page-shell'
+import { StaffDataPanel } from '@/features/staff/staff-data-panel'
+import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
+import { staffApi, type StaffEngagementItem } from '@/lib/api/endpoints/staff'
+import { notificationsApi } from '@/lib/api/endpoints/notifications'
+import { ApiError } from '@/lib/api/errors'
+import { formatDate, formatDateTime } from '@/lib/utils'
+import { toast } from '@/components/ui/sonner'
+
+export function TasksManagementPage() {
+  const queryClient = useQueryClient()
+  const analytics = useStaffAnalytics()
+  const [title, setTitle] = useState('')
+  const [staffId, setStaffId] = useState('')
+  const [description, setDescription] = useState('')
+  const [dueDate, setDueDate] = useState('')
+  const [response, setResponse] = useState<Record<number, string>>({})
+
+  const tasks = useQuery({ queryKey: ['staff', 'engagement', 'tasks'], queryFn: () => staffApi.tasks() })
+  const members = useQuery({ queryKey: ['staff', 'directory'], queryFn: () => staffApi.list({ per_page: 100 }) })
+  const reload = () => void queryClient.invalidateQueries({ queryKey: ['staff'] })
+
+  const create = useMutation({
+    mutationFn: () => staffApi.createTask({ staff_id: Number(staffId), title, description: description || undefined, due_date: dueDate || undefined }),
+    onSuccess: () => { toast.success('Task assigned'); setTitle(''); setDescription(''); setDueDate(''); reload() },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not create task'),
+  })
+  const review = useMutation({
+    mutationFn: ({ id, decision, notes }: { id: number; decision: 'accepted' | 'returned'; notes?: string }) => staffApi.reviewTask(id, decision, notes),
+    onSuccess: () => { toast.success('Task reviewed'); reload() },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not review task'),
+  })
+
+  const rows = tasks.data?.data ?? []
+  return (
+    <StaffPageShell
+      title="Tasks Management"
+      description="Assign, track and review staff tasks."
+      ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
+    >
+      {({ viewMode, setViewMode }) => (
+        <>
+          <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-border/70 bg-surface-elevated p-4">
+            <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Staff</span>
+              <select value={staffId} onChange={(e) => setStaffId(e.target.value)} className="h-9 w-48 rounded-lg border border-input bg-background px-2 text-xs">
+                <option value="">Select staff</option>
+                {(members.data?.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            </div>
+            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Task</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Task title" className="h-9 rounded-lg border border-input bg-background px-3 text-xs" /></div>
+            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Description</span><input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional description" className="h-9 rounded-lg border border-input bg-background px-3 text-xs" /></div>
+            <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Due</span><input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-xs" /></div>
+            <Button size="sm" disabled={!staffId || !title || create.isPending} onClick={() => create.mutate()}><Plus className="h-3.5 w-3.5" /> Assign task</Button>
+          </div>
+
+          <StaffDataPanel
+            title="Staff Tasks"
+            subtitle={`${rows.length} tasks · ${rows.filter((r) => r.status === 'pending' || r.status === 'submitted').length} open`}
+            rows={rows}
+            columns={[
+              { key: 'title', label: 'Task', render: (r) => r.title ?? '—' },
+              { key: 'staff', label: 'Staff', render: (r) => r.staff_name ?? '—' },
+              { key: 'due', label: 'Due', render: (r) => r.due_date ? formatDate(r.due_date) : '—' },
+              { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status ?? 'pending'} /> },
+              { key: 'actions', label: 'Review', align: 'right', render: (r) => r.status === 'submitted' ? (
+                <div className="flex items-center justify-end gap-1">
+                  <input value={response[r.id] ?? ''} onChange={(e) => setResponse((p) => ({ ...p, [r.id]: e.target.value }))} placeholder="Notes" className="h-7 w-24 rounded border border-input bg-background px-1 text-[10px]" />
+                  <Button variant="ghost" size="sm" onClick={() => review.mutate({ id: r.id, decision: 'accepted', notes: response[r.id] })}>Accept</Button>
+                  <Button variant="ghost" size="sm" onClick={() => review.mutate({ id: r.id, decision: 'returned', notes: response[r.id] })}>Return</Button>
+                </div>
+              ) : '—' },
+            ]}
+            cardTitle={(r) => r.title ?? 'Task'}
+            cardSubtitle={(r) => `${r.staff_name ?? 'Staff'}${r.due_date ? ` · due ${formatDate(r.due_date)}` : ''}`}
+            cardMeta={(r) => <StatusBadge status={r.status ?? 'pending'} />}
+            cardFields={(r) => [{ label: 'Description', value: r.description ?? '—' }, { label: 'Report', value: r.report ?? '—' }]}
+            viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
+            loading={tasks.isLoading}
+          />
+        </>
+      )}
+    </StaffPageShell>
+  )
+}
+
+export function QueryManagementPage() {
+  const queryClient = useQueryClient()
+  const analytics = useStaffAnalytics()
+  const [staffId, setStaffId] = useState('')
+  const [title, setTitle] = useState('')
+  const [message, setMessage] = useState('')
+  const [responses, setResponses] = useState<Record<number, string>>({})
+
+  const queries = useQuery({ queryKey: ['staff', 'engagement', 'queries'], queryFn: () => staffApi.queries() })
+  const members = useQuery({ queryKey: ['staff', 'directory'], queryFn: () => staffApi.list({ per_page: 100 }) })
+  const reload = () => void queryClient.invalidateQueries({ queryKey: ['staff'] })
+
+  const create = useMutation({
+    mutationFn: () => staffApi.createQuery({ staff_id: Number(staffId), title, message }),
+    onSuccess: () => { toast.success('Query raised'); setTitle(''); setMessage(''); reload() },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not raise query'),
+  })
+  const respond = useMutation({
+    mutationFn: ({ id, text }: { id: number; text: string }) => staffApi.respondQuery(id, text),
+    onSuccess: () => { toast.success('Response sent'); reload() },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not respond'),
+  })
+
+  const rows = queries.data?.data ?? []
+  return (
+    <StaffPageShell
+      title="Query Management"
+      description="Staff queries and management responses."
+      ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
+    >
+      {({ viewMode, setViewMode }) => (
+        <>
+          <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-border/70 bg-surface-elevated p-4">
+            <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Staff</span>
+              <select value={staffId} onChange={(e) => setStaffId(e.target.value)} className="h-9 w-48 rounded-lg border border-input bg-background px-2 text-xs">
+                <option value="">Select staff</option>
+                {(members.data?.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            </div>
+            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Subject</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Query subject" className="h-9 rounded-lg border border-input bg-background px-3 text-xs" /></div>
+            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Message</span><input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Details" className="h-9 rounded-lg border border-input bg-background px-3 text-xs" /></div>
+            <Button size="sm" disabled={!staffId || !title || !message || create.isPending} onClick={() => create.mutate()}><Plus className="h-3.5 w-3.5" /> Raise query</Button>
+          </div>
+
+          <StaffDataPanel
+            title="Staff Queries"
+            rows={rows}
+            columns={[
+              { key: 'title', label: 'Subject', render: (r) => r.title ?? '—' },
+              { key: 'staff', label: 'Staff', render: (r) => r.staff_name ?? '—' },
+              { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status ?? 'open'} /> },
+              { key: 'message', label: 'Message', render: (r) => r.message ?? '—' },
+              { key: 'response', label: 'Response', render: (r) => r.response ?? '—' },
+              { key: 'actions', label: 'Respond', align: 'right', render: (r) => (
+                <div className="flex items-center justify-end gap-1">
+                  <input value={responses[r.id] ?? ''} onChange={(e) => setResponses((p) => ({ ...p, [r.id]: e.target.value }))} placeholder="Response" className="h-7 w-28 rounded border border-input bg-background px-1 text-[10px]" />
+                  <Button variant="ghost" size="sm" disabled={!responses[r.id] || respond.isPending} onClick={() => respond.mutate({ id: r.id, text: responses[r.id] })}>Send</Button>
+                </div>
+              ) },
+            ]}
+            cardTitle={(r) => r.title ?? 'Query'}
+            cardSubtitle={(r) => `${r.staff_name ?? 'Staff'} · ${r.message ?? ''}`}
+            cardMeta={(r) => <StatusBadge status={r.status ?? 'open'} />}
+            cardFields={(r) => [{ label: 'Response', value: r.response ?? '—' }]}
+            viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
+            loading={queries.isLoading}
+          />
+        </>
+      )}
+    </StaffPageShell>
+  )
+}
+
+export function CommentsManagementPage() {
+  const queryClient = useQueryClient()
+  const analytics = useStaffAnalytics()
+  const [type, setType] = useState('comment')
+  const [title, setTitle] = useState('')
+  const [body, setBody] = useState('')
+  const [responses, setResponses] = useState<Record<number, string>>({})
+
+  const comments = useQuery({ queryKey: ['staff', 'engagement', 'comments'], queryFn: () => staffApi.comments() })
+  const reload = () => void queryClient.invalidateQueries({ queryKey: ['staff'] })
+  const create = useMutation({
+    mutationFn: () => staffApi.createComment({ type, title: title || undefined, body }),
+    onSuccess: () => { toast.success('Comment posted'); setTitle(''); setBody(''); reload() },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not post comment'),
+  })
+  const respond = useMutation({
+    mutationFn: ({ id, text }: { id: number; text: string }) => staffApi.respondComment(id, text),
+    onSuccess: () => { toast.success('Response posted'); reload() },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not respond'),
+  })
+
+  const rows = comments.data?.data ?? []
+  return (
+    <StaffPageShell
+      title="Comments Management"
+      description="Staff comments, feedback and responses."
+      ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
+    >
+      {({ viewMode, setViewMode }) => (
+        <>
+          <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-border/70 bg-surface-elevated p-4">
+            <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Type</span>
+              <select value={type} onChange={(e) => setType(e.target.value)} className="h-9 w-36 rounded-lg border border-input bg-background px-2 text-xs">
+                <option value="comment">Comment</option><option value="suggestion">Suggestion</option><option value="complaint">Complaint</option>
+              </select>
+            </div>
+            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Title</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Optional title" className="h-9 rounded-lg border border-input bg-background px-3 text-xs" /></div>
+            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Body</span><input value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a comment" className="h-9 rounded-lg border border-input bg-background px-3 text-xs" /></div>
+            <Button size="sm" disabled={!body || create.isPending} onClick={() => create.mutate()}><Plus className="h-3.5 w-3.5" /> Post</Button>
+          </div>
+
+          <StaffDataPanel
+            title="Staff Comments"
+            rows={rows}
+            columns={[
+              { key: 'title', label: 'Title', render: (r) => r.title ?? r.body ?? '—' },
+              { key: 'staff', label: 'Staff', render: (r) => r.staff_name ?? '—' },
+              { key: 'type', label: 'Type', render: (r) => r.type ?? '—' },
+              { key: 'date', label: 'Date', render: (r) => r.created_at ? formatDateTime(r.created_at) : '—' },
+              { key: 'response', label: 'Response', render: (r) => r.response ?? '—' },
+              { key: 'actions', label: 'Respond', align: 'right', render: (r) => (
+                <div className="flex items-center justify-end gap-1">
+                  <input value={responses[r.id] ?? ''} onChange={(e) => setResponses((p) => ({ ...p, [r.id]: e.target.value }))} placeholder="Response" className="h-7 w-28 rounded border border-input bg-background px-1 text-[10px]" />
+                  <Button variant="ghost" size="sm" disabled={!responses[r.id] || respond.isPending} onClick={() => respond.mutate({ id: r.id, text: responses[r.id] })}>Send</Button>
+                </div>
+              ) },
+            ]}
+            cardTitle={(r: StaffEngagementItem) => r.title ?? r.body ?? 'Comment'}
+            cardSubtitle={(r) => `${r.staff_name ?? 'Staff'}${r.created_at ? ` · ${formatDateTime(r.created_at)}` : ''}`}
+            cardFields={(r) => [{ label: 'Type', value: r.type ?? '—' }, { label: 'Response', value: r.response ?? '—' }]}
+            viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
+            loading={comments.isLoading}
+          />
+        </>
+      )}
+    </StaffPageShell>
+  )
+}
+
+export function StaffNotificationsPage() {
+  const queryClient = useQueryClient()
+  const analytics = useStaffAnalytics()
+  const notifications = useQuery({ queryKey: ['notifications', 'all'], queryFn: () => notificationsApi.list({ per_page: 100 }) })
+
+  const markRead = useMutation({
+    mutationFn: (id: number) => notificationsApi.markRead(id),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+  })
+  const markAll = useMutation({
+    mutationFn: () => notificationsApi.markAllRead(),
+    onSuccess: () => { toast.success('All notifications marked read'); void queryClient.invalidateQueries({ queryKey: ['notifications'] }) },
+  })
+
+  const rows = notifications.data?.data ?? []
+  return (
+    <StaffPageShell
+      title="Notifications"
+      description="System and staff notifications across the business."
+      ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
+      actions={<Button size="sm" variant="outline" disabled={markAll.isPending} onClick={() => markAll.mutate()}><CheckCheck className="h-3.5 w-3.5" /> Mark all read</Button>}
+    >
+      {({ viewMode, setViewMode }) => (
+        <StaffDataPanel
+          title="Notifications"
+          subtitle={`${rows.filter((r) => !r.is_read).length} unread of ${rows.length}`}
+          rows={rows}
+          columns={[
+            { key: 'title', label: 'Title', render: (r) => r.title },
+            { key: 'category', label: 'Category', render: (r) => <Badge variant="outline">{r.category}</Badge> },
+            { key: 'severity', label: 'Severity', render: (r) => <StatusBadge status={r.severity} /> },
+            { key: 'date', label: 'Date', render: (r) => formatDateTime(r.created_at) },
+            { key: 'status', label: 'Status', render: (r) => (r.is_read ? <Badge variant="secondary">Read</Badge> : <Badge variant="default">New</Badge>) },
+            { key: 'actions', label: 'Action', align: 'right', render: (r) => (!r.is_read ? <Button variant="ghost" size="sm" onClick={() => markRead.mutate(r.id)}>Mark read</Button> : '—') },
+          ]}
+          cardTitle={(r) => r.title}
+          cardSubtitle={(r) => r.body ?? ''}
+          cardMeta={(r) => (r.is_read ? <Badge variant="secondary">Read</Badge> : <Badge variant="default">New</Badge>)}
+          cardFields={(r) => [{ label: 'Category', value: r.category }, { label: 'Severity', value: r.severity }]}
+          cardActions={(r) => (!r.is_read ? <Button variant="ghost" size="sm" onClick={() => markRead.mutate(r.id)}>Mark read</Button> : undefined)}
+          viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
+          loading={notifications.isLoading}
+        />
+      )}
+    </StaffPageShell>
+  )
+}

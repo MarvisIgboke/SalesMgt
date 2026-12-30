@@ -15,6 +15,11 @@ import {
 import { PageHeader } from '@/components/common/page-header'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
+import { ViewSwitch } from '@/components/common/view-switch'
+import { StatusBadge } from '@/components/common/status-badge'
+import { StaffRibbonStats } from '@/features/staff/staff-ribbon-stats'
+import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -48,7 +53,9 @@ export function DepartmentsPage() {
   const queryClient = useQueryClient()
   const { can } = usePermissions()
   const canManage = can('departments.manage')
+  const analytics = useStaffAnalytics()
 
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
   const [search, setSearch] = useState('')
   const [editing, setEditing] = useState<Department | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -112,6 +119,8 @@ export function DepartmentsPage() {
         </Button>
       </PageHeader>
 
+      <StaffRibbonStats data={analytics.ribbon} loading={analytics.loading} />
+
       <div className="grid grid-cols-3 gap-2.5">
         <SummaryTile label="Departments" value={formatNumber(departments.length)} icon={<Layers className="h-4 w-4" />} tone="bg-primary/10 text-primary" />
         <SummaryTile label="Staff Assigned" value={formatNumber(totals.staff)} icon={<Users className="h-4 w-4" />} tone="bg-secondary/15 text-secondary" />
@@ -143,9 +152,12 @@ export function DepartmentsPage() {
         <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
           Department Registry
         </span>
-        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-          {formatNumber(visible.length)} of {formatNumber(departments.length)}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            {formatNumber(visible.length)} of {formatNumber(departments.length)}
+          </span>
+          <ViewSwitch value={viewMode} onChange={setViewMode} />
+        </div>
       </div>
 
       {query.isLoading && <RegistrySkeleton />}
@@ -173,7 +185,45 @@ export function DepartmentsPage() {
         />
       )}
 
-      {!query.isLoading && !query.isError && visible.length > 0 && (
+      {!query.isLoading && !query.isError && visible.length > 0 && viewMode === 'table' && (
+        <div className="overflow-x-auto rounded-2xl border border-border/80 bg-surface-elevated">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-surface-sunken/70">
+                <TableHead>Name</TableHead>
+                <TableHead>Code</TableHead>
+                <TableHead>Description</TableHead>
+                <TableHead className="text-right">Staff</TableHead>
+                <TableHead className="text-right">Products</TableHead>
+                <TableHead>Status</TableHead>
+                {canManage && <TableHead className="text-right">Actions</TableHead>}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visible.map((department) => (
+                <TableRow key={department.id} className="hover:bg-surface-sunken/40">
+                  <TableCell className="font-semibold">{department.name}</TableCell>
+                  <TableCell className="font-mono text-xs">{department.code}</TableCell>
+                  <TableCell className="max-w-56 truncate text-xs">{department.description ?? '—'}</TableCell>
+                  <TableCell className="text-right font-mono">{formatNumber(department.staff_count ?? 0)}</TableCell>
+                  <TableCell className="text-right font-mono">{formatNumber(department.products_count ?? 0)}</TableCell>
+                  <TableCell><StatusBadge status={department.is_active ? 'active' : 'inactive'} /></TableCell>
+                  {canManage && (
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-1">
+                        <Button variant="ghost" size="sm" onClick={() => openEdit(department)}>Edit</Button>
+                        <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setDeleting(department)}>Delete</Button>
+                      </div>
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+
+      {!query.isLoading && !query.isError && visible.length > 0 && viewMode === 'cards' && (
         <div className="space-y-2.5">
           {visible.map((department) => (
             <DepartmentCard

@@ -322,6 +322,10 @@ class ShiftController extends Controller
             ->with(['branch', 'user', 'closedBy'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
             ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->integer('branch_id')))
+            ->when($request->filled('user_id'), function ($q) use ($request) {
+                $id = (int) $request->integer('user_id');
+                $q->where(fn ($inner) => $inner->where('user_id', $id)->orWhereJsonContains('assigned_user_ids', $id));
+            })
             ->orderByDesc('id')
             ->paginate($this->perPage($request));
 
