@@ -89,6 +89,7 @@ export interface StaffEngagementItem {
   message?: string | null
   description?: string | null
   report?: string | null
+  review_notes?: string | null
   status?: string
   type?: string
   response?: string | null
@@ -317,10 +318,10 @@ export const staffApi = {
   submitTask: (id: number, report: string, files: File[]) => {
     const form = new FormData()
     form.append('report', report)
-    files.forEach((file) => form.append('evidences[]', file))
+    files.forEach((file) => form.append('documents[]', file))
     return http.post<ApiEnvelope<StaffEngagementItem>>(`/staff/engagement/tasks/${id}/submit`, form)
   },
-  reviewTask: (id: number, decision: 'accepted' | 'returned', notes?: string) =>
+  reviewTask: (id: number, decision: 'completed' | 'returned', notes?: string) =>
     http.post<ApiEnvelope<StaffEngagementItem>>(`/staff/engagement/tasks/${id}/review`, { decision, notes }),
 
   comments: () => http.get<ApiEnvelope<StaffEngagementItem[]>>('/staff/engagement/comments'),

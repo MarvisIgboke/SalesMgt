@@ -10,6 +10,8 @@ import { StaffPageShell } from '@/features/staff/staff-page-shell'
 import { StaffDataPanel } from '@/features/staff/staff-data-panel'
 import { EngagementDocumentPicker, EngagementDocumentList } from '@/features/staff/engagement-document-picker'
 import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
+import { usePermissions } from '@/lib/use-permissions'
+import { useAuthStore } from '@/stores/auth'
 import { staffApi, type StaffEngagementItem } from '@/lib/api/endpoints/staff'
 import { notificationsApi } from '@/lib/api/endpoints/notifications'
 import { ApiError } from '@/lib/api/errors'
@@ -26,10 +28,17 @@ export function TasksManagementPage() {
   const [response, setResponse] = useState<Record<number, string>>({})
   const [docs, setDocs] = useState<File[]>([])
   const [taskModalOpen, setTaskModalOpen] = useState(false)
+  const [submitTaskId, setSubmitTaskId] = useState<number | null>(null)
+  const [submitReport, setSubmitReport] = useState('')
+  const [submitDocs, setSubmitDocs] = useState<File[]>([])
+  const { can, canAny } = usePermissions()
+  const currentUserId = useAuthStore((s) => s.session?.user.id)
+  const canComplete = can('staff.edit')
+  const canAssign = canAny('staff.edit', 'staff.view', 'store.manage')
 
   const tasks = useQuery({ queryKey: ['staff', 'engagement', 'tasks'], queryFn: () => staffApi.tasks() })
-  const members = useQuery({ queryKey: ['staff', 'directory'], queryFn: () => staffApi.list({ per_page: 100 }) })
-  const staffSummary = useQuery({ queryKey: ['staff', 'summary'], queryFn: () => staffApi.summary() })
+  const members = useQuery({ queryKey: ['staff', 'directory'], queryFn: () => staffApi.list({ per_page: 100 }), enabled: canAssign })
+  const staffSummary = useQuery({ queryKey: ['staff', 'summary'], queryFn: () => staffApi.summary(), enabled: canAssign })
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['staff'] })
 
   const create = useMutation({
@@ -42,13 +51,23 @@ export function TasksManagementPage() {
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not create task'),
   })
+  const submitEvidence = useMutation({
+    mutationFn: () => staffApi.submitTask(submitTaskId!, submitReport, submitDocs),
+    onSuccess: () => {
+      toast.success('Report and evidence submitted for admin review')
+      setSubmitTaskId(null); setSubmitReport(''); setSubmitDocs([])
+      reload()
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not submit task evidence'),
+  })
   const review = useMutation({
-    mutationFn: ({ id, decision, notes }: { id: number; decision: 'accepted' | 'returned'; notes?: string }) => staffApi.reviewTask(id, decision, notes),
-    onSuccess: () => { toast.success('Task reviewed'); reload() },
+    mutationFn: ({ id, decision, notes }: { id: number; decision: 'completed' | 'returned'; notes?: string }) => staffApi.reviewTask(id, decision, notes),
+    onSuccess: (res) => { toast.success(res.data.status === 'completed' ? 'Task marked completed' : 'Task returned for revision'); reload() },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not review task'),
   })
 
   const rows = tasks.data?.data ?? []
+  const submitTaskRow = rows.find((r) => r.id === submitTaskId)
   const completedCount = rows.filter((r) => ['accepted', 'completed'].includes(r.status ?? '')).length
   const openCount = rows.length - completedCount
   const staffCount = staffSummary.data?.data.staff.total ?? (members.data?.data.length ?? 0)
@@ -58,6 +77,43 @@ export function TasksManagementPage() {
     { label: 'Total Open Tasks', value: formatNumber(openCount), hint: 'Assigned, submitted or returned', icon: CheckCheck, tone: 'text-warning' },
     { label: 'Total Staffs', value: formatNumber(staffCount), hint: 'Workforce profiles', icon: Users, tone: 'text-info' },
   ]
+
+  const taskRowActions = (r: StaffEngagementItem) => {
+    const status = r.status ?? ''
+    const isMine = r.staff_id === currentUserId
+    const showSubmit = isMine && ['assigned', 'returned'].includes(status)
+    const showReview = canComplete && status === 'submitted'
+    if (!showSubmit && !showReview) return <span className="text-xs text-muted-foreground">—</span>
+    return (
+      <div className="flex flex-wrap items-center justify-end gap-1">
+        {showSubmit && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => { setSubmitTaskId(r.id); setSubmitReport(r.report ?? ''); setSubmitDocs([]) }}
+          >
+            <ClipboardList className="h-3.5 w-3.5" /> Submit report
+          </Button>
+        )}
+        {showReview && (
+          <>
+            <input
+              value={response[r.id] ?? ''}
+              onChange={(e) => setResponse((p) => ({ ...p, [r.id]: e.target.value }))}
+              placeholder="Review notes"
+              className="h-7 w-28 rounded border border-input bg-background px-2 text-[10px]"
+            />
+            <Button size="sm" disabled={review.isPending} onClick={() => review.mutate({ id: r.id, decision: 'completed', notes: response[r.id] })}>
+              <CheckCircle2 className="h-3.5 w-3.5" /> Mark completed
+            </Button>
+            <Button variant="ghost" size="sm" disabled={review.isPending} onClick={() => review.mutate({ id: r.id, decision: 'returned', notes: response[r.id] })}>
+              Return
+            </Button>
+          </>
+        )}
+      </div>
+    )
+  }
 
   return (
     <>
@@ -79,7 +135,7 @@ export function TasksManagementPage() {
           ))}
         </div>
       }
-      actions={<Button size="sm" onClick={() => setTaskModalOpen(true)}><Plus className="h-3.5 w-3.5" /> New task</Button>}
+      actions={canAssign ? <Button size="sm" onClick={() => setTaskModalOpen(true)}><Plus className="h-3.5 w-3.5" /> New task</Button> : undefined}
     >
       {({ viewMode, setViewMode }) => (
         <>
@@ -92,13 +148,13 @@ export function TasksManagementPage() {
               { key: 'staff', label: 'Staff', render: (r) => r.staff_name ?? '—' },
               { key: 'due', label: 'Due', render: (r) => r.due_date ? formatDate(r.due_date) : '—' },
               { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status ?? 'pending'} /> },
-              { key: 'actions', label: 'Review', align: 'right', render: (r) => r.status === 'submitted' ? (
-                <div className="flex items-center justify-end gap-1">
-                  <input value={response[r.id] ?? ''} onChange={(e) => setResponse((p) => ({ ...p, [r.id]: e.target.value }))} placeholder="Notes" className="h-7 w-24 rounded border border-input bg-background px-1 text-[10px]" />
-                  <Button variant="ghost" size="sm" onClick={() => review.mutate({ id: r.id, decision: 'accepted', notes: response[r.id] })}>Accept</Button>
-                  <Button variant="ghost" size="sm" onClick={() => review.mutate({ id: r.id, decision: 'returned', notes: response[r.id] })}>Return</Button>
+              { key: 'evidence', label: 'Report / Evidence', render: (r) => (
+                <div className="max-w-64 space-y-1">
+                  <p className="truncate text-xs">{r.report ?? '—'}</p>
+                  <EngagementDocumentList documents={r.documents} />
                 </div>
-              ) : '—' },
+              ) },
+              { key: 'actions', label: 'Actions', align: 'right', render: (r) => taskRowActions(r) },
             ]}
             cardTitle={(r) => r.title ?? 'Task'}
             cardSubtitle={(r) => `${r.staff_name ?? 'Staff'}${r.due_date ? ` · due ${formatDate(r.due_date)}` : ''}`}
@@ -106,8 +162,10 @@ export function TasksManagementPage() {
             cardFields={(r) => [
               { label: 'Description', value: r.description ?? '—' },
               { label: 'Report', value: r.report ?? '—' },
-              ...(r.documents?.length ? [{ label: 'Documents', value: <EngagementDocumentList documents={r.documents} /> }] : []),
+              ...(r.documents?.length ? [{ label: 'Evidence', value: <EngagementDocumentList documents={r.documents} /> }] : []),
+              ...(r.review_notes ? [{ label: 'Review note', value: r.review_notes }] : []),
             ]}
+            cardActions={(r) => taskRowActions(r)}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={tasks.isLoading}
           />
@@ -148,6 +206,51 @@ export function TasksManagementPage() {
               <Button variant="outline" size="sm" onClick={() => setTaskModalOpen(false)}>Cancel</Button>
               <Button size="sm" disabled={!staffId || !title || create.isPending} onClick={() => create.mutate()}>
                 <Plus className="h-3.5 w-3.5" /> Assign task
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={submitTaskId !== null} onOpenChange={(open) => { if (!open) { setSubmitTaskId(null); setSubmitReport(''); setSubmitDocs([]) } }}>
+        <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+          <DialogHeader className="flex-row items-center justify-between">
+            <DialogTitle>Submit task report</DialogTitle>
+            <button type="button" aria-label="Close" onClick={() => { setSubmitTaskId(null); setSubmitReport(''); setSubmitDocs([]) }} className="text-muted-foreground hover:text-foreground">
+              <X className="h-4 w-4" />
+            </button>
+          </DialogHeader>
+          <div className="grid gap-3 py-2">
+            {submitTaskRow && (
+              <div className="rounded-xl border border-border/70 bg-surface-sunken/50 px-3 py-2">
+                <p className="text-sm font-semibold">{submitTaskRow.title}</p>
+                {submitTaskRow.description && <p className="mt-1 text-xs text-muted-foreground">{submitTaskRow.description}</p>}
+                {submitTaskRow.review_notes && <p className="mt-1 text-xs text-warning">Review note: {submitTaskRow.review_notes}</p>}
+              </div>
+            )}
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase text-muted-foreground">Completion report</span>
+              <Textarea
+                value={submitReport}
+                onChange={(e) => setSubmitReport(e.target.value)}
+                placeholder="Describe how the task was completed..."
+                rows={5}
+              />
+            </div>
+            {submitTaskRow?.documents?.length ? (
+              <div className="grid gap-1.5">
+                <span className="font-mono text-[9px] uppercase text-muted-foreground">Previously submitted evidence</span>
+                <EngagementDocumentList documents={submitTaskRow.documents} />
+              </div>
+            ) : null}
+            <div className="grid gap-1.5">
+              <span className="font-mono text-[9px] uppercase text-muted-foreground">Evidence documents</span>
+              <EngagementDocumentPicker files={submitDocs} onChange={setSubmitDocs} />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" size="sm" onClick={() => { setSubmitTaskId(null); setSubmitReport(''); setSubmitDocs([]) }}>Cancel</Button>
+              <Button size="sm" disabled={!submitReport.trim() || submitDocs.length === 0 || submitEvidence.isPending} onClick={() => submitEvidence.mutate()}>
+                <CheckCircle2 className="h-3.5 w-3.5" /> Submit for review
               </Button>
             </div>
           </div>

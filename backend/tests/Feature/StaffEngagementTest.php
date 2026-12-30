@@ -119,16 +119,40 @@ class StaffEngagementTest extends TestCase
                 'staff_id' => $staff->id, 'title' => 'Count stock', 'description' => 'Count aisle A.',
             ])->assertOk()->json('data.id');
 
+        // Business admin cannot complete a task before evidence is submitted.
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/staff/engagement/tasks/{$taskId}/review", ['decision' => 'completed'])
+            ->assertStatus(422);
+
+        // Assigned staff must provide a report and evidence documents.
+        $this->actingAs($staff, 'sanctum')->withHeaders($headers)
+            ->post("/api/v1/staff/engagement/tasks/{$taskId}/submit", [])
+            ->assertStatus(422);
+
         $this->actingAs($staff, 'sanctum')->withHeaders($headers)
             ->post("/api/v1/staff/engagement/tasks/{$taskId}/submit", [
                 'report' => 'Counted 120 units.',
-                'evidences' => [UploadedFile::fake()->image('count.png')],
-            ])->assertOk()->assertJsonPath('data.status', 'submitted');
+                'documents' => [UploadedFile::fake()->image('count.png')],
+            ])->assertOk()
+            ->assertJsonPath('data.status', 'submitted')
+            ->assertJsonPath('data.report', 'Counted 120 units.')
+            ->assertJsonCount(1, 'data.documents');
+
+        // Admin sees the submitted report and evidence before deciding.
+        $tasks = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/staff/engagement/tasks')->assertOk()->json('data');
+        $this->assertSame('Counted 120 units.', $tasks[0]['report']);
+        $this->assertCount(1, $tasks[0]['documents']);
+
+        // Assigned staff cannot mark the task completed.
+        $this->actingAs($staff, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/staff/engagement/tasks/{$taskId}/review", ['decision' => 'completed'])
+            ->assertStatus(403);
 
         $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->postJson("/api/v1/staff/engagement/tasks/{$taskId}/review", [
-                'decision' => 'accepted', 'notes' => 'Well done.',
-            ])->assertOk()->assertJsonPath('data.status', 'accepted');
+                'decision' => 'completed', 'notes' => 'Well done.',
+            ])->assertOk()->assertJsonPath('data.status', 'completed');
 
         $this->actingAs($staff, 'sanctum')->withHeaders($headers)
             ->postJson('/api/v1/staff/engagement/comments', [

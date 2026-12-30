@@ -200,9 +200,12 @@ class StaffEngagementController extends Controller
     {
         $record = StaffTask::query()->findOrFail($task);
         abort_unless($record->staff_id === $request->user()->id || $request->user()->can('staff.edit'), 403);
+        abort_unless(in_array($record->status, ['assigned', 'returned'], true), 422, 'Only assigned or returned tasks can be submitted.');
 
         $data = $request->validate([
-            'report' => ['nullable', 'string', 'max:4000'],
+            'report' => ['required', 'string', 'max:4000'],
+            'documents' => ['required', 'array', 'min:1', 'max:5'],
+            'documents.*' => ['file', 'mimes:jpg,jpeg,png,webp,gif,pdf,xls,xlsx,csv', 'max:10240'],
             'evidences' => ['nullable', 'array', 'max:5'],
             'evidences.*' => ['file', 'image', 'max:4096'],
         ]);
@@ -221,33 +224,41 @@ class StaffEngagementController extends Controller
                     'original_name' => $file->getClientOriginalName(),
                 ]);
             }
+            $this->storeDocuments($request, $record);
             $record->forceFill([
                 'status' => 'submitted',
-                'report' => $data['report'] ?? $record->report,
+                'report' => $data['report'],
                 'submitted_at' => now(),
             ])->save();
 
-            return $record->load('evidences')->present(true);
-        }), 'Task submitted.');
+            return $record->load(['evidences', 'documents'])->present(true);
+        }), 'Task submitted for review.');
     }
 
     public function reviewTask(Request $request, int $task)
     {
-        $this->manage($request);
+        // Only the business admin (or staff explicitly delegated staff.edit) can complete a task.
+        abort_unless($request->user()->can('staff.edit'), 403);
         $data = $request->validate([
-            'decision' => ['required', 'in:accepted,returned'],
+            'decision' => ['required', 'in:completed,accepted,returned'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
-        $record = StaffTask::query()->findOrFail($task);
+        $record = StaffTask::query()->with('documents')->findOrFail($task);
+        abort_unless($record->status === 'submitted', 422, 'The assigned staff must submit a report and evidence documents first.');
+        if (in_array($data['decision'], ['completed', 'accepted'], true) && $record->documents()->count() === 0) {
+            abort(422, 'Evidence documents are required before marking a task completed.');
+        }
+
+        $status = $data['decision'] === 'returned' ? 'returned' : 'completed';
         $record->forceFill([
-            'status' => $data['decision'],
+            'status' => $status,
             'review_notes' => $data['notes'] ?? null,
             'reviewed_by' => $request->user()->id,
             'reviewed_at' => now(),
         ])->save();
-        AuditLog::record('staff.task_reviewed', 'staff_task', (int) $record->id, ['decision' => $data['decision']]);
+        AuditLog::record('staff.task_reviewed', 'staff_task', (int) $record->id, ['decision' => $status]);
 
-        return ApiResponse::success($record->present(), 'Task reviewed.');
+        return ApiResponse::success($record->present(true), $status === 'completed' ? 'Task completed.' : 'Task returned for revision.');
     }
 
     public function comments(Request $request)

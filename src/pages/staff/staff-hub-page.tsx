@@ -60,6 +60,7 @@ import {
   staffListLines,
 } from '@/features/accounting/accounting-document'
 import { usePermissions } from '@/lib/use-permissions'
+import { useAuthStore } from '@/stores/auth'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
 import { formatCurrency, formatDateTime, formatNumber } from '@/lib/utils'
@@ -83,9 +84,12 @@ type Drawer =
 export function StaffHubPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { canAny } = usePermissions()
+  const { can, canAny } = usePermissions()
+  const currentUserId = useAuthStore((s) => s.session?.user.id)
   const canEdit = canAny('staff.edit', 'staff.create')
   const canManageDept = canAny('departments.manage')
+  const canComplete = can('staff.edit')
+  const canAssignTask = canAny('staff.edit', 'staff.view', 'store.manage')
 
   const [search, setSearch] = useState('')
   const [role, setRole] = useState('')
@@ -106,6 +110,7 @@ export function StaffHubPage() {
   const [commentForm, setCommentForm] = useState({ type: 'comment', title: '', body: '' })
   const [taskReport, setTaskReport] = useState('')
   const [taskFiles, setTaskFiles] = useState<File[]>([])
+  const [reviewNotes, setReviewNotes] = useState<Record<number, string>>({})
   const [documentTitle, setDocumentTitle] = useState('')
   const [documentFile, setDocumentFile] = useState<File | null>(null)
   const [previewDoc, setPreviewDoc] = useState<StaffDocument | null>(null)
@@ -278,12 +283,12 @@ export function StaffHubPage() {
   })
   const submitTask = useMutation({
     mutationFn: (id: number) => staffApi.submitTask(id, taskReport, taskFiles),
-    onSuccess: () => { toast.success('Task submitted'); setTaskReport(''); setTaskFiles([]); reload() },
+    onSuccess: () => { toast.success('Report and evidence submitted for admin review'); setTaskReport(''); setTaskFiles([]); reload() },
     onError,
   })
   const reviewTask = useMutation({
-    mutationFn: ({ id, decision }: { id: number; decision: 'accepted' | 'returned' }) => staffApi.reviewTask(id, decision),
-    onSuccess: () => { toast.success('Task reviewed'); reload() },
+    mutationFn: ({ id, decision, notes }: { id: number; decision: 'completed' | 'returned'; notes?: string }) => staffApi.reviewTask(id, decision, notes),
+    onSuccess: (res) => { toast.success(res.data.status === 'completed' ? 'Task marked completed' : 'Task returned for revision'); reload() },
     onError,
   })
   const createComment = useMutation({
@@ -313,7 +318,7 @@ export function StaffHubPage() {
     })),
     ...(tasks.data?.data ?? []).map((item) => ({
       id: `task-${item.id}`, kind: 'Task', title: item.title ?? 'Task',
-      body: item.description ?? item.report ?? '', who: item.staff_name ?? '', status: item.status ?? 'assigned', date: item.created_at ?? '', documents: item.documents,
+      body: [item.description, item.report ? `Report: ${item.report}` : null].filter(Boolean).join(' · '), who: item.staff_name ?? '', status: item.status ?? 'assigned', date: item.created_at ?? '', documents: item.documents,
     })),
     ...(comments.data?.data ?? []).map((item) => ({
       id: `comment-${item.id}`, kind: 'Comment', title: item.title ?? item.body ?? 'Comment',
@@ -997,34 +1002,59 @@ export function StaffHubPage() {
               ))}
             </TabsContent>
             <TabsContent value="tasks" className="space-y-3">
-              <div className="grid gap-2">
-                <Select value={taskForm.staff_id || 'none'} onValueChange={(value) => setTaskForm({ ...taskForm, staff_id: value === 'none' ? '' : value })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="none">Select staff</SelectItem>{staffRows.map((member) => <SelectItem key={member.id} value={String(member.id)}>{member.name}</SelectItem>)}</SelectContent>
-                </Select>
-                <Input value={taskForm.title} onChange={(event) => setTaskForm({ ...taskForm, title: event.target.value })} placeholder="Task title" />
-                <Textarea value={taskForm.description} onChange={(event) => setTaskForm({ ...taskForm, description: event.target.value })} placeholder="Description" rows={3} />
-                <Input type="date" value={taskForm.due_date} onChange={(event) => setTaskForm({ ...taskForm, due_date: event.target.value })} />
-                <EngagementDocumentPicker files={engagementDocs} onChange={setEngagementDocs} />
-                <Button loading={createTask.isPending} onClick={() => createTask.mutate()}>Assign task</Button>
-              </div>
-              {(tasks.data?.data ?? []).map((item) => (
-                <div key={item.id} className="space-y-2 rounded-lg border p-2 text-sm">
-                  <div className="flex justify-between"><strong>{item.title}</strong><StatusBadge status={item.status ?? 'assigned'} /></div>
-                  <p className="text-muted-foreground">{item.staff_name} · {item.description}</p>
-                  <EngagementDocumentList documents={item.documents} />
-                  {item.report && <p className="text-xs">Report: {item.report}</p>}
-                  {item.status === 'submitted' && (
-                    <div className="flex flex-wrap gap-2">
-                      <Input value={taskReport} onChange={(event) => setTaskReport(event.target.value)} placeholder="Review note" className="h-8 flex-1" />
-                      <Input type="file" accept="image/*" multiple onChange={(event) => setTaskFiles(Array.from(event.target.files ?? []))} className="h-8 w-48" />
-                      <Button size="sm" loading={submitTask.isPending} onClick={() => submitTask.mutate(item.id)}>Submit evidence</Button>
-                      <Button size="sm" variant="outline" loading={reviewTask.isPending} onClick={() => reviewTask.mutate({ id: item.id, decision: 'accepted' })}>Accept</Button>
-                      <Button size="sm" variant="destructive" loading={reviewTask.isPending} onClick={() => reviewTask.mutate({ id: item.id, decision: 'returned' })}>Return</Button>
-                    </div>
-                  )}
+              {canAssignTask && (
+                <div className="grid gap-2">
+                  <Select value={taskForm.staff_id || 'none'} onValueChange={(value) => setTaskForm({ ...taskForm, staff_id: value === 'none' ? '' : value })}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="none">Select staff</SelectItem>{staffRows.map((member) => <SelectItem key={member.id} value={String(member.id)}>{member.name}</SelectItem>)}</SelectContent>
+                  </Select>
+                  <Input value={taskForm.title} onChange={(event) => setTaskForm({ ...taskForm, title: event.target.value })} placeholder="Task title" />
+                  <Textarea value={taskForm.description} onChange={(event) => setTaskForm({ ...taskForm, description: event.target.value })} placeholder="Description" rows={3} />
+                  <Input type="date" value={taskForm.due_date} onChange={(event) => setTaskForm({ ...taskForm, due_date: event.target.value })} />
+                  <EngagementDocumentPicker files={engagementDocs} onChange={setEngagementDocs} />
+                  <Button loading={createTask.isPending} onClick={() => createTask.mutate()}>Assign task</Button>
                 </div>
-              ))}
+              )}
+              {(tasks.data?.data ?? []).map((item) => {
+                const status = item.status ?? 'assigned'
+                const showSubmit = item.staff_id === currentUserId && ['assigned', 'returned'].includes(status)
+                const showReview = canComplete && status === 'submitted'
+                return (
+                  <div key={item.id} className="space-y-2 rounded-lg border p-2 text-sm">
+                    <div className="flex justify-between"><strong>{item.title}</strong><StatusBadge status={status} /></div>
+                    <p className="text-muted-foreground">{item.staff_name} · {item.description}</p>
+                    {item.report && (
+                      <div className="rounded-lg bg-surface-sunken/50 px-2.5 py-2">
+                        <span className="font-mono text-[9px] uppercase text-muted-foreground">Submitted report</span>
+                        <p className="mt-0.5 text-xs">{item.report}</p>
+                      </div>
+                    )}
+                    {item.documents?.length ? (
+                      <div className="grid gap-1.5">
+                        <span className="font-mono text-[9px] uppercase text-muted-foreground">Evidence documents</span>
+                        <EngagementDocumentList documents={item.documents} />
+                      </div>
+                    ) : null}
+                    {item.review_notes && <p className="text-xs text-warning">Review note: {item.review_notes}</p>}
+                    {showSubmit && (
+                      <div className="grid gap-2 rounded-lg border border-dashed p-2">
+                        <Textarea value={taskReport} onChange={(event) => setTaskReport(event.target.value)} placeholder="Completion report" rows={2} />
+                        <EngagementDocumentPicker files={taskFiles} onChange={setTaskFiles} />
+                        <Button size="sm" disabled={!taskReport.trim() || taskFiles.length === 0} loading={submitTask.isPending} onClick={() => submitTask.mutate(item.id)}>
+                          Submit report & evidence
+                        </Button>
+                      </div>
+                    )}
+                    {showReview && (
+                      <div className="flex flex-wrap gap-2">
+                        <Input value={reviewNotes[item.id] ?? ''} onChange={(event) => setReviewNotes((p) => ({ ...p, [item.id]: event.target.value }))} placeholder="Review note" className="h-8 flex-1" />
+                        <Button size="sm" loading={reviewTask.isPending} onClick={() => reviewTask.mutate({ id: item.id, decision: 'completed', notes: reviewNotes[item.id] })}>Mark completed</Button>
+                        <Button size="sm" variant="destructive" loading={reviewTask.isPending} onClick={() => reviewTask.mutate({ id: item.id, decision: 'returned', notes: reviewNotes[item.id] })}>Return</Button>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
             </TabsContent>
             <TabsContent value="comments" className="space-y-3">
               <div className="grid gap-2">
