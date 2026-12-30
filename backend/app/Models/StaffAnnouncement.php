@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Support\BelongsToBusiness;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 class StaffAnnouncement extends Model
 {
@@ -30,10 +31,16 @@ class StaffAnnouncement extends Model
         return $this->belongsTo(Department::class);
     }
 
+    public function documents(): MorphMany
+    {
+        return $this->morphMany(StaffEngagementDocument::class, 'attachable');
+    }
+
     public function present(): array
     {
         return [
             'id' => (int) $this->id,
+            'documents' => $this->documents->map(fn (StaffEngagementDocument $d) => $d->present())->all(),
             'title' => $this->title,
             'body' => $this->body,
             'audience' => $this->audience,

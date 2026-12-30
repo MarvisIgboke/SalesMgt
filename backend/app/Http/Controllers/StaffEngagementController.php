@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Models\StaffAnnouncement;
+use App\Models\StaffEngagementDocument;
 use App\Models\StaffComment;
 use App\Models\StaffQuery;
 use App\Models\StaffTask;
@@ -11,6 +12,7 @@ use App\Models\StaffTaskEvidence;
 use App\Models\User;
 use App\Support\ApiResponse;
 use App\Support\TenantContext;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +24,32 @@ class StaffEngagementController extends Controller
         abort_unless($request->user()->canAny(['staff.edit', 'staff.view', 'store.manage']), 403);
     }
 
+    /** @return array<string, array<int, string>> */
+    private function documentRules(): array
+    {
+        return [
+            'documents' => ['nullable', 'array', 'max:5'],
+            'documents.*' => ['file', 'mimes:jpg,jpeg,png,webp,gif,pdf,xls,xlsx,csv', 'max:10240'],
+        ];
+    }
+
+    private function storeDocuments(Request $request, Model $record): void
+    {
+        foreach ($request->file('documents', []) as $file) {
+            /** @var UploadedFile $file */
+            StaffEngagementDocument::create([
+                'business_id' => TenantContext::businessId(),
+                'attachable_type' => $record->getMorphClass(),
+                'attachable_id' => (int) $record->id,
+                'path' => '/storage/'.$file->store('staff-engagement', 'public'),
+                'original_name' => $file->getClientOriginalName(),
+                'mime' => $file->getMimeType(),
+                'size' => $file->getSize(),
+                'uploaded_by' => $request->user()->id,
+            ]);
+        }
+    }
+
     public function announcements(Request $request)
     {
         $user = $request->user();
@@ -29,6 +57,7 @@ class StaffEngagementController extends Controller
 
         return ApiResponse::success(
             StaffAnnouncement::query()
+                ->with('documents')
                 ->where('business_id', TenantContext::businessId())
                 ->where(function ($q) use ($user, $branchIds) {
                     $q->where('audience', 'all');
@@ -55,6 +84,7 @@ class StaffEngagementController extends Controller
             'audience' => ['required', 'in:all,branch,department'],
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],
+            ...$this->documentRules(),
         ]);
 
         $record = StaffAnnouncement::create([
@@ -67,6 +97,7 @@ class StaffEngagementController extends Controller
             'created_by' => $request->user()->id,
             'published_at' => now(),
         ]);
+        $this->storeDocuments($request, $record);
         AuditLog::record('staff.announcement_posted', 'staff_announcement', (int) $record->id, []);
 
         return ApiResponse::success($record->present(), 'Announcement posted.');
@@ -75,7 +106,7 @@ class StaffEngagementController extends Controller
     public function queries(Request $request)
     {
         $user = $request->user();
-        $query = StaffQuery::query()->where('business_id', TenantContext::businessId());
+        $query = StaffQuery::query()->with('documents')->where('business_id', TenantContext::businessId());
         if (! $user->canAny(['staff.edit', 'store.manage'])) {
             $query->where('staff_id', $user->id);
         }
@@ -93,6 +124,7 @@ class StaffEngagementController extends Controller
             'staff_id' => ['required', 'integer', 'exists:users,id'],
             'title' => ['required', 'string', 'max:150'],
             'message' => ['required', 'string', 'max:4000'],
+            ...$this->documentRules(),
         ]);
 
         $record = StaffQuery::create([
@@ -103,6 +135,7 @@ class StaffEngagementController extends Controller
             'status' => 'open',
             'created_by' => $request->user()->id,
         ]);
+        $this->storeDocuments($request, $record);
         AuditLog::record('staff.query_issued', 'staff_query', (int) $record->id, []);
 
         return ApiResponse::success($record->present(), 'Query issued.');
@@ -132,7 +165,7 @@ class StaffEngagementController extends Controller
         }
 
         return ApiResponse::success(
-            $query->with(['staff', 'evidences'])->orderByDesc('id')->get()
+            $query->with(['staff', 'evidences', 'documents'])->orderByDesc('id')->get()
                 ->map(fn (StaffTask $t) => $t->present(true))->all()
         );
     }
@@ -145,6 +178,7 @@ class StaffEngagementController extends Controller
             'title' => ['required', 'string', 'max:150'],
             'description' => ['nullable', 'string', 'max:4000'],
             'due_date' => ['nullable', 'date'],
+            ...$this->documentRules(),
         ]);
 
         $record = StaffTask::create([
@@ -156,6 +190,7 @@ class StaffEngagementController extends Controller
             'status' => 'assigned',
             'created_by' => $request->user()->id,
         ]);
+        $this->storeDocuments($request, $record);
         AuditLog::record('staff.task_assigned', 'staff_task', (int) $record->id, []);
 
         return ApiResponse::success($record->present(), 'Task assigned.');
@@ -218,7 +253,7 @@ class StaffEngagementController extends Controller
     public function comments(Request $request)
     {
         $user = $request->user();
-        $query = StaffComment::query()->where('business_id', TenantContext::businessId());
+        $query = StaffComment::query()->with('documents')->where('business_id', TenantContext::businessId());
         if (! $user->canAny(['staff.edit', 'store.manage'])) {
             $query->where('staff_id', $user->id);
         }
@@ -235,6 +270,7 @@ class StaffEngagementController extends Controller
             'type' => ['required', 'in:comment,complaint'],
             'title' => ['nullable', 'string', 'max:150'],
             'body' => ['required', 'string', 'max:4000'],
+            ...$this->documentRules(),
         ]);
 
         $record = StaffComment::create([
@@ -245,6 +281,7 @@ class StaffEngagementController extends Controller
             'body' => $data['body'],
             'status' => 'open',
         ]);
+        $this->storeDocuments($request, $record);
 
         return ApiResponse::success($record->present(), 'Comment submitted.');
     }

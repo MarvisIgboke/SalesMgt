@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { StatusBadge } from '@/components/common/status-badge'
 import { StaffPageShell } from '@/features/staff/staff-page-shell'
 import { StaffDataPanel } from '@/features/staff/staff-data-panel'
+import { EngagementDocumentPicker, EngagementDocumentList } from '@/features/staff/engagement-document-picker'
 import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
 import { staffApi, type StaffEngagementItem } from '@/lib/api/endpoints/staff'
 import { notificationsApi } from '@/lib/api/endpoints/notifications'
@@ -22,14 +23,15 @@ export function TasksManagementPage() {
   const [description, setDescription] = useState('')
   const [dueDate, setDueDate] = useState('')
   const [response, setResponse] = useState<Record<number, string>>({})
+  const [docs, setDocs] = useState<File[]>([])
 
   const tasks = useQuery({ queryKey: ['staff', 'engagement', 'tasks'], queryFn: () => staffApi.tasks() })
   const members = useQuery({ queryKey: ['staff', 'directory'], queryFn: () => staffApi.list({ per_page: 100 }) })
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['staff'] })
 
   const create = useMutation({
-    mutationFn: () => staffApi.createTask({ staff_id: Number(staffId), title, description: description || undefined, due_date: dueDate || undefined }),
-    onSuccess: () => { toast.success('Task assigned'); setTitle(''); setDescription(''); setDueDate(''); reload() },
+    mutationFn: () => staffApi.createTask({ staff_id: Number(staffId), title, description: description || undefined, due_date: dueDate || undefined, documents: docs }),
+    onSuccess: () => { toast.success('Task assigned'); setTitle(''); setDescription(''); setDueDate(''); setDocs([]); reload() },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not create task'),
   })
   const review = useMutation({
@@ -59,6 +61,7 @@ export function TasksManagementPage() {
             <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Due</span><input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-xs" /></div>
             <Button size="sm" disabled={!staffId || !title || create.isPending} onClick={() => create.mutate()}><Plus className="h-3.5 w-3.5" /> Assign task</Button>
           </div>
+          <EngagementDocumentPicker files={docs} onChange={setDocs} />
 
           <StaffDataPanel
             title="Staff Tasks"
@@ -80,7 +83,11 @@ export function TasksManagementPage() {
             cardTitle={(r) => r.title ?? 'Task'}
             cardSubtitle={(r) => `${r.staff_name ?? 'Staff'}${r.due_date ? ` · due ${formatDate(r.due_date)}` : ''}`}
             cardMeta={(r) => <StatusBadge status={r.status ?? 'pending'} />}
-            cardFields={(r) => [{ label: 'Description', value: r.description ?? '—' }, { label: 'Report', value: r.report ?? '—' }]}
+            cardFields={(r) => [
+              { label: 'Description', value: r.description ?? '—' },
+              { label: 'Report', value: r.report ?? '—' },
+              ...(r.documents?.length ? [{ label: 'Documents', value: <EngagementDocumentList documents={r.documents} /> }] : []),
+            ]}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={tasks.isLoading}
           />
@@ -97,14 +104,15 @@ export function QueryManagementPage() {
   const [title, setTitle] = useState('')
   const [message, setMessage] = useState('')
   const [responses, setResponses] = useState<Record<number, string>>({})
+  const [docs, setDocs] = useState<File[]>([])
 
   const queries = useQuery({ queryKey: ['staff', 'engagement', 'queries'], queryFn: () => staffApi.queries() })
   const members = useQuery({ queryKey: ['staff', 'directory'], queryFn: () => staffApi.list({ per_page: 100 }) })
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['staff'] })
 
   const create = useMutation({
-    mutationFn: () => staffApi.createQuery({ staff_id: Number(staffId), title, message }),
-    onSuccess: () => { toast.success('Query raised'); setTitle(''); setMessage(''); reload() },
+    mutationFn: () => staffApi.createQuery({ staff_id: Number(staffId), title, message, documents: docs }),
+    onSuccess: () => { toast.success('Query raised'); setTitle(''); setMessage(''); setDocs([]); reload() },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not raise query'),
   })
   const respond = useMutation({
@@ -133,6 +141,7 @@ export function QueryManagementPage() {
             <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Message</span><Textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Details" rows={3} className="min-h-16 text-xs" /></div>
             <Button size="sm" disabled={!staffId || !title || !message || create.isPending} onClick={() => create.mutate()}><Plus className="h-3.5 w-3.5" /> Raise query</Button>
           </div>
+          <EngagementDocumentPicker files={docs} onChange={setDocs} />
 
           <StaffDataPanel
             title="Staff Queries"
@@ -153,7 +162,10 @@ export function QueryManagementPage() {
             cardTitle={(r) => r.title ?? 'Query'}
             cardSubtitle={(r) => `${r.staff_name ?? 'Staff'} · ${r.message ?? ''}`}
             cardMeta={(r) => <StatusBadge status={r.status ?? 'open'} />}
-            cardFields={(r) => [{ label: 'Response', value: r.response ?? '—' }]}
+            cardFields={(r) => [
+              { label: 'Response', value: r.response ?? '—' },
+              ...(r.documents?.length ? [{ label: 'Documents', value: <EngagementDocumentList documents={r.documents} /> }] : []),
+            ]}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={queries.isLoading}
           />
@@ -170,12 +182,13 @@ export function CommentsManagementPage() {
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [responses, setResponses] = useState<Record<number, string>>({})
+  const [docs, setDocs] = useState<File[]>([])
 
   const comments = useQuery({ queryKey: ['staff', 'engagement', 'comments'], queryFn: () => staffApi.comments() })
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['staff'] })
   const create = useMutation({
-    mutationFn: () => staffApi.createComment({ type, title: title || undefined, body }),
-    onSuccess: () => { toast.success('Comment posted'); setTitle(''); setBody(''); reload() },
+    mutationFn: () => staffApi.createComment({ type, title: title || undefined, body, documents: docs }),
+    onSuccess: () => { toast.success('Comment posted'); setTitle(''); setBody(''); setDocs([]); reload() },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not post comment'),
   })
   const respond = useMutation({
@@ -203,6 +216,7 @@ export function CommentsManagementPage() {
             <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Body</span><Textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a comment" rows={3} className="min-h-16 text-xs" /></div>
             <Button size="sm" disabled={!body || create.isPending} onClick={() => create.mutate()}><Plus className="h-3.5 w-3.5" /> Post</Button>
           </div>
+          <EngagementDocumentPicker files={docs} onChange={setDocs} />
 
           <StaffDataPanel
             title="Staff Comments"
@@ -222,7 +236,11 @@ export function CommentsManagementPage() {
             ]}
             cardTitle={(r: StaffEngagementItem) => r.title ?? r.body ?? 'Comment'}
             cardSubtitle={(r) => `${r.staff_name ?? 'Staff'}${r.created_at ? ` · ${formatDateTime(r.created_at)}` : ''}`}
-            cardFields={(r) => [{ label: 'Type', value: r.type ?? '—' }, { label: 'Response', value: r.response ?? '—' }]}
+            cardFields={(r) => [
+              { label: 'Type', value: r.type ?? '—' },
+              { label: 'Response', value: r.response ?? '—' },
+              ...(r.documents?.length ? [{ label: 'Documents', value: <EngagementDocumentList documents={r.documents} /> }] : []),
+            ]}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={comments.isLoading}
           />

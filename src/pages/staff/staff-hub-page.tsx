@@ -29,6 +29,7 @@ import { StatusBadge } from '@/components/common/status-badge'
 import { ViewSwitch } from '@/components/common/view-switch'
 import { StaffHubRibbonStats } from '@/features/staff/staff-hub-ribbon'
 import { StaffDataPanel } from '@/features/staff/staff-data-panel'
+import { EngagementDocumentPicker, EngagementDocumentList } from '@/features/staff/engagement-document-picker'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -108,6 +109,7 @@ export function StaffHubPage() {
   const [documentTitle, setDocumentTitle] = useState('')
   const [documentFile, setDocumentFile] = useState<File | null>(null)
   const [previewDoc, setPreviewDoc] = useState<StaffDocument | null>(null)
+  const [engagementDocs, setEngagementDocs] = useState<File[]>([])
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
   const [staffPerfView, setStaffPerfView] = useState<'cards' | 'table'>('cards')
   const [deptPerfView, setDeptPerfView] = useState<'cards' | 'table'>('cards')
@@ -247,23 +249,31 @@ export function StaffHubPage() {
       audience: announcement.audience,
       branch_id: announcement.branch_id ? Number(announcement.branch_id) : undefined,
       department_id: announcement.department_id ? Number(announcement.department_id) : undefined,
+      documents: engagementDocs,
     }),
-    onSuccess: () => { toast.success('Announcement posted'); setAnnouncement({ title: '', body: '', audience: 'all', branch_id: '', department_id: '' }); reload() },
+    onSuccess: () => {
+      toast.success('Announcement posted')
+      setAnnouncement({ title: '', body: '', audience: 'all', branch_id: '', department_id: '' })
+      setEngagementDocs([])
+      reload()
+    },
     onError,
   })
   const createQuery = useMutation({
     mutationFn: () => staffApi.createQuery({
       staff_id: Number(queryForm.staff_id), title: queryForm.title, message: queryForm.message,
+      documents: engagementDocs,
     }),
-    onSuccess: () => { toast.success('Query issued'); setQueryForm({ staff_id: '', title: '', message: '' }); reload() },
+    onSuccess: () => { toast.success('Query issued'); setQueryForm({ staff_id: '', title: '', message: '' }); setEngagementDocs([]); reload() },
     onError,
   })
   const createTask = useMutation({
     mutationFn: () => staffApi.createTask({
       staff_id: Number(taskForm.staff_id), title: taskForm.title,
       description: taskForm.description || undefined, due_date: taskForm.due_date || undefined,
+      documents: engagementDocs,
     }),
-    onSuccess: () => { toast.success('Task assigned'); setTaskForm({ staff_id: '', title: '', description: '', due_date: '' }); reload() },
+    onSuccess: () => { toast.success('Task assigned'); setTaskForm({ staff_id: '', title: '', description: '', due_date: '' }); setEngagementDocs([]); reload() },
     onError,
   })
   const submitTask = useMutation({
@@ -279,8 +289,9 @@ export function StaffHubPage() {
   const createComment = useMutation({
     mutationFn: () => staffApi.createComment({
       type: commentForm.type, title: commentForm.title || undefined, body: commentForm.body,
+      documents: engagementDocs,
     }),
-    onSuccess: () => { toast.success('Comment submitted'); setCommentForm({ type: 'comment', title: '', body: '' }); reload() },
+    onSuccess: () => { toast.success('Comment submitted'); setCommentForm({ type: 'comment', title: '', body: '' }); setEngagementDocs([]); reload() },
     onError,
   })
 
@@ -294,19 +305,19 @@ export function StaffHubPage() {
   const engagementItems = [
     ...(announcements.data?.data ?? []).map((item) => ({
       id: `announcement-${item.id}`, kind: 'Announcement', title: item.title ?? 'Announcement',
-      body: item.body ?? '', who: item.audience ?? '', status: '', date: item.created_at ?? '',
+      body: item.body ?? '', who: item.audience ?? '', status: '', date: item.created_at ?? '', documents: item.documents,
     })),
     ...(queries.data?.data ?? []).map((item) => ({
       id: `query-${item.id}`, kind: 'Query', title: item.title ?? 'Query',
-      body: item.message ?? '', who: item.staff_name ?? '', status: item.status ?? 'open', date: item.created_at ?? '',
+      body: item.message ?? '', who: item.staff_name ?? '', status: item.status ?? 'open', date: item.created_at ?? '', documents: item.documents,
     })),
     ...(tasks.data?.data ?? []).map((item) => ({
       id: `task-${item.id}`, kind: 'Task', title: item.title ?? 'Task',
-      body: item.description ?? item.report ?? '', who: item.staff_name ?? '', status: item.status ?? 'assigned', date: item.created_at ?? '',
+      body: item.description ?? item.report ?? '', who: item.staff_name ?? '', status: item.status ?? 'assigned', date: item.created_at ?? '', documents: item.documents,
     })),
     ...(comments.data?.data ?? []).map((item) => ({
       id: `comment-${item.id}`, kind: 'Comment', title: item.title ?? item.body ?? 'Comment',
-      body: item.body ?? '', who: item.staff_name ?? '', status: item.response ?? '', date: item.created_at ?? '',
+      body: item.body ?? '', who: item.staff_name ?? '', status: item.response ?? '', date: item.created_at ?? '', documents: item.documents,
     })),
   ]
 
@@ -705,7 +716,10 @@ export function StaffHubPage() {
             cardTitle={(i) => <span className="font-semibold">{i.title}</span>}
             cardSubtitle={(i) => `${i.kind}${i.who ? ` · ${i.who}` : ''}${i.date ? ` · ${formatDateTime(i.date)}` : ''}`}
             cardMeta={(i) => (i.status ? <StatusBadge status={i.status} /> : <Badge variant="outline">{i.kind}</Badge>)}
-            cardFields={(i) => [{ label: 'Details', value: i.body || '—' }]}
+            cardFields={(i) => [
+              { label: 'Details', value: i.body || '—' },
+              ...(i.documents?.length ? [{ label: 'Documents', value: <EngagementDocumentList documents={i.documents} /> }] : []),
+            ]}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={announcements.isLoading || queries.isLoading || tasks.isLoading || comments.isLoading}
             emptyTitle="No engagement records"
@@ -954,10 +968,14 @@ export function StaffHubPage() {
                     <SelectContent><SelectItem value="none">Select department</SelectItem>{deptRows.map((item) => <SelectItem key={item.id} value={String(item.id)}>{item.name}</SelectItem>)}</SelectContent>
                   </Select>
                 )}
+                <EngagementDocumentPicker files={engagementDocs} onChange={setEngagementDocs} />
                 <Button loading={createAnnouncement.isPending} onClick={() => createAnnouncement.mutate()}>Post announcement</Button>
               </div>
               {(announcements.data?.data ?? []).map((item) => (
-                <div key={item.id} className="rounded-lg border p-2 text-sm"><strong>{item.title}</strong> · {item.audience} · {item.body}</div>
+                <div key={item.id} className="space-y-1.5 rounded-lg border p-2 text-sm">
+                  <p><strong>{item.title}</strong> · {item.audience} · {item.body}</p>
+                  <EngagementDocumentList documents={item.documents} />
+                </div>
               ))}
             </TabsContent>
             <TabsContent value="queries" className="space-y-3">
@@ -968,10 +986,14 @@ export function StaffHubPage() {
                 </Select>
                 <Input value={queryForm.title} onChange={(event) => setQueryForm({ ...queryForm, title: event.target.value })} placeholder="Subject" />
                 <Textarea value={queryForm.message} onChange={(event) => setQueryForm({ ...queryForm, message: event.target.value })} placeholder="Query" rows={3} />
+                <EngagementDocumentPicker files={engagementDocs} onChange={setEngagementDocs} />
                 <Button loading={createQuery.isPending} onClick={() => createQuery.mutate()}>Issue query</Button>
               </div>
               {(queries.data?.data ?? []).map((item) => (
-                <div key={item.id} className="rounded-lg border p-2 text-sm"><strong>{item.title}</strong> · {item.staff_name} · {item.status}{item.response ? ` · ${item.response}` : ''}</div>
+                <div key={item.id} className="space-y-1.5 rounded-lg border p-2 text-sm">
+                  <p><strong>{item.title}</strong> · {item.staff_name} · {item.status}{item.response ? ` · ${item.response}` : ''}</p>
+                  <EngagementDocumentList documents={item.documents} />
+                </div>
               ))}
             </TabsContent>
             <TabsContent value="tasks" className="space-y-3">
@@ -983,12 +1005,14 @@ export function StaffHubPage() {
                 <Input value={taskForm.title} onChange={(event) => setTaskForm({ ...taskForm, title: event.target.value })} placeholder="Task title" />
                 <Textarea value={taskForm.description} onChange={(event) => setTaskForm({ ...taskForm, description: event.target.value })} placeholder="Description" rows={3} />
                 <Input type="date" value={taskForm.due_date} onChange={(event) => setTaskForm({ ...taskForm, due_date: event.target.value })} />
+                <EngagementDocumentPicker files={engagementDocs} onChange={setEngagementDocs} />
                 <Button loading={createTask.isPending} onClick={() => createTask.mutate()}>Assign task</Button>
               </div>
               {(tasks.data?.data ?? []).map((item) => (
                 <div key={item.id} className="space-y-2 rounded-lg border p-2 text-sm">
                   <div className="flex justify-between"><strong>{item.title}</strong><StatusBadge status={item.status ?? 'assigned'} /></div>
                   <p className="text-muted-foreground">{item.staff_name} · {item.description}</p>
+                  <EngagementDocumentList documents={item.documents} />
                   {item.report && <p className="text-xs">Report: {item.report}</p>}
                   {item.status === 'submitted' && (
                     <div className="flex flex-wrap gap-2">
@@ -1010,10 +1034,14 @@ export function StaffHubPage() {
                 </Select>
                 <Input value={commentForm.title} onChange={(event) => setCommentForm({ ...commentForm, title: event.target.value })} placeholder="Title" />
                 <Textarea value={commentForm.body} onChange={(event) => setCommentForm({ ...commentForm, body: event.target.value })} placeholder="Message" rows={3} />
+                <EngagementDocumentPicker files={engagementDocs} onChange={setEngagementDocs} />
                 <Button loading={createComment.isPending} onClick={() => createComment.mutate()}>Submit</Button>
               </div>
               {(comments.data?.data ?? []).map((item) => (
-                <div key={item.id} className="rounded-lg border p-2 text-sm"><strong>{item.title ?? item.type}</strong> · {item.staff_name} · {item.body}{item.response ? ` · ${item.response}` : ''}</div>
+                <div key={item.id} className="space-y-1.5 rounded-lg border p-2 text-sm">
+                  <p><strong>{item.title ?? item.type}</strong> · {item.staff_name} · {item.body}{item.response ? ` · ${item.response}` : ''}</p>
+                  <EngagementDocumentList documents={item.documents} />
+                </div>
               ))}
             </TabsContent>
           </Tabs>

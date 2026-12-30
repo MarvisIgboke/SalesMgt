@@ -63,6 +63,37 @@ class StaffEngagementTest extends TestCase
         $this->assertFalse((bool) $staff->fresh()->is_active);
     }
 
+    public function test_engagement_documents_can_be_uploaded_and_listed(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+        [$admin, $headers] = $this->boot();
+        $staff = User::query()->where('email', 'cashier@demo.local')->firstOrFail();
+
+        $data = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->post('/api/v1/staff/engagement/announcements', [
+                'title' => 'Policy update', 'body' => 'See attached memo.', 'audience' => 'all',
+                'documents' => [
+                    UploadedFile::fake()->create('memo.pdf', 20, 'application/pdf'),
+                    UploadedFile::fake()->create('sheet.xlsx', 20, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+                ],
+            ])->assertOk()->json('data');
+
+        $this->assertCount(2, $data['documents']);
+        $this->assertSame('memo.pdf', $data['documents'][0]['original_name']);
+        $this->assertStringStartsWith('/storage/staff-engagement/', $data['documents'][0]['path']);
+
+        $listed = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/staff/engagement/announcements')
+            ->assertOk()->json('data');
+        $this->assertCount(2, $listed[0]['documents']);
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->post('/api/v1/staff/engagement/queries', [
+                'staff_id' => $staff->id, 'title' => 'Check sheet', 'message' => 'Review attached.',
+                'documents' => [UploadedFile::fake()->image('proof.png')],
+            ])->assertOk()->assertJsonCount(1, 'data.documents');
+    }
+
     public function test_announcement_query_task_and_comment_flows(): void
     {
         [$admin, $headers] = $this->boot();

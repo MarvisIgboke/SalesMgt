@@ -6,6 +6,7 @@ use App\Support\BelongsToBusiness;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 class StaffTask extends Model
 {
@@ -31,10 +32,16 @@ class StaffTask extends Model
         return $this->hasMany(StaffTaskEvidence::class);
     }
 
+    public function documents(): MorphMany
+    {
+        return $this->morphMany(StaffEngagementDocument::class, 'attachable');
+    }
+
     public function present(bool $withEvidences = false): array
     {
         $data = [
             'id' => (int) $this->id,
+            'documents' => $this->documents->map(fn (StaffEngagementDocument $d) => $d->present())->all(),
             'staff_id' => (int) $this->staff_id,
             'staff_name' => $this->staff?->name,
             'title' => $this->title,

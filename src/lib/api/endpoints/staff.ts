@@ -69,8 +69,19 @@ export interface StaffDocument {
   created_at?: string | null
 }
 
+export interface EngagementDocument {
+  id: number
+  path: string
+  original_name: string
+  mime: string | null
+  size: number
+  uploaded_by_name?: string | null
+  created_at?: string | null
+}
+
 export interface StaffEngagementItem {
   id: number
+  documents?: EngagementDocument[]
   staff_id?: number
   staff_name?: string | null
   title?: string | null
@@ -225,6 +236,17 @@ export interface SyncPermissionsResult {
   effective_permissions: string[]
 }
 
+function toEngagementBody(input: Record<string, unknown>): unknown {
+  const { documents, ...fields } = input
+  if (! Array.isArray(documents) || documents.length === 0) return fields
+  const form = new FormData()
+  Object.entries(fields).forEach(([key, value]) => {
+    if (value !== undefined && value !== null) form.append(key, String(value))
+  })
+  documents.forEach((file) => form.append('documents[]', file as File))
+  return form
+}
+
 export const staffApi = {
   list: (params?: {
     page?: number
@@ -280,18 +302,18 @@ export const staffApi = {
   revokeSession: (id: number) => http.delete<ApiEnvelope<null>>(`/staff/sessions/${id}`),
 
   announcements: () => http.get<ApiEnvelope<StaffEngagementItem[]>>('/staff/engagement/announcements'),
-  createAnnouncement: (input: { title: string; body: string; audience: string; branch_id?: number; department_id?: number }) =>
-    http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/announcements', input),
+  createAnnouncement: (input: { title: string; body: string; audience: string; branch_id?: number; department_id?: number; documents?: File[] }) =>
+    http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/announcements', toEngagementBody(input)),
 
   queries: () => http.get<ApiEnvelope<StaffEngagementItem[]>>('/staff/engagement/queries'),
-  createQuery: (input: { staff_id: number; title: string; message: string }) =>
-    http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/queries', input),
+  createQuery: (input: { staff_id: number; title: string; message: string; documents?: File[] }) =>
+    http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/queries', toEngagementBody(input)),
   respondQuery: (id: number, response: string) =>
     http.post<ApiEnvelope<StaffEngagementItem>>(`/staff/engagement/queries/${id}/respond`, { response }),
 
   tasks: () => http.get<ApiEnvelope<StaffEngagementItem[]>>('/staff/engagement/tasks'),
-  createTask: (input: { staff_id: number; title: string; description?: string; due_date?: string }) =>
-    http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/tasks', input),
+  createTask: (input: { staff_id: number; title: string; description?: string; due_date?: string; documents?: File[] }) =>
+    http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/tasks', toEngagementBody(input)),
   submitTask: (id: number, report: string, files: File[]) => {
     const form = new FormData()
     form.append('report', report)
@@ -302,8 +324,8 @@ export const staffApi = {
     http.post<ApiEnvelope<StaffEngagementItem>>(`/staff/engagement/tasks/${id}/review`, { decision, notes }),
 
   comments: () => http.get<ApiEnvelope<StaffEngagementItem[]>>('/staff/engagement/comments'),
-  createComment: (input: { type: string; title?: string; body: string }) =>
-    http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/comments', input),
+  createComment: (input: { type: string; title?: string; body: string; documents?: File[] }) =>
+    http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/comments', toEngagementBody(input)),
   respondComment: (id: number, response: string) =>
     http.post<ApiEnvelope<StaffEngagementItem>>(`/staff/engagement/comments/${id}/respond`, { response }),
 
