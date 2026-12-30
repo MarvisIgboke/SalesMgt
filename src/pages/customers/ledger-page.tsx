@@ -7,15 +7,18 @@ import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { Pagination } from '@/components/common/pagination'
+import { ViewSwitch } from '@/components/common/view-switch'
 import { Card, CardContent } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { customersApi } from '@/lib/api/endpoints/customers'
 import { customerSessionApi } from '@/lib/api/endpoints/customer-sessions'
 import { CardList, ListCard, LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { CustomerLedgerStats } from '@/features/customers/customer-ledger-stats'
-import { formatCurrency, formatDateTime } from '@/lib/utils'
+import { cn, formatCurrency, formatDateTime } from '@/lib/utils'
 
 export function CustomerLedgerPage() {
   const navigate = useNavigate()
@@ -27,6 +30,7 @@ export function CustomerLedgerPage() {
   const [type, setType] = useState(params.get('type') ?? '')
   const sessionGroup = params.get('group') === 'session'
   const [sessionId, setSessionId] = useState(params.get('session_id') ?? '')
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
 
   const customers = useQuery({ queryKey: ['customers', 'picker'], queryFn: () => customersApi.list({ per_page: 100 }) })
   const sessions = useQuery({
@@ -125,6 +129,9 @@ export function CustomerLedgerPage() {
             <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">To</Label>
             <Input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1) }} className="h-9 w-36" />
           </div>
+          <div className="ml-auto">
+            <ViewSwitch value={viewMode} onChange={setViewMode} />
+          </div>
         </CardContent>
       </Card>
 
@@ -137,35 +144,87 @@ export function CustomerLedgerPage() {
         <>
           <CustomerLedgerStats customerId={Number(customerId)} />
 
-          <CardList>
-            {rows.map((row) => (
-              <ListCard
-                key={row.id}
-                title={row.reference ?? row.type.replace(/_/g, ' ')}
-                subtitle={`${formatDateTime(row.date)} · ${row.description}`}
-                meta={<span className="font-mono text-sm font-bold text-foreground">{formatCurrency(row.balance)}</span>}
-                fields={[
-                  { label: 'Type', value: row.type.replace(/_/g, ' '), mono: true },
-                  { label: 'Debit', value: row.debit > 0 ? formatCurrency(row.debit) : '—', mono: true, tone: row.debit > 0 ? 'text-warning' : undefined },
-                  { label: 'Credit', value: row.credit > 0 ? formatCurrency(row.credit) : '—', mono: true, tone: row.credit > 0 ? 'text-success' : undefined },
-                ]}
-                actions={
-                  <div className="flex gap-2">
-                    {row.customer_session_id && (
-                      <Button variant="ghost" size="sm" onClick={() => navigate(`/customers/sessions/${row.customer_session_id}`)}>
-                        Session
-                      </Button>
-                    )}
-                    {row.invoice_id && (
-                      <Button variant="ghost" size="sm" onClick={() => navigate(`/customers/invoices/${row.invoice_id}`)}>
-                        Invoice
-                      </Button>
-                    )}
-                  </div>
-                }
-              />
-            ))}
-          </CardList>
+          {viewMode === 'table' ? (
+            <div className="overflow-x-auto rounded-2xl border border-border/80 bg-surface-elevated">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-surface-sunken/70">
+                    <TableHead className="whitespace-nowrap font-mono text-[10px] uppercase">Date</TableHead>
+                    <TableHead className="whitespace-nowrap font-mono text-[10px] uppercase">Reference</TableHead>
+                    <TableHead className="whitespace-nowrap font-mono text-[10px] uppercase">Type</TableHead>
+                    <TableHead className="whitespace-nowrap font-mono text-[10px] uppercase">Description</TableHead>
+                    <TableHead className="whitespace-nowrap font-mono text-[10px] uppercase text-right">Debit</TableHead>
+                    <TableHead className="whitespace-nowrap font-mono text-[10px] uppercase text-right">Credit</TableHead>
+                    <TableHead className="whitespace-nowrap font-mono text-[10px] uppercase text-right">Balance</TableHead>
+                    <TableHead className="whitespace-nowrap font-mono text-[10px] uppercase text-right">Links</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((row) => (
+                    <TableRow key={row.id} className="hover:bg-surface-sunken/40">
+                      <TableCell><span className="font-mono text-[10px] text-muted-foreground">{formatDateTime(row.date)}</span></TableCell>
+                      <TableCell><span className="font-mono text-xs font-bold text-primary">{row.reference ?? '—'}</span></TableCell>
+                      <TableCell><Badge variant="outline">{row.type.replace(/_/g, ' ')}</Badge></TableCell>
+                      <TableCell><span className="text-xs">{row.description}</span></TableCell>
+                      <TableCell className={cn('text-right font-mono text-xs font-bold', row.debit > 0 ? 'text-warning' : 'text-muted-foreground/40')}>
+                        {row.debit > 0 ? formatCurrency(row.debit) : '—'}
+                      </TableCell>
+                      <TableCell className={cn('text-right font-mono text-xs font-bold', row.credit > 0 ? 'text-success' : 'text-muted-foreground/40')}>
+                        {row.credit > 0 ? formatCurrency(row.credit) : '—'}
+                      </TableCell>
+                      <TableCell className={cn('text-right font-mono text-xs font-bold', row.balance < 0 ? 'text-warning' : 'text-success')}>
+                        {formatCurrency(row.balance)}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-1">
+                          {row.customer_session_id && (
+                            <Button variant="ghost" size="sm" onClick={() => navigate(`/customers/sessions/${row.customer_session_id}`)}>
+                              Session
+                            </Button>
+                          )}
+                          {row.invoice_id && (
+                            <Button variant="ghost" size="sm" onClick={() => navigate(`/customers/invoices/${row.invoice_id}`)}>
+                              Invoice
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          ) : (
+            <CardList>
+              {rows.map((row) => (
+                <ListCard
+                  key={row.id}
+                  title={row.reference ?? row.type.replace(/_/g, ' ')}
+                  subtitle={`${formatDateTime(row.date)} · ${row.description}`}
+                  meta={<span className="font-mono text-sm font-bold text-foreground">{formatCurrency(row.balance)}</span>}
+                  fields={[
+                    { label: 'Type', value: row.type.replace(/_/g, ' '), mono: true },
+                    { label: 'Debit', value: row.debit > 0 ? formatCurrency(row.debit) : '—', mono: true, tone: row.debit > 0 ? 'text-warning' : undefined },
+                    { label: 'Credit', value: row.credit > 0 ? formatCurrency(row.credit) : '—', mono: true, tone: row.credit > 0 ? 'text-success' : undefined },
+                  ]}
+                  actions={
+                    <div className="flex gap-2">
+                      {row.customer_session_id && (
+                        <Button variant="ghost" size="sm" onClick={() => navigate(`/customers/sessions/${row.customer_session_id}`)}>
+                          Session
+                        </Button>
+                      )}
+                      {row.invoice_id && (
+                        <Button variant="ghost" size="sm" onClick={() => navigate(`/customers/invoices/${row.invoice_id}`)}>
+                          Invoice
+                        </Button>
+                      )}
+                    </div>
+                  }
+                />
+              ))}
+            </CardList>
+          )}
 
           <Pagination
             page={page}
