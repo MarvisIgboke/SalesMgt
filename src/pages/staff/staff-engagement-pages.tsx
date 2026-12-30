@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCheck, Plus } from 'lucide-react'
+import { CheckCheck, CheckCircle2, ClipboardList, Plus, Users, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
 import { StatusBadge } from '@/components/common/status-badge'
 import { StaffPageShell } from '@/features/staff/staff-page-shell'
@@ -12,7 +13,7 @@ import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
 import { staffApi, type StaffEngagementItem } from '@/lib/api/endpoints/staff'
 import { notificationsApi } from '@/lib/api/endpoints/notifications'
 import { ApiError } from '@/lib/api/errors'
-import { formatDate, formatDateTime } from '@/lib/utils'
+import { cn, formatDate, formatDateTime, formatNumber } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
 
 export function TasksManagementPage() {
@@ -24,14 +25,21 @@ export function TasksManagementPage() {
   const [dueDate, setDueDate] = useState('')
   const [response, setResponse] = useState<Record<number, string>>({})
   const [docs, setDocs] = useState<File[]>([])
+  const [taskModalOpen, setTaskModalOpen] = useState(false)
 
   const tasks = useQuery({ queryKey: ['staff', 'engagement', 'tasks'], queryFn: () => staffApi.tasks() })
   const members = useQuery({ queryKey: ['staff', 'directory'], queryFn: () => staffApi.list({ per_page: 100 }) })
+  const staffSummary = useQuery({ queryKey: ['staff', 'summary'], queryFn: () => staffApi.summary() })
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['staff'] })
 
   const create = useMutation({
     mutationFn: () => staffApi.createTask({ staff_id: Number(staffId), title, description: description || undefined, due_date: dueDate || undefined, documents: docs }),
-    onSuccess: () => { toast.success('Task assigned'); setTitle(''); setDescription(''); setDueDate(''); setDocs([]); reload() },
+    onSuccess: () => {
+      toast.success('Task assigned')
+      setTitle(''); setDescription(''); setDueDate(''); setDocs([])
+      setTaskModalOpen(false)
+      reload()
+    },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not create task'),
   })
   const review = useMutation({
@@ -41,31 +49,43 @@ export function TasksManagementPage() {
   })
 
   const rows = tasks.data?.data ?? []
+  const completedCount = rows.filter((r) => ['accepted', 'completed'].includes(r.status ?? '')).length
+  const openCount = rows.length - completedCount
+  const staffCount = staffSummary.data?.data.staff.total ?? (members.data?.data.length ?? 0)
+  const taskRibbon = [
+    { label: 'Total Tasks', value: formatNumber(rows.length), hint: 'All assigned tasks', icon: ClipboardList, tone: 'text-primary' },
+    { label: 'Total Completed Tasks', value: formatNumber(completedCount), hint: 'Accepted & completed', icon: CheckCircle2, tone: 'text-success' },
+    { label: 'Total Open Tasks', value: formatNumber(openCount), hint: 'Assigned, submitted or returned', icon: CheckCheck, tone: 'text-warning' },
+    { label: 'Total Staffs', value: formatNumber(staffCount), hint: 'Workforce profiles', icon: Users, tone: 'text-info' },
+  ]
+
   return (
+    <>
     <StaffPageShell
       title="Tasks Management"
       description="Assign, track and review staff tasks."
       ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
+      ribbonOverride={
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          {taskRibbon.map((card) => (
+            <div key={card.label} className="rounded-2xl border border-border bg-surface-elevated p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{card.label}</span>
+                <card.icon className={cn('h-4 w-4', card.tone)} />
+              </div>
+              <p className={cn('mt-2 font-mono text-xl font-bold', card.tone)}>{card.value}</p>
+              <p className="mt-1 font-mono text-[9px] text-muted-foreground">{card.hint}</p>
+            </div>
+          ))}
+        </div>
+      }
+      actions={<Button size="sm" onClick={() => setTaskModalOpen(true)}><Plus className="h-3.5 w-3.5" /> New task</Button>}
     >
       {({ viewMode, setViewMode }) => (
         <>
-          <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-border/70 bg-surface-elevated p-4">
-            <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Staff</span>
-              <select value={staffId} onChange={(e) => setStaffId(e.target.value)} className="h-9 w-48 rounded-lg border border-input bg-background px-2 text-xs">
-                <option value="">Select staff</option>
-                {(members.data?.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-              </select>
-            </div>
-            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Task</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Task title" className="h-9 rounded-lg border border-input bg-background px-3 text-xs" /></div>
-            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Description</span><Textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional description" rows={3} className="min-h-16 text-xs" /></div>
-            <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Due</span><input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-xs" /></div>
-            <Button size="sm" disabled={!staffId || !title || create.isPending} onClick={() => create.mutate()}><Plus className="h-3.5 w-3.5" /> Assign task</Button>
-          </div>
-          <EngagementDocumentPicker files={docs} onChange={setDocs} />
-
           <StaffDataPanel
             title="Staff Tasks"
-            subtitle={`${rows.length} tasks · ${rows.filter((r) => r.status === 'pending' || r.status === 'submitted').length} open`}
+            subtitle={`${rows.length} tasks · ${openCount} open`}
             rows={rows}
             columns={[
               { key: 'title', label: 'Task', render: (r) => r.title ?? '—' },
@@ -93,7 +113,47 @@ export function TasksManagementPage() {
           />
         </>
       )}
-    </StaffPageShell>
+      </StaffPageShell>
+
+      <Dialog open={taskModalOpen} onOpenChange={setTaskModalOpen}>
+        <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+          <DialogHeader className="flex-row items-center justify-between">
+            <DialogTitle>New task</DialogTitle>
+            <button type="button" aria-label="Close" onClick={() => setTaskModalOpen(false)} className="text-muted-foreground hover:text-foreground">
+              <X className="h-4 w-4" />
+            </button>
+          </DialogHeader>
+          <div className="grid gap-3 py-2">
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase text-muted-foreground">Staff</span>
+              <select value={staffId} onChange={(e) => setStaffId(e.target.value)} className="h-10 rounded-lg border border-input bg-background px-3 text-sm">
+                <option value="">Select staff</option>
+                {(members.data?.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            </div>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase text-muted-foreground">Task title</span>
+              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Task title" className="h-10 rounded-lg border border-input bg-background px-3 text-sm" />
+            </div>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase text-muted-foreground">Description</span>
+              <Textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional description" rows={4} />
+            </div>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase text-muted-foreground">Due date</span>
+              <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="h-10 rounded-lg border border-input bg-background px-3 text-sm" />
+            </div>
+            <EngagementDocumentPicker files={docs} onChange={setDocs} />
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" size="sm" onClick={() => setTaskModalOpen(false)}>Cancel</Button>
+              <Button size="sm" disabled={!staffId || !title || create.isPending} onClick={() => create.mutate()}>
+                <Plus className="h-3.5 w-3.5" /> Assign task
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
 

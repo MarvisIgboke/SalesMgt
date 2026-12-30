@@ -9,6 +9,7 @@ export function StaffPageShell({
   description,
   ribbon,
   ribbonLoading = false,
+  ribbonOverride,
   actions,
   children,
 }: {
@@ -16,6 +17,7 @@ export function StaffPageShell({
   description: string
   ribbon: StaffRibbonData
   ribbonLoading?: boolean
+  ribbonOverride?: ReactNode
   actions?: ReactNode
   children: (view: { viewMode: 'cards' | 'table'; setViewMode: (mode: 'cards' | 'table') => void }) => ReactNode
 }) {
@@ -27,7 +29,7 @@ export function StaffPageShell({
         {actions}
         <ViewSwitch value={viewMode} onChange={setViewMode} />
       </PageHeader>
-      <StaffRibbonStats data={ribbon} loading={ribbonLoading} />
+      {ribbonOverride ?? <StaffRibbonStats data={ribbon} loading={ribbonLoading} />}
       <div className="space-y-3">{children({ viewMode, setViewMode })}</div>
     </div>
   )
