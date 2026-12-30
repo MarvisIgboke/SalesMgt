@@ -1520,14 +1520,14 @@ function CustomerSessionsTab({
               </div>
               <div className="mt-3 grid grid-cols-4 divide-x divide-border/60 rounded-xl border border-border/60 bg-surface-sunken/60 px-2 py-2.5">
                 {[
-                  { label: 'Sales', value: formatCurrency(session.total_sales) },
-                  { label: 'Payments', value: formatCurrency(session.total_payments) },
-                  { label: 'Tx', value: formatNumber(session.total_transactions) },
-                  { label: 'Opened by', value: session.opened_by_name?.split(' ')[0] ?? '—' },
+                  { label: 'Total Credit', value: formatCurrency(session.total_credit ?? 0), tone: 'text-success' },
+                  { label: 'Total Debit', value: formatCurrency(session.total_debit ?? 0), tone: 'text-warning' },
+                  { label: 'Total Receivable', value: formatCurrency(session.total_receivable ?? 0), tone: 'text-destructive' },
+                  { label: 'Total Deposit Balance', value: formatCurrency(session.total_deposit_balance ?? 0), tone: 'text-primary' },
                 ].map((metric) => (
                   <div key={metric.label} className="min-w-0 px-2 text-center">
                     <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{metric.label}</p>
-                    <p className="mt-0.5 truncate font-mono text-xs font-bold">{metric.value}</p>
+                    <p className={cn('mt-0.5 truncate font-mono text-xs font-bold', metric.tone)}>{metric.value}</p>
                   </div>
                 ))}
               </div>

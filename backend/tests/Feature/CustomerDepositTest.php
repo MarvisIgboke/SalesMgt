@@ -414,8 +414,19 @@ class CustomerDepositTest extends TestCase
         $sessionsList = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->getJson('/api/v1/customer-sessions?per_page=50')
             ->assertOk()->json('data');
-        $this->assertEquals(5000, collect($sessionsList)->firstWhere('id', $sessionA)['ledger_balance']);
-        $this->assertEquals(4000, collect($sessionsList)->firstWhere('id', $sessionBId)['ledger_balance']);
+        $rowA = collect($sessionsList)->firstWhere('id', $sessionA);
+        $this->assertEquals(5000, $rowA['ledger_balance']);
+        $this->assertEquals(5000, $rowA['total_credit']);
+        $this->assertEquals(0, $rowA['total_debit']);
+        $this->assertEquals(0, $rowA['total_receivable']);
+        $this->assertEquals(5000, $rowA['total_deposit_balance']);
+
+        $rowB = collect($sessionsList)->firstWhere('id', $sessionBId);
+        $this->assertEquals(4000, $rowB['ledger_balance']);
+        $this->assertEquals(0, $rowB['total_credit']);
+        $this->assertEquals(1000, $rowB['total_debit']);
+        $this->assertEquals(0, $rowB['total_receivable']);
+        $this->assertEquals(4000, $rowB['total_deposit_balance']);
         $detailB = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->getJson("/api/v1/customer-sessions/{$sessionBId}")
             ->assertOk()->json('data');

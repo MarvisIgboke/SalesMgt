@@ -242,6 +242,21 @@ class CustomerSessionService
         return round((float) $balance, 2);
     }
 
+    /** @return array<string, float> */
+    public static function ledgerTotals(int $sessionId): array
+    {
+        $query = CustomerTransaction::query()->where('customer_session_id', $sessionId);
+        $balance = self::ledgerBalance($sessionId);
+
+        return [
+            'total_credit' => round((float) (clone $query)->sum('credit'), 2),
+            'total_debit' => round((float) (clone $query)->sum('debit'), 2),
+            'total_receivable' => $balance < 0 ? round(abs($balance), 2) : 0.0,
+            'total_deposit_balance' => $balance > 0 ? $balance : 0.0,
+            'ledger_balance' => $balance,
+        ];
+    }
+
     public function detail(CustomerSession $session): array
     {
         $items = self::visibleItems($session);

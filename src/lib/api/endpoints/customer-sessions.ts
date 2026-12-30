@@ -22,6 +22,10 @@ export interface CustomerSession {
   total_sales: number
   total_payments: number
   net_position: number
+  total_credit?: number
+  total_debit?: number
+  total_receivable?: number
+  total_deposit_balance?: number
   ledger_balance?: number
   has_report: boolean
 }
