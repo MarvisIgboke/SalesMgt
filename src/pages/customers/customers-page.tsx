@@ -22,6 +22,7 @@ import {
   RefreshCw,
   ScanLine,
   Search,
+  ScrollText,
   UserRound,
   Users,
   Wallet,
@@ -51,6 +52,7 @@ import { ScannerDialog } from '@/features/pos/scanner-dialog'
 import { CustomerRecordsTab, type CustomerRecordsTabKey } from '@/features/customers/customer-records-tab'
 import { CustomersTable, CustomerSessionsTable } from '@/features/customers/customers-tables'
 import { CustomerLedgerStats } from '@/features/customers/customer-ledger-stats'
+import { VirtualLedgerTab } from '@/features/customers/virtual-ledger-tab'
 import { NewDepositDialog } from '@/features/customers/new-deposit-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -304,6 +306,7 @@ export function CustomersPage() {
             <TabsTrigger value="refunds"><RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Debit Customer</TabsTrigger>
             <TabsTrigger value="ledger"><BookOpen className="mr-1.5 h-3.5 w-3.5" /> Ledger</TabsTrigger>
             <TabsTrigger value="invoices"><FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" /> Invoice</TabsTrigger>
+            <TabsTrigger value="virtual-ledger"><ScrollText className="mr-1.5 h-3.5 w-3.5" /> Virtual Ledger</TabsTrigger>
           </TabsList>
         </div>
 
@@ -478,6 +481,10 @@ export function CustomersPage() {
             />
           </TabsContent>
         ))}
+
+        <TabsContent value="virtual-ledger" className="mt-3">
+          <VirtualLedgerTab customers={cards} />
+        </TabsContent>
       </Tabs>
 
       {editorOpen && (

@@ -10,6 +10,7 @@ use App\Http\Controllers\CustomerInvoiceController;
 use App\Http\Controllers\CustomerPaymentController;
 use App\Http\Controllers\CustomerReceiptController;
 use App\Http\Controllers\CustomerSessionController;
+use App\Http\Controllers\CustomerVirtualLedgerController;
 use App\Http\Controllers\DebitCustomerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DepartmentController;
@@ -204,6 +205,10 @@ Route::get('/customer-records/refunds', [CustomerRecordsController::class, 'refu
 Route::post('/debit-customer', [DebitCustomerController::class, 'store'])->middleware('idempotent');
 Route::get('/customer-records/ledger', [CustomerRecordsController::class, 'ledger']);
 Route::get('/customer-records/ledger-stats', [CustomerRecordsController::class, 'ledgerStats']);
+Route::get('/customer-virtual-ledgers', [CustomerVirtualLedgerController::class, 'index']);
+Route::get('/customer-virtual-ledgers/{virtualLedger}', [CustomerVirtualLedgerController::class, 'show'])->whereNumber('virtualLedger');
+Route::post('/customer-virtual-ledgers', [CustomerVirtualLedgerController::class, 'store'])->middleware('idempotent');
+Route::delete('/customer-virtual-ledgers/{virtualLedger}', [CustomerVirtualLedgerController::class, 'destroy'])->whereNumber('virtualLedger');
 Route::get('/customers/dashboard', [CustomerController::class, 'dashboard']);
 Route::post('/customers', [CustomerController::class, 'store'])->middleware('idempotent');
 Route::get('/customers/{customer}/statement', [CustomerController::class, 'statement'])->whereNumber('customer');
