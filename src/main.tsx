@@ -4,6 +4,28 @@ import App from './App'
 import './styles/globals.css'
 import { env } from '@/lib/env'
 
+// Drop a service worker / precache from an older build before rendering, so a
+// fresh deployment always shows the new UI on the first reload.
+const BUILD_KEY = 'salesmgt:build-version'
+try {
+  const previous = localStorage.getItem(BUILD_KEY)
+  if (previous && previous !== __BUILD_VERSION__ && 'serviceWorker' in navigator) {
+    void navigator.serviceWorker.getRegistrations().then(async (regs) => {
+      await Promise.all(regs.map((reg) => reg.unregister()))
+      if ('caches' in window) {
+        const keys = await caches.keys()
+        await Promise.all(keys.map((key) => caches.delete(key)))
+      }
+      localStorage.setItem(BUILD_KEY, __BUILD_VERSION__)
+      window.location.reload()
+    })
+  } else {
+    localStorage.setItem(BUILD_KEY, __BUILD_VERSION__)
+  }
+} catch {
+  // Ignore storage errors (private mode / disabled storage).
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
