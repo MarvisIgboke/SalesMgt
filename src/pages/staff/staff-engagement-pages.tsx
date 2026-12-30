@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCheck, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { StatusBadge } from '@/components/common/status-badge'
 import { StaffPageShell } from '@/features/staff/staff-page-shell'
@@ -54,7 +55,7 @@ export function TasksManagementPage() {
               </select>
             </div>
             <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Task</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Task title" className="h-9 rounded-lg border border-input bg-background px-3 text-xs" /></div>
-            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Description</span><input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional description" className="h-9 rounded-lg border border-input bg-background px-3 text-xs" /></div>
+            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Description</span><Textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional description" rows={3} className="min-h-16 text-xs" /></div>
             <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Due</span><input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-xs" /></div>
             <Button size="sm" disabled={!staffId || !title || create.isPending} onClick={() => create.mutate()}><Plus className="h-3.5 w-3.5" /> Assign task</Button>
           </div>
@@ -129,7 +130,7 @@ export function QueryManagementPage() {
               </select>
             </div>
             <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Subject</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Query subject" className="h-9 rounded-lg border border-input bg-background px-3 text-xs" /></div>
-            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Message</span><input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Details" className="h-9 rounded-lg border border-input bg-background px-3 text-xs" /></div>
+            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Message</span><Textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Details" rows={3} className="min-h-16 text-xs" /></div>
             <Button size="sm" disabled={!staffId || !title || !message || create.isPending} onClick={() => create.mutate()}><Plus className="h-3.5 w-3.5" /> Raise query</Button>
           </div>
 
@@ -199,7 +200,7 @@ export function CommentsManagementPage() {
               </select>
             </div>
             <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Title</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Optional title" className="h-9 rounded-lg border border-input bg-background px-3 text-xs" /></div>
-            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Body</span><input value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a comment" className="h-9 rounded-lg border border-input bg-background px-3 text-xs" /></div>
+            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Body</span><Textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a comment" rows={3} className="min-h-16 text-xs" /></div>
             <Button size="sm" disabled={!body || create.isPending} onClick={() => create.mutate()}><Plus className="h-3.5 w-3.5" /> Post</Button>
           </div>
 

@@ -32,6 +32,7 @@ import { StaffDataPanel } from '@/features/staff/staff-data-panel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -942,7 +943,7 @@ export function StaffHubPage() {
             <TabsContent value="announcements" className="space-y-3">
               <div className="grid gap-2">
                 <Input value={announcement.title} onChange={(event) => setAnnouncement({ ...announcement, title: event.target.value })} placeholder="Title" />
-                <Input value={announcement.body} onChange={(event) => setAnnouncement({ ...announcement, body: event.target.value })} placeholder="Message" />
+                <Textarea value={announcement.body} onChange={(event) => setAnnouncement({ ...announcement, body: event.target.value })} placeholder="Message" rows={3} />
                 <Select value={announcement.audience} onValueChange={(value) => setAnnouncement({ ...announcement, audience: value })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent><SelectItem value="all">All staff</SelectItem><SelectItem value="branch">Branch</SelectItem><SelectItem value="department">Department</SelectItem></SelectContent>
@@ -966,7 +967,7 @@ export function StaffHubPage() {
                   <SelectContent><SelectItem value="none">Select staff</SelectItem>{staffRows.map((member) => <SelectItem key={member.id} value={String(member.id)}>{member.name}</SelectItem>)}</SelectContent>
                 </Select>
                 <Input value={queryForm.title} onChange={(event) => setQueryForm({ ...queryForm, title: event.target.value })} placeholder="Subject" />
-                <Input value={queryForm.message} onChange={(event) => setQueryForm({ ...queryForm, message: event.target.value })} placeholder="Query" />
+                <Textarea value={queryForm.message} onChange={(event) => setQueryForm({ ...queryForm, message: event.target.value })} placeholder="Query" rows={3} />
                 <Button loading={createQuery.isPending} onClick={() => createQuery.mutate()}>Issue query</Button>
               </div>
               {(queries.data?.data ?? []).map((item) => (
@@ -980,7 +981,7 @@ export function StaffHubPage() {
                   <SelectContent><SelectItem value="none">Select staff</SelectItem>{staffRows.map((member) => <SelectItem key={member.id} value={String(member.id)}>{member.name}</SelectItem>)}</SelectContent>
                 </Select>
                 <Input value={taskForm.title} onChange={(event) => setTaskForm({ ...taskForm, title: event.target.value })} placeholder="Task title" />
-                <Input value={taskForm.description} onChange={(event) => setTaskForm({ ...taskForm, description: event.target.value })} placeholder="Description" />
+                <Textarea value={taskForm.description} onChange={(event) => setTaskForm({ ...taskForm, description: event.target.value })} placeholder="Description" rows={3} />
                 <Input type="date" value={taskForm.due_date} onChange={(event) => setTaskForm({ ...taskForm, due_date: event.target.value })} />
                 <Button loading={createTask.isPending} onClick={() => createTask.mutate()}>Assign task</Button>
               </div>
@@ -1008,7 +1009,7 @@ export function StaffHubPage() {
                   <SelectContent><SelectItem value="comment">Comment</SelectItem><SelectItem value="complaint">Complaint</SelectItem></SelectContent>
                 </Select>
                 <Input value={commentForm.title} onChange={(event) => setCommentForm({ ...commentForm, title: event.target.value })} placeholder="Title" />
-                <Input value={commentForm.body} onChange={(event) => setCommentForm({ ...commentForm, body: event.target.value })} placeholder="Message" />
+                <Textarea value={commentForm.body} onChange={(event) => setCommentForm({ ...commentForm, body: event.target.value })} placeholder="Message" rows={3} />
                 <Button loading={createComment.isPending} onClick={() => createComment.mutate()}>Submit</Button>
               </div>
               {(comments.data?.data ?? []).map((item) => (
