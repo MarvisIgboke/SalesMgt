@@ -57,21 +57,21 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen, v
 
   const panelKey = ['customer-session', sessionId, 'deposits']
   const deposits = useQuery({
-    queryKey: [...panelKey, 'session', 'active'],
+    queryKey: [...panelKey, 'session', 'deposits'],
     queryFn: () => customerDepositApi.list({
       customer_id: customerId,
-      opened_session_id: sessionId,
-      status: 'active',
+      customer_session_id: sessionId,
       per_page: 50,
     }),
     enabled: canView,
   })
 
+  // Session deposit ledger: deposits, deductions and refunds recorded against this session.
   const summary = useQuery({
     queryKey: [...panelKey, 'session', 'summary'],
-    queryFn: () => customerDepositApi.summary({
+    queryFn: () => customerDepositApi.sessionSummary({
+      customer_session_id: sessionId,
       customer_id: customerId,
-      opened_session_id: sessionId,
     }),
     enabled: canView,
   })
@@ -119,7 +119,7 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen, v
   if (! canView) return null
 
   const rows = deposits.data?.data ?? []
-  // Session-scoped deposit balance: Deposited - Deducted - Refunded = Available.
+  // Session deposit ledger balance: Deposited - Deducted - Refunded = Session balance.
   const totalDeposited = Number(summary.data?.data.total_deposited ?? 0)
   const totalDeducted = Number(summary.data?.data.total_deducted ?? 0)
   const totalRefunded = Number(summary.data?.data.total_refunded ?? 0)
@@ -139,15 +139,15 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen, v
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-base font-semibold tracking-tight text-foreground">Customer deposits</h2>
                   <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
-                    {formatNumber(rows.length)} active
+                    {formatNumber(rows.length)} in session
                   </span>
                 </div>
-                <p className="mt-0.5 text-xs text-muted-foreground">Session deposit balance · deposits, deductions and refunds in this session</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Calculated from deposit ledger entries recorded in this session</p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-4">
               <div className="text-right">
-                <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Available balance</p>
+                <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Session deposit balance</p>
                 <p className="mt-0.5 font-mono text-2xl font-extrabold tracking-tight text-success">{formatCurrency(available)}</p>
               </div>
               {isOpen && canCreate && (
@@ -170,8 +170,8 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen, v
           ) : rows.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-border bg-surface-sunken/40 py-6">
               <EmptyState
-                title="No active deposits"
-                description={isOpen ? 'Record prepaid funds for this customer; a receipt is issued immediately.' : 'Open the session to record deposits.'}
+                title="No deposit activity in this session"
+                description={isOpen ? 'Record prepaid funds for this customer; a receipt is issued immediately.' : 'Deposits, deductions and refunds recorded in this session will appear here.'}
                 icon={<Wallet className="h-6 w-6" />}
               />
             </div>

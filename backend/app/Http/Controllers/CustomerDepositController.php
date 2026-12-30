@@ -21,12 +21,26 @@ class CustomerDepositController extends Controller
         return ApiResponse::success($this->deposits->summary($request->only(['customer_id', 'branch_id', 'opened_session_id'])));
     }
 
+    public function sessionSummary(Request $request)
+    {
+        $this->authorize($request, 'customer_deposit.view');
+        $data = $request->validate([
+            'customer_session_id' => ['required', 'integer'],
+            'customer_id' => ['nullable', 'integer'],
+        ]);
+
+        return ApiResponse::success($this->deposits->sessionSummary(
+            (int) $data['customer_session_id'],
+            isset($data['customer_id']) ? (int) $data['customer_id'] : null,
+        ));
+    }
+
     public function index(Request $request)
     {
         $this->authorize($request, 'customer_deposit.view');
 
         return ApiResponse::paginator(
-            $this->deposits->list($request->only(['customer_id', 'branch_id', 'opened_session_id', 'status', 'search', 'from', 'to']), (int) $request->query('per_page', 15)),
+            $this->deposits->list($request->only(['customer_id', 'branch_id', 'opened_session_id', 'customer_session_id', 'status', 'search', 'from', 'to']), (int) $request->query('per_page', 15)),
             map: fn (CustomerDeposit $deposit) => $deposit->present(),
         );
     }

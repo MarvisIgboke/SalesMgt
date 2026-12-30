@@ -330,6 +330,7 @@ class CustomerDepositService
             ->when(! empty($filters['customer_id']), fn (Builder $q) => $q->where('customer_id', (int) $filters['customer_id']))
             ->when(! empty($filters['branch_id']), fn (Builder $q) => $q->where('branch_id', (int) $filters['branch_id']))
             ->when(! empty($filters['opened_session_id']), fn (Builder $q) => $q->where('opened_session_id', (int) $filters['opened_session_id']))
+            ->when(! empty($filters['customer_session_id']), fn (Builder $q) => $q->whereHas('ledgerEntries', fn (Builder $e) => $e->where('customer_session_id', (int) $filters['customer_session_id'])))
             ->when(! empty($filters['status']), fn (Builder $q) => $q->where('status', $filters['status']))
             ->when(! empty($filters['search']), function (Builder $q) use ($filters) {
                 $term = '%'.$filters['search'].'%';
@@ -355,6 +356,32 @@ class CustomerDepositService
             ->orderByDesc('happened_at')
             ->orderByDesc('id')
             ->paginate($perPage);
+    }
+
+    /**
+     * Deposit balance attributable to a single customer session, calculated from
+     * the deposit ledger entries recorded against that session. This attributes
+     * deductions and refunds to the session in which they happened, even when the
+     * deposit itself was opened in an earlier session.
+     *
+     * @return array<string, float>
+     */
+    public function sessionSummary(int $sessionId, ?int $customerId = null): array
+    {
+        $query = CustomerDepositLedgerEntry::query()
+            ->where('customer_session_id', $sessionId)
+            ->when($customerId !== null, fn (Builder $q) => $q->where('customer_id', $customerId));
+
+        $deposited = round((float) (clone $query)->where('amount', '>', 0)->sum('amount'), 2);
+        $deducted = round(abs((float) (clone $query)->where('type', 'deduction')->where('amount', '<', 0)->sum('amount')), 2);
+        $refunded = round(abs((float) (clone $query)->where('type', '!=', 'deduction')->where('amount', '<', 0)->sum('amount')), 2);
+
+        return [
+            'total_deposited' => $deposited,
+            'total_deducted' => $deducted,
+            'total_refunded' => $refunded,
+            'available_balance' => round($deposited - $deducted - $refunded, 2),
+        ];
     }
 
     /** @return array<string, float|int> */

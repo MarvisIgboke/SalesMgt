@@ -361,6 +361,61 @@ class CustomerDepositTest extends TestCase
         $this->assertCount(0, $listOther);
     }
 
+    public function test_session_deposit_summary_uses_ledger_entries_attributed_to_each_session(): void
+    {
+        [$admin, $branch, $customer, $headers] = $this->boot();
+
+        // Session A: receive a 5,000 deposit.
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-sessions', ['customer_id' => $customer->id, 'branch_id' => $branch->id])
+            ->assertOk();
+        $deposit = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-deposits', ['customer_id' => $customer->id, 'amount' => 5000, 'method' => 'cash'])
+            ->assertOk()->json('data');
+        $sessionA = (int) $deposit['opened_session_id'];
+
+        // Session B: deduct 1,500 and refund 1,000 from the deposit opened in A.
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/customer-sessions/{$sessionA}/close", ['notes' => 'First session'])
+            ->assertOk();
+        $sessionB = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/customer-sessions', ['customer_id' => $customer->id, 'branch_id' => $branch->id])
+            ->assertOk()->json('data');
+        $sessionBId = (int) $sessionB['id'];
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/customer-deposits/{$deposit['id']}/deduct", [
+                'amount' => 1500, 'customer_session_id' => $sessionBId,
+            ])->assertOk();
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/customer-deposits/{$deposit['id']}/refund", [
+                'amount' => 1000, 'customer_session_id' => $sessionBId,
+            ])->assertOk();
+
+        $summaryA = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/customer-deposits/session-summary?customer_session_id={$sessionA}")
+            ->assertOk()->json('data');
+        $this->assertEquals(5000, $summaryA['total_deposited']);
+        $this->assertEquals(0, $summaryA['total_deducted']);
+        $this->assertEquals(0, $summaryA['total_refunded']);
+        $this->assertEquals(5000, $summaryA['available_balance']);
+
+        $summaryB = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/customer-deposits/session-summary?customer_session_id={$sessionBId}")
+            ->assertOk()->json('data');
+        $this->assertEquals(0, $summaryB['total_deposited']);
+        $this->assertEquals(1500, $summaryB['total_deducted']);
+        $this->assertEquals(1000, $summaryB['total_refunded']);
+        $this->assertEquals(-2500, $summaryB['available_balance']);
+
+        // Deposits with activity in session B are returned by the session-scoped list.
+        $listB = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/customer-deposits?customer_session_id={$sessionBId}&per_page=50")
+            ->assertOk()->json('data');
+        $this->assertCount(1, $listB);
+        $this->assertSame($deposit['id'], $listB[0]['id']);
+    }
+
     public function test_customer_ledger_running_balance_uses_credit_minus_debit_and_deposit_sign(): void
     {
         [$admin, $branch, $customer, $headers] = $this->boot();

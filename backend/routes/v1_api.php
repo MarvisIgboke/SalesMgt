@@ -218,6 +218,7 @@ Route::post('/customer-payments/{payment}/confirm', [CustomerPaymentController::
 
 // Customer deposits (prepaid funds with dedicated ledger, requires an open session).
 Route::get('/customer-deposits/summary', [CustomerDepositController::class, 'summary']);
+Route::get('/customer-deposits/session-summary', [CustomerDepositController::class, 'sessionSummary']);
 Route::get('/customer-deposits/ledger', [CustomerDepositController::class, 'ledger']);
 Route::get('/customer-deposits', [CustomerDepositController::class, 'index']);
 Route::post('/customer-deposits', [CustomerDepositController::class, 'store'])->middleware('idempotent');

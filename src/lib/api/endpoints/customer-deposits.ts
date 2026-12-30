@@ -62,10 +62,15 @@ export const customerDepositApi = {
   summary: (params?: { customer_id?: number; branch_id?: number; opened_session_id?: number }) =>
     http.get<ApiEnvelope<CustomerDepositSummary>>('/customer-deposits/summary', { params }),
 
+  /** Deposit ledger movement (deposits, deductions, refunds) attributed to one customer session. */
+  sessionSummary: (params?: { customer_session_id?: number; customer_id?: number }) =>
+    http.get<ApiEnvelope<CustomerDepositSummary>>('/customer-deposits/session-summary', { params }),
+
   list: (params?: {
     customer_id?: number
     branch_id?: number
     opened_session_id?: number
+    customer_session_id?: number
     status?: string
     search?: string
     from?: string
