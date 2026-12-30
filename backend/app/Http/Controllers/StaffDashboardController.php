@@ -26,12 +26,17 @@ class StaffDashboardController extends Controller
             ->with(['roles', 'department'])
             ->get();
 
-        $onDutyIds = Shift::query()
+        $openShifts = Shift::query()
             ->where('business_id', $businessId)
             ->where('status', 'open')
-            ->pluck('user_id')
-            ->unique()
-            ->all();
+            ->get(['id', 'user_id']);
+        $onDutyIds = $openShifts->pluck('user_id')->unique()->all();
+        $openShiftIds = $openShifts->pluck('id')->all();
+        $activeShiftSales = round((float) Sale::query()
+            ->where('business_id', $businessId)
+            ->whereIn('status', ['completed', 'verified', 'partially_refunded'])
+            ->when($openShiftIds !== [], fn ($q) => $q->whereIn('shift_id', $openShiftIds))
+            ->sum('total'), 2);
 
         $departments = Department::query()->where('business_id', $businessId)->get();
         $monthStart = now()->startOfMonth();
@@ -120,6 +125,7 @@ class StaffDashboardController extends Controller
         })->sortByDesc('sales')->values()->all();
 
         return ApiResponse::success([
+            'active_shift_sales' => $activeShiftSales,
             'stats' => [
                 'total_staff' => $staff->count(),
                 'active_staff' => $staff->where('is_active', true)->count(),

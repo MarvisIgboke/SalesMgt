@@ -30,6 +30,7 @@ class StaffEngagementTest extends TestCase
         $this->assertArrayHasKey('active_staff', $data['stats']);
         $this->assertArrayHasKey('on_duty', $data['stats']);
         $this->assertArrayHasKey('total_departments', $data['stats']);
+        $this->assertArrayHasKey('active_shift_sales', $data);
         $this->assertIsArray($data['department_mix']);
         $this->assertIsArray($data['sales_by_staff']);
         $this->assertIsArray($data['sales_trend']);

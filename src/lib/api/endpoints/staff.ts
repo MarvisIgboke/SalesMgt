@@ -26,6 +26,7 @@ export interface StaffMember {
 }
 
 export interface StaffDashboard {
+  active_shift_sales?: number
   stats: {
     total_staff: number
     active_staff: number

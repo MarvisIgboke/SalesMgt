@@ -27,9 +27,8 @@ import { EmptyState } from '@/components/common/empty-state'
 import { Pagination } from '@/components/common/pagination'
 import { StatusBadge } from '@/components/common/status-badge'
 import { ViewSwitch } from '@/components/common/view-switch'
-import { StaffRibbonStats } from '@/features/staff/staff-ribbon-stats'
+import { StaffHubRibbonStats } from '@/features/staff/staff-hub-ribbon'
 import { StaffDataPanel } from '@/features/staff/staff-data-panel'
-import { hrApi } from '@/lib/api/endpoints/hr'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -121,8 +120,6 @@ export function StaffHubPage() {
   }
 
   const dashboard = useQuery({ queryKey: ['staff-hub', 'dashboard'], queryFn: () => staffApi.dashboard() })
-  const attendance = useQuery({ queryKey: ['staff-hub', 'attendance'], queryFn: () => hrApi.attendance({ per_page: 100 }) })
-  const payroll = useQuery({ queryKey: ['staff-hub', 'payroll'], queryFn: () => hrApi.payrollRuns({ per_page: 50 }) })
   const staff = useQuery({
     queryKey: ['staff-hub', 'staff', page, search, role, departmentFilter, sex],
     queryFn: () => staffApi.list({
@@ -389,13 +386,13 @@ export function StaffHubPage() {
       {dashboard.isError && <ErrorState error={dashboard.error} onRetry={() => dashboard.refetch()} />}
       {data && (
         <>
-          <StaffRibbonStats
-            loading={dashboard.isLoading || attendance.isLoading || payroll.isLoading}
+          <StaffHubRibbonStats
+            loading={dashboard.isLoading}
             data={{
-              sales: (data.performance ?? []).reduce((s, row) => s + Number(row.sales ?? 0), 0),
-              shifts: (data.performance ?? []).reduce((s, row) => s + Number(row.shifts ?? 0), 0),
-              hours: (attendance.data?.data ?? []).reduce((s, row) => s + Number(row.hours ?? 0), 0),
-              payroll: (payroll.data?.data ?? []).reduce((s, row) => s + Number(row.total_net ?? 0), 0),
+              total_staff: data.stats.total_staff,
+              total_departments: data.stats.total_departments,
+              on_duty: data.stats.on_duty,
+              active_shift_sales: data.active_shift_sales ?? 0,
               currency: 'NGN',
             }}
           />
