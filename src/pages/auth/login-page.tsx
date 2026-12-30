@@ -3,7 +3,6 @@ import { useMutation } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   ArrowRight,
-  ChartNoAxesColumnIncreasing,
   Eye,
   EyeOff,
   Headset,
@@ -12,23 +11,21 @@ import {
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
-  Store,
   UserRound,
   UsersRound,
   Zap,
   type LucideIcon,
 } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth'
+import { CORE_FEATURES } from '@/config/core-features'
 import { env } from '@/lib/env'
 import { ApiError } from '@/lib/api/errors'
 import { toast } from '@/components/ui/sonner'
 
-const features: { icon: LucideIcon; label: string }[] = [
-  { icon: ShoppingBag, label: 'Fast & Easy Sales' },
-  { icon: ChartNoAxesColumnIncreasing, label: 'Real-Time Reports' },
-  { icon: Store, label: 'Multi-Branch Support' },
-  { icon: UsersRound, label: 'Secure & Reliable' },
-]
+const features: { icon: LucideIcon; label: string }[] = CORE_FEATURES.map((feature) => ({
+  icon: feature.icon,
+  label: feature.title,
+}))
 
 /** CSS-only stand-in for the template's framer-motion entrance animations. */
 const rise = (delay: number) => ({
@@ -125,40 +122,40 @@ export function LoginPage() {
           >
             <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-purple-300/30 bg-purple-500/15 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-purple-200">
               <Zap size={15} className="text-orange-400" />
-              The smarter way to manage sales
+              One platform · Six core modules
             </p>
 
-            <h1 className="text-5xl font-black leading-[1.08] tracking-tight sm:text-6xl lg:text-[64px]">
-              Manage Your
+            <h1 className="text-5xl font-black leading-[1.08] tracking-tight sm:text-6xl lg:text-[58px]">
+              Run Your Entire
               <br />
-              Sales Business
+              Business
               <br />
               <span className="italic text-orange-400">with Ease.</span>
             </h1>
 
             <div className="mt-6 h-1 w-48 rounded-full bg-orange-500" />
 
-            <p className="mt-7 max-w-[470px] text-lg leading-8 text-white/85">
-              A complete, powerful and intelligent POS solution for your store,
-              supermarket, pharmacy and retail business.
+            <p className="mt-7 max-w-[500px] text-lg leading-8 text-white/85">
+              Staff, Suppliers/PO, Customers, Accounting, Efficient POS Sales and Power
+              source Duration Tracking — connected across every branch.
             </p>
 
-            {/* Features */}
-            <div className="mt-9 space-y-4">
+            {/* Core modules */}
+            <div className="mt-8 grid gap-3 sm:grid-cols-2">
               {features.map((feature, index) => {
                 const Icon = feature.icon
 
                 return (
                   <div
                     key={feature.label}
-                    className="animate-slide-up flex items-center gap-4"
-                    style={rise(0.2 + index * 0.12)}
+                    className="animate-slide-up flex items-center gap-3 rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 backdrop-blur-sm"
+                    style={rise(0.15 + index * 0.08)}
                   >
-                    <div className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-purple-600 to-violet-900 shadow-lg shadow-purple-900/40">
-                      <Icon size={21} />
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-purple-600 to-violet-900 shadow-lg shadow-purple-900/40">
+                      <Icon size={18} />
                     </div>
 
-                    <span className="text-base font-medium sm:text-lg">
+                    <span className="text-sm font-medium sm:text-[15px]">
                       {feature.label}
                     </span>
                   </div>

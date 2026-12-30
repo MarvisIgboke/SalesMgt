@@ -47,6 +47,7 @@ import {
 } from 'lucide-react'
 import { BrandImage } from '@/components/layout/brand'
 import { Button } from '@/components/ui/button'
+import { CORE_FEATURES } from '@/config/core-features'
 import { env } from '@/lib/env'
 import { cn } from '@/lib/utils'
 
@@ -71,38 +72,7 @@ const METRICS = [
   { label: 'Stock value', value: '₦8.1M' },
 ]
 
-const HIGHLIGHTS: { icon: LucideIcon; title: string; body: string }[] = [
-  {
-    icon: ShoppingCart,
-    title: 'Lightning-fast POS',
-    body: 'Scan, split-pay, hold and resume sales with a keyboard and barcode-first register built for busy counters.',
-  },
-  {
-    icon: Boxes,
-    title: 'Real-time inventory',
-    body: 'Live stock across every branch with adjustments, transfers, goods-received and approval workflows.',
-  },
-  {
-    icon: Users,
-    title: 'Customers & credit',
-    body: 'Segments, credit limits, statements and repayments tracked to the kobo for every account.',
-  },
-  {
-    icon: Wallet,
-    title: 'Finance control room',
-    body: 'Payment approvals, cash reconciliation, receivables and payables in one audited workspace.',
-  },
-  {
-    icon: BarChart3,
-    title: 'Reports that export',
-    body: 'Sales, stock, operations and full P&L reporting, ready to download for stakeholders.',
-  },
-  {
-    icon: Truck,
-    title: 'Purchasing pipeline',
-    body: 'Requisitions, purchase orders, invoices, payments and supplier returns end to end.',
-  },
-]
+const HIGHLIGHTS = CORE_FEATURES
 
 interface ModuleItem {
   icon: LucideIcon
@@ -571,9 +541,9 @@ export function LandingPage() {
               </h1>
 
               <p className="mt-5 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-                {env.appName} is a multi-branch sales, inventory and finance ecosystem for retail,
-                supermarkets, pharmacies, restaurants and wholesalers. Sell, stock, staff, reconcile
-                and report — all in one fast, offline-ready workspace.
+                {env.appName} brings together the Staff Module, Suppliers/PO Mgt, Customers Mgt,
+                Accounting Module, an Efficient POS-Sale Module and a Power source Duration Tracker —
+                one governed, multi-branch workspace for retail, supermarkets, pharmacies and wholesalers.
               </p>
 
               <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -628,9 +598,9 @@ export function LandingPage() {
 
         <section id="features" className="mx-auto w-full max-w-6xl scroll-mt-20 px-4 py-16 sm:px-6 lg:py-24">
           <SectionHeading
-            eyebrow="Why SalesMgt"
-            title="Everything you need to sell, stock and scale"
-            body="One ecosystem replaces a patchwork of tills, spreadsheets and disconnected apps — and every part talks to the others."
+            eyebrow="Core features"
+            title="Six core modules, one connected platform"
+            body="Staff, suppliers, customers, accounting, POS sales and power duration tracking — built to work together across every branch."
           />
 
           <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -654,8 +624,27 @@ export function LandingPage() {
             <SectionHeading
               eyebrow="All modules"
               title="A complete toolkit, module by module"
-              body="Twenty-plus purpose-built modules, organised the way real retail teams work."
+              body="Built around six core modules — Staff, Suppliers/PO, Customers, Accounting, POS Sales and Power Duration Tracking."
             />
+
+            <div className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {CORE_FEATURES.map((feature, index) => (
+                <div
+                  key={feature.title}
+                  className="flex items-center gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3"
+                >
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary">
+                    <feature.icon className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="font-mono text-[9px] uppercase tracking-widest text-primary/70">
+                      Core 0{index + 1}
+                    </span>
+                    <p className="truncate text-sm font-semibold text-foreground">{feature.title}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
 
             <div className="mt-14 flex flex-col gap-16">
               {MODULE_GROUPS.map((group) => (
