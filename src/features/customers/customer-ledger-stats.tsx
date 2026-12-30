@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowDownLeft, ArrowUpRight, Banknote, Wallet } from 'lucide-react'
+import { customerDepositApi } from '@/lib/api/endpoints/customer-deposits'
 import { customerRecordsApi, type CustomerLedgerStats } from '@/lib/api/endpoints/customer-records'
+import { usePermissions } from '@/lib/use-permissions'
 import { formatCurrency } from '@/lib/utils'
 import { CustomerStatCards } from './customer-stat-cards'
 
@@ -15,13 +17,17 @@ export function CustomerLedgerStats({
   branchId,
   currency = 'NGN',
   loading = false,
+  depositBalance = false,
 }: {
   stats?: CustomerLedgerStats | null
   customerId?: number | null
   branchId?: number | null
   currency?: string
   loading?: boolean
+  /** Show the available customer deposit balance as the fourth stat instead of the positive ledger balance. */
+  depositBalance?: boolean
 }) {
+  const { can } = usePermissions()
   const query = useQuery({
     queryKey: ['customers', 'ledger-stats', customerId ?? null, branchId ?? null],
     queryFn: () => customerRecordsApi.ledgerStats({
@@ -29,6 +35,14 @@ export function CustomerLedgerStats({
       branch_id: branchId ?? undefined,
     }),
     enabled: stats === undefined,
+  })
+  const depositSummary = useQuery({
+    queryKey: ['customer-deposits', 'summary', 'ribbon', customerId ?? null, branchId ?? null],
+    queryFn: () => customerDepositApi.summary({
+      customer_id: customerId ?? undefined,
+      branch_id: branchId ?? undefined,
+    }),
+    enabled: depositBalance && can('customer_deposit.view'),
   })
 
   const data = stats ?? query.data?.data
@@ -56,10 +70,12 @@ export function CustomerLedgerStats({
           hint: 'Negative ledger balances',
         },
         {
-          label: 'Total Deposits',
-          value: value(data?.total_deposits),
+          label: depositBalance ? 'Total Deposit Balance' : 'Total Deposits',
+          value: depositBalance
+            ? (loading || depositSummary.isLoading ? '—' : value(depositSummary.data?.data.available_balance ?? 0))
+            : value(data?.total_deposits),
           icon: Banknote, tone: 'text-primary',
-          hint: 'Positive ledger balances',
+          hint: depositBalance ? 'Available customer deposit balance' : 'Positive ledger balances',
         },
       ]}
     />

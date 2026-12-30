@@ -127,7 +127,7 @@ export function CustomerSessionsPage() {
           )}
         </div>
 
-        <CustomerLedgerStats />
+        <CustomerLedgerStats depositBalance />
       </div>
 
       <Card>
@@ -254,8 +254,8 @@ export function CustomerSessionsPage() {
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Net balance</p>
-                    <p className={cn('mt-0.5 font-mono text-sm font-extrabold', -session.net_position < 0 ? 'text-warning' : 'text-success')}>
-                      {formatCurrency(-session.net_position)}
+                    <p className={cn('mt-0.5 font-mono text-sm font-extrabold', (session.ledger_balance ?? 0) < 0 ? 'text-warning' : 'text-success')}>
+                      {formatCurrency(session.ledger_balance ?? 0)}
                     </p>
                   </div>
                 </div>

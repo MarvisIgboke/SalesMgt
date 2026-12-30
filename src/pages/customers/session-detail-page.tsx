@@ -300,8 +300,8 @@ export function CustomerSessionDetailPage() {
                 <div className="flex flex-wrap items-center gap-4">
                   <div className="text-right">
                     <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Net balance</p>
-                    <p className={cn('mt-0.5 font-mono text-2xl font-extrabold tracking-tight', (data.totals.net_balance ?? -data.totals.net) < 0 ? 'text-warning' : 'text-success')}>
-                      {formatCurrency(data.totals.net_balance ?? -data.totals.net)}
+                    <p className={cn('mt-0.5 font-mono text-2xl font-extrabold tracking-tight', (data.totals.ledger_balance ?? 0) < 0 ? 'text-warning' : 'text-success')}>
+                      {formatCurrency(data.totals.ledger_balance ?? 0)}
                     </p>
                   </div>
                   {isOpen && can('customer_invoice.issue') && saleItems.length > 0 && (

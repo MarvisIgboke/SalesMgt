@@ -22,6 +22,7 @@ export interface CustomerSession {
   total_sales: number
   total_payments: number
   net_position: number
+  ledger_balance?: number
   has_report: boolean
 }
 
@@ -82,6 +83,7 @@ export interface CustomerSessionDetail {
     payments: number
     net: number
     net_balance?: number
+    ledger_balance?: number
   }
 }
 

@@ -410,6 +410,17 @@ class CustomerDepositTest extends TestCase
         $this->assertEquals(1000, $summaryB['total_refunded']);
         $this->assertEquals(-2500, $summaryB['available_balance']);
 
+        // Session Net balance is the signed customer ledger balance as of each session.
+        $sessionsList = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/customer-sessions?per_page=50')
+            ->assertOk()->json('data');
+        $this->assertEquals(5000, collect($sessionsList)->firstWhere('id', $sessionA)['ledger_balance']);
+        $this->assertEquals(4000, collect($sessionsList)->firstWhere('id', $sessionBId)['ledger_balance']);
+        $detailB = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/customer-sessions/{$sessionBId}")
+            ->assertOk()->json('data');
+        $this->assertEquals(4000, $detailB['totals']['ledger_balance']);
+
         // Deposits with activity in session B are returned by the session-scoped list.
         $listB = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->getJson("/api/v1/customer-deposits?customer_session_id={$sessionBId}&per_page=50")

@@ -231,6 +231,17 @@ class CustomerSessionService
             ->values();
     }
 
+    /** Customer ledger balance as of this session: positive = Deposit, negative = Receivable. */
+    public static function ledgerBalance(int $sessionId): float
+    {
+        $balance = CustomerTransaction::query()
+            ->where('customer_session_id', $sessionId)
+            ->orderByDesc('id')
+            ->value('balance_after');
+
+        return round((float) $balance, 2);
+    }
+
     public function detail(CustomerSession $session): array
     {
         $items = self::visibleItems($session);
@@ -256,6 +267,7 @@ class CustomerSessionService
                 'payments' => round(abs($payments), 2),
                 'net' => round($sales + $payments, 2),
                 'net_balance' => round($netBalance, 2),
+                'ledger_balance' => self::ledgerBalance((int) $session->id),
             ],
         ];
     }

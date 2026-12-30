@@ -86,6 +86,7 @@ class CustomerSession extends Model
             'total_sales' => round($sales, 2),
             'total_payments' => round(abs($payments), 2),
             'net_position' => round($sales + $payments, 2),
+            'ledger_balance' => \App\Services\CustomerSessionService::ledgerBalance((int) $this->id),
             'has_report' => $this->report()->exists(),
         ];
     }
