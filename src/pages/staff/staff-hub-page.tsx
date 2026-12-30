@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Bell,
   Building2,
@@ -28,6 +28,7 @@ import { Pagination } from '@/components/common/pagination'
 import { StatusBadge } from '@/components/common/status-badge'
 import { ViewSwitch } from '@/components/common/view-switch'
 import { StaffRibbonStats } from '@/features/staff/staff-ribbon-stats'
+import { StaffDataPanel } from '@/features/staff/staff-data-panel'
 import { hrApi } from '@/lib/api/endpoints/hr'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -108,8 +109,16 @@ export function StaffHubPage() {
   const [documentFile, setDocumentFile] = useState<File | null>(null)
   const [previewDoc, setPreviewDoc] = useState<StaffDocument | null>(null)
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
+  const [params] = useSearchParams()
+  const initialTab = params.get('tab')
+  const [listTab, setListTab] = useState<'staff' | 'departments' | 'engagement'>(
+    initialTab === 'departments' || initialTab === 'engagement' ? initialTab : 'staff',
+  )
 
-  const reload = () => void queryClient.invalidateQueries({ queryKey: ['staff-hub'] })
+  const reload = () => {
+    void queryClient.invalidateQueries({ queryKey: ['staff-hub'] })
+    void queryClient.invalidateQueries({ queryKey: ['staff'] })
+  }
 
   const dashboard = useQuery({ queryKey: ['staff-hub', 'dashboard'], queryFn: () => staffApi.dashboard() })
   const attendance = useQuery({ queryKey: ['staff-hub', 'attendance'], queryFn: () => hrApi.attendance({ per_page: 100 }) })
@@ -131,25 +140,26 @@ export function StaffHubPage() {
     queryFn: () => departmentsApi.list({ with_counts: true }),
   })
   const roles = useQuery({ queryKey: ['staff-hub', 'roles'], queryFn: () => staffApi.roles() })
+  const engagementEnabled = engagementOpen || listTab === 'engagement'
   const announcements = useQuery({
     queryKey: ['staff-hub', 'announcements'],
     queryFn: () => staffApi.announcements(),
-    enabled: engagementOpen,
+    enabled: engagementEnabled,
   })
   const queries = useQuery({
     queryKey: ['staff-hub', 'queries'],
     queryFn: () => staffApi.queries(),
-    enabled: engagementOpen,
+    enabled: engagementEnabled,
   })
   const tasks = useQuery({
     queryKey: ['staff-hub', 'tasks'],
     queryFn: () => staffApi.tasks(),
-    enabled: engagementOpen,
+    enabled: engagementEnabled,
   })
   const comments = useQuery({
     queryKey: ['staff-hub', 'comments'],
     queryFn: () => staffApi.comments(),
-    enabled: engagementOpen,
+    enabled: engagementEnabled,
   })
 
   const drawerData = useQuery({
@@ -274,22 +284,67 @@ export function StaffHubPage() {
   const salesData: ChartDatum[] = (data?.sales_by_staff ?? []).map((item) => ({ label: item.label, value: item.value }))
   const trendData: ChartDatum[] = (data?.sales_trend ?? []).map((item) => ({ label: item.month, value: item.value }))
 
-  const exportPdf = () => downloadAccountingPdf(staffListLines(staffRows), 'staff-directory')
+  const engagementItems = [
+    ...(announcements.data?.data ?? []).map((item) => ({
+      id: `announcement-${item.id}`, kind: 'Announcement', title: item.title ?? 'Announcement',
+      body: item.body ?? '', who: item.audience ?? '', status: '', date: item.created_at ?? '',
+    })),
+    ...(queries.data?.data ?? []).map((item) => ({
+      id: `query-${item.id}`, kind: 'Query', title: item.title ?? 'Query',
+      body: item.message ?? '', who: item.staff_name ?? '', status: item.status ?? 'open', date: item.created_at ?? '',
+    })),
+    ...(tasks.data?.data ?? []).map((item) => ({
+      id: `task-${item.id}`, kind: 'Task', title: item.title ?? 'Task',
+      body: item.description ?? item.report ?? '', who: item.staff_name ?? '', status: item.status ?? 'assigned', date: item.created_at ?? '',
+    })),
+    ...(comments.data?.data ?? []).map((item) => ({
+      id: `comment-${item.id}`, kind: 'Comment', title: item.title ?? item.body ?? 'Comment',
+      body: item.body ?? '', who: item.staff_name ?? '', status: item.response ?? '', date: item.created_at ?? '',
+    })),
+  ]
+
+  const activeExport = (() => {
+    if (listTab === 'departments') {
+      return {
+        name: 'staff-departments',
+        lines: ['DEPARTMENTS', ...deptRows.map((d) => `${d.name} (${d.code}) · staff ${d.staff_count ?? 0} · products ${d.products_count ?? 0}`)],
+        header: 'name,code,description,staff,products,status',
+        rows: deptRows.map((d) => [d.name, d.code, d.description ?? '', d.staff_count ?? 0, d.products_count ?? 0, d.is_active ? 'active' : 'inactive']),
+      }
+    }
+    if (listTab === 'engagement') {
+      return {
+        name: 'staff-engagement',
+        lines: ['STAFF ENGAGEMENT', ...engagementItems.map((i) => `${i.kind} | ${i.title} | ${i.who} | ${i.body} | ${i.status}`)],
+        header: 'type,title,staff,body,status,date',
+        rows: engagementItems.map((i) => [i.kind, i.title, i.who, i.body, i.status, i.date]),
+      }
+    }
+    return {
+      name: 'staff-directory',
+      lines: staffListLines(staffRows),
+      header: 'name,email,phone,sex,roles,department,status',
+      rows: staffRows.map((member) => [
+        member.name, member.email, member.phone ?? '', member.sex ?? '',
+        member.roles.join('|'), member.department ?? '', member.is_active ? 'active' : 'disabled',
+      ]),
+    }
+  })()
+
+  const exportPdf = () => downloadAccountingPdf(activeExport.lines, activeExport.name)
   const exportImage = async () => {
-    try { await downloadAccountingImage(staffListLines(staffRows), 'staff-directory'); toast.success('Image downloaded') }
+    try { await downloadAccountingImage(activeExport.lines, activeExport.name); toast.success('Image downloaded') }
     catch { toast.error('Could not export image') }
   }
   const exportCsv = () => {
-    const header = 'name,email,phone,sex,roles,department,status\n'
-    const body = staffRows.map((member) => [
-      member.name, member.email, member.phone ?? '', member.sex ?? '',
-      member.roles.join('|'), member.department ?? '', member.is_active ? 'active' : 'disabled',
-    ].map((value) => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\n')
-    const blob = new Blob([header + body], { type: 'text/csv;charset=utf-8' })
+    const csv = [activeExport.header, ...activeExport.rows.map((row) =>
+      row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(','),
+    )].join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = 'staff-directory.csv'
+    link.download = `${activeExport.name}.csv`
     document.body.appendChild(link)
     link.click()
     link.remove()
@@ -352,48 +407,63 @@ export function StaffHubPage() {
           </div>
 
           <div className="grid gap-3 lg:grid-cols-2">
-            <Card>
-              <CardContent className="px-0 pt-4">
-                <h3 className="px-4 pb-3 text-sm font-semibold uppercase tracking-wider text-muted-foreground">Staff performance</h3>
-                <Table>
-                  <TableHeader><TableRow><TableHead>Staff</TableHead><TableHead>Dept</TableHead><TableHead className="text-right">Sales</TableHead><TableHead className="text-right">Orders</TableHead><TableHead className="text-right">Shifts</TableHead></TableRow></TableHeader>
-                  <TableBody>
-                    {data.performance.slice(0, 10).map((member) => (
-                      <TableRow key={member.id}>
-                        <TableCell className="font-medium">{member.name}{member.on_duty && <Badge variant="success" className="ml-2">On duty</Badge>}</TableCell>
-                        <TableCell>{member.department}</TableCell>
-                        <TableCell className="text-right font-mono">{formatCurrency(member.sales)}</TableCell>
-                        <TableCell className="text-right font-mono">{member.orders}</TableCell>
-                        <TableCell className="text-right font-mono">{member.shifts}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="px-0 pt-4">
-                <h3 className="px-4 pb-3 text-sm font-semibold uppercase tracking-wider text-muted-foreground">Department performance</h3>
-                <Table>
-                  <TableHeader><TableRow><TableHead>Department</TableHead><TableHead className="text-right">Staff</TableHead><TableHead className="text-right">Items</TableHead><TableHead className="text-right">Sales</TableHead></TableRow></TableHeader>
-                  <TableBody>
-                    {data.department_performance.map((department) => (
-                      <TableRow key={department.id}>
-                        <TableCell className="font-medium">{department.name}</TableCell>
-                        <TableCell className="text-right font-mono">{department.staff_count}</TableCell>
-                        <TableCell className="text-right font-mono">{formatNumber(department.items_sold)}</TableCell>
-                        <TableCell className="text-right font-mono">{formatCurrency(department.sales)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </CardContent>
-            </Card>
+            <StaffDataPanel
+              title="Staff performance"
+              subtitle="Top performers by sales, orders and shifts"
+              rows={data.performance.slice(0, 10)}
+              columns={[
+                { key: 'staff', label: 'Staff', render: (r) => <span className="font-medium">{r.name}{r.on_duty && <Badge variant="success" className="ml-2">On duty</Badge>}</span> },
+                { key: 'dept', label: 'Dept', render: (r) => r.department },
+                { key: 'sales', label: 'Sales', align: 'right', render: (r) => <span className="font-mono">{formatCurrency(r.sales)}</span> },
+                { key: 'orders', label: 'Orders', align: 'right', render: (r) => <span className="font-mono">{r.orders}</span> },
+                { key: 'shifts', label: 'Shifts', align: 'right', render: (r) => <span className="font-mono">{r.shifts}</span> },
+              ]}
+              cardTitle={(r) => <button type="button" onClick={() => navigate(`/staff/${r.id}`)} className="text-left font-semibold hover:text-primary hover:underline">{r.name}</button>}
+              cardSubtitle={(r) => r.department}
+              cardMeta={(r) => <span className="font-mono text-sm font-bold text-success">{formatCurrency(r.sales)}</span>}
+              cardFields={(r) => [
+                { label: 'Orders', value: formatNumber(r.orders) },
+                { label: 'Shifts', value: formatNumber(r.shifts) },
+              ]}
+              viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
+            />
+            <StaffDataPanel
+              title="Department performance"
+              subtitle="Staff, items sold and sales by department"
+              rows={data.department_performance}
+              columns={[
+                { key: 'dept', label: 'Department', render: (r) => <span className="font-medium">{r.name}</span> },
+                { key: 'staff', label: 'Staff', align: 'right', render: (r) => <span className="font-mono">{r.staff_count}</span> },
+                { key: 'items', label: 'Items', align: 'right', render: (r) => <span className="font-mono">{formatNumber(r.items_sold)}</span> },
+                { key: 'sales', label: 'Sales', align: 'right', render: (r) => <span className="font-mono">{formatCurrency(r.sales)}</span> },
+              ]}
+              cardTitle={(r) => r.name}
+              cardMeta={(r) => <span className="font-mono text-sm font-bold text-success">{formatCurrency(r.sales)}</span>}
+              cardFields={(r) => [
+                { label: 'Staff', value: formatNumber(r.staff_count) },
+                { label: 'Items sold', value: formatNumber(r.items_sold) },
+              ]}
+              viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
+            />
           </div>
         </>
       )}
 
-      <Tabs defaultValue="staff">
+      {/* Shared toolbar for Staff list, Departments and Engagement sections */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-surface-elevated px-4 py-2.5">
+        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          {listTab === 'departments' ? `${deptRows.length} departments` : listTab === 'engagement' ? `${engagementItems.length} engagement records` : `${staffRows.length} staff`}
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <ViewSwitch value={viewMode} onChange={setViewMode} />
+          <Button variant="outline" size="sm" onClick={printList}><Printer className="h-4 w-4" /> Print</Button>
+          <Button variant="outline" size="sm" onClick={exportPdf}><FileText className="h-4 w-4" /> PDF</Button>
+          <Button variant="outline" size="sm" onClick={() => void exportImage()}><ImageIcon className="h-4 w-4" /> Image</Button>
+          <Button variant="outline" size="sm" onClick={exportCsv}><Receipt className="h-4 w-4" /> CSV</Button>
+        </div>
+      </div>
+
+      <Tabs value={listTab} onValueChange={(value) => setListTab(value as typeof listTab)}>
         <TabsList>
           <TabsTrigger value="staff">Staff list</TabsTrigger>
           <TabsTrigger value="departments">Departments</TabsTrigger>
@@ -418,17 +488,6 @@ export function StaffHubPage() {
               <SelectTrigger className="h-9 w-28"><SelectValue placeholder="Sex" /></SelectTrigger>
               <SelectContent><SelectItem value="all">All</SelectItem><SelectItem value="male">Male</SelectItem><SelectItem value="female">Female</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent>
             </Select>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-mono text-[10px] uppercase text-muted-foreground">{staff.data?.meta?.total ?? 0} staff</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <ViewSwitch value={viewMode} onChange={setViewMode} />
-              <Button variant="outline" size="sm" onClick={printList}><Printer className="h-4 w-4" /> Print</Button>
-              <Button variant="outline" size="sm" onClick={exportPdf}><FileText className="h-4 w-4" /> PDF</Button>
-              <Button variant="outline" size="sm" onClick={() => void exportImage()}><ImageIcon className="h-4 w-4" /> Image</Button>
-              <Button variant="outline" size="sm" onClick={exportCsv}><Receipt className="h-4 w-4" /> CSV</Button>
-            </div>
           </div>
 
           {staff.isLoading && <LoadingState rows={4} />}
@@ -545,64 +604,81 @@ export function StaffHubPage() {
         </TabsContent>
 
         <TabsContent value="departments" className="space-y-3">
-          <div className="grid gap-3 lg:grid-cols-2">
-            {deptRows.map((department) => (
-              <Card key={department.id}>
-                <CardContent className="space-y-3 pt-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-foreground">{department.name}</p>
-                      <p className="text-xs text-muted-foreground">{department.code || 'No code'} · {department.description ?? 'No description'}</p>
-                    </div>
-                    <StatusBadge status={department.is_active ? 'active' : 'inactive'} />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 font-mono text-xs">
-                    <div><p className="text-[9px] uppercase text-muted-foreground">Staff</p><p>{department.staff_count ?? 0}</p></div>
-                    <div><p className="text-[9px] uppercase text-muted-foreground">Products</p><p>{department.products_count ?? 0}</p></div>
-                  </div>
-                  <div className="border-t border-border pt-3" />
-                  <CardActions actions={[
-                    {
-                      label: 'Details', icon: <Settings2 className="h-3.5 w-3.5" />,
-                      onClick: () => {
-                        setDeptForm({ name: department.name, code: department.code ?? '', description: department.description ?? '' })
-                        setDrawer({ kind: 'dept-edit', department })
-                      },
-                    },
-                    { label: 'Staff', icon: <Users className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'dept-staff', department }) },
-                    { label: 'Products', icon: <PackageIcon />, onClick: () => setDrawer({ kind: 'dept-products', department }) },
-                    { label: 'Transactions', icon: <Receipt className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'dept-transactions', department }) },
-                    ...(canManageDept ? [{
-                      label: department.is_active ? 'Disable' : 'Enable',
-                      loading: toggleDepartment.isPending,
-                      onClick: () => toggleDepartment.mutate(department.id),
-                    }] : []),
-                  ] satisfies CardAction[]} />
-                </CardContent>
-              </Card>
-            ))}
+          <div className="staff-print">
+          <StaffDataPanel
+            title="Departments"
+            subtitle={`${deptRows.length} departments · staff and product counts`}
+            rows={deptRows}
+            columns={[
+              { key: 'name', label: 'Department', render: (d) => <span className="font-semibold">{d.name}</span> },
+              { key: 'code', label: 'Code', render: (d) => d.code || '—' },
+              { key: 'staff', label: 'Staff', align: 'right', render: (d) => <span className="font-mono">{d.staff_count ?? 0}</span> },
+              { key: 'products', label: 'Products', align: 'right', render: (d) => <span className="font-mono">{d.products_count ?? 0}</span> },
+              { key: 'status', label: 'Status', render: (d) => <StatusBadge status={d.is_active ? 'active' : 'inactive'} /> },
+              { key: 'actions', label: 'Actions', align: 'right', render: (d) => (
+                <div className="flex justify-end"><CardActions actions={[
+                  { label: 'Details', icon: <Settings2 className="h-3.5 w-3.5" />, onClick: () => {
+                    setDeptForm({ name: d.name, code: d.code ?? '', description: d.description ?? '' })
+                    setDrawer({ kind: 'dept-edit', department: d })
+                  } },
+                  { label: 'Staff', icon: <Users className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'dept-staff', department: d }) },
+                  { label: 'Products', icon: <PackageIcon />, onClick: () => setDrawer({ kind: 'dept-products', department: d }) },
+                  { label: 'Transactions', icon: <Receipt className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'dept-transactions', department: d }) },
+                ] satisfies CardAction[]} /></div>
+              ) },
+            ]}
+            cardTitle={(d) => <span className="font-semibold text-foreground">{d.name}</span>}
+            cardSubtitle={(d) => `${d.code || 'No code'} · ${d.description ?? 'No description'}`}
+            cardMeta={(d) => <StatusBadge status={d.is_active ? 'active' : 'inactive'} />}
+            cardFields={(d) => [
+              { label: 'Staff', value: formatNumber(d.staff_count ?? 0) },
+              { label: 'Products', value: formatNumber(d.products_count ?? 0) },
+            ]}
+            cardActions={(d) => <CardActions actions={[
+              { label: 'Details', icon: <Settings2 className="h-3.5 w-3.5" />, onClick: () => {
+                setDeptForm({ name: d.name, code: d.code ?? '', description: d.description ?? '' })
+                setDrawer({ kind: 'dept-edit', department: d })
+              } },
+              { label: 'Staff', icon: <Users className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'dept-staff', department: d }) },
+              { label: 'Products', icon: <PackageIcon />, onClick: () => setDrawer({ kind: 'dept-products', department: d }) },
+              { label: 'Transactions', icon: <Receipt className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'dept-transactions', department: d }) },
+              ...(canManageDept ? [{
+                label: d.is_active ? 'Disable' : 'Enable',
+                loading: toggleDepartment.isPending,
+                onClick: () => toggleDepartment.mutate(d.id),
+              }] : []),
+            ] satisfies CardAction[]} />}
+            viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
+            loading={departments.isLoading}
+            headerExtra={<Button size="sm" onClick={() => setEngagementOpen(true)}><Plus className="h-4 w-4" /> New</Button>}
+          />
           </div>
         </TabsContent>
 
         <TabsContent value="engagement" className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm text-muted-foreground">Announcements, queries, tasks and staff feedback.</p>
-            <Button size="sm" onClick={() => setEngagementOpen(true)}><Plus className="h-4 w-4" /> New</Button>
-          </div>
-          <div className="grid gap-3 lg:grid-cols-2">
-            {(announcements.data?.data ?? []).map((item) => (
-              <Card key={item.id}><CardContent className="pt-4">
-                <div className="flex items-center justify-between"><p className="font-semibold">{item.title}</p><Badge variant="outline">{item.audience}</Badge></div>
-                <p className="mt-1 text-xs text-muted-foreground">{item.body}</p>
-                <p className="mt-2 font-mono text-[10px] text-muted-foreground">{formatDateTime(item.created_at ?? '')}</p>
-              </CardContent></Card>
-            ))}
-            {(queries.data?.data ?? []).map((item) => (
-              <Card key={item.id}><CardContent className="pt-4">
-                <div className="flex items-center justify-between"><p className="font-semibold">{item.title}</p><StatusBadge status={item.status ?? 'open'} /></div>
-                <p className="mt-1 text-xs text-muted-foreground">{item.staff_name} · {item.message}</p>
-              </CardContent></Card>
-            ))}
+          <div className="staff-print">
+          <StaffDataPanel
+            title="Engagement"
+            subtitle="Announcements, queries, tasks and staff feedback"
+            rows={engagementItems}
+            columns={[
+              { key: 'kind', label: 'Type', render: (i) => <Badge variant="outline">{i.kind}</Badge> },
+              { key: 'title', label: 'Title', render: (i) => <span className="font-semibold">{i.title}</span> },
+              { key: 'who', label: 'Staff / Audience', render: (i) => i.who || '—' },
+              { key: 'body', label: 'Details', render: (i) => <span className="max-w-56 truncate text-xs text-muted-foreground">{i.body || '—'}</span> },
+              { key: 'status', label: 'Status', render: (i) => i.status ? <StatusBadge status={i.status} /> : '—' },
+              { key: 'date', label: 'Date', render: (i) => i.date ? formatDateTime(i.date) : '—' },
+            ]}
+            cardTitle={(i) => <span className="font-semibold">{i.title}</span>}
+            cardSubtitle={(i) => `${i.kind}${i.who ? ` · ${i.who}` : ''}${i.date ? ` · ${formatDateTime(i.date)}` : ''}`}
+            cardMeta={(i) => (i.status ? <StatusBadge status={i.status} /> : <Badge variant="outline">{i.kind}</Badge>)}
+            cardFields={(i) => [{ label: 'Details', value: i.body || '—' }]}
+            viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
+            loading={announcements.isLoading || queries.isLoading || tasks.isLoading || comments.isLoading}
+            emptyTitle="No engagement records"
+            emptyDescription="Create an announcement, query, task or comment to see it here."
+            headerExtra={<Button size="sm" onClick={() => setEngagementOpen(true)}><Plus className="h-4 w-4" /> New</Button>}
+          />
           </div>
         </TabsContent>
       </Tabs>
