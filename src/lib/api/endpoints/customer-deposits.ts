@@ -53,6 +53,7 @@ export interface CustomerDepositSummary {
   total_deposits: number
   active_deposits: number
   total_deposited: number
+  deposit_count?: number
   total_deducted: number
   total_refunded: number
   available_balance: number

@@ -396,6 +396,7 @@ class CustomerDepositTest extends TestCase
             ->getJson("/api/v1/customer-deposits/session-summary?customer_session_id={$sessionA}")
             ->assertOk()->json('data');
         $this->assertEquals(5000, $summaryA['total_deposited']);
+        $this->assertSame(1, $summaryA['deposit_count']);
         $this->assertEquals(0, $summaryA['total_deducted']);
         $this->assertEquals(0, $summaryA['total_refunded']);
         $this->assertEquals(5000, $summaryA['available_balance']);
@@ -404,6 +405,7 @@ class CustomerDepositTest extends TestCase
             ->getJson("/api/v1/customer-deposits/session-summary?customer_session_id={$sessionBId}")
             ->assertOk()->json('data');
         $this->assertEquals(0, $summaryB['total_deposited']);
+        $this->assertSame(0, $summaryB['deposit_count']);
         $this->assertEquals(1500, $summaryB['total_deducted']);
         $this->assertEquals(1000, $summaryB['total_refunded']);
         $this->assertEquals(-2500, $summaryB['available_balance']);

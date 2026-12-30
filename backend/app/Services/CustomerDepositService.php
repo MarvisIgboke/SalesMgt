@@ -372,12 +372,15 @@ class CustomerDepositService
             ->where('customer_session_id', $sessionId)
             ->when($customerId !== null, fn (Builder $q) => $q->where('customer_id', $customerId));
 
-        $deposited = round((float) (clone $query)->where('amount', '>', 0)->sum('amount'), 2);
+        $depositEntries = (clone $query)->where('type', 'deposit')->where('amount', '>', 0);
+        $deposited = round((float) (clone $depositEntries)->sum('amount'), 2);
+        $depositCount = (int) (clone $depositEntries)->count();
         $deducted = round(abs((float) (clone $query)->where('type', 'deduction')->where('amount', '<', 0)->sum('amount')), 2);
         $refunded = round(abs((float) (clone $query)->where('type', '!=', 'deduction')->where('amount', '<', 0)->sum('amount')), 2);
 
         return [
             'total_deposited' => $deposited,
+            'deposit_count' => $depositCount,
             'total_deducted' => $deducted,
             'total_refunded' => $refunded,
             'available_balance' => round($deposited - $deducted - $refunded, 2),

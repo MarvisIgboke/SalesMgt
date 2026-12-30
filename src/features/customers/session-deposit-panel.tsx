@@ -119,10 +119,8 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen, v
   if (! canView) return null
 
   const rows = deposits.data?.data ?? []
-  // Session deposit ledger balance: Deposited - Deducted - Refunded = Session balance.
   const totalDeposited = Number(summary.data?.data.total_deposited ?? 0)
-  const totalDeducted = Number(summary.data?.data.total_deducted ?? 0)
-  const totalRefunded = Number(summary.data?.data.total_refunded ?? 0)
+  const depositCount = Number(summary.data?.data.deposit_count ?? 0)
   const available = Number(summary.data?.data.available_balance ?? 0)
 
   return (
@@ -158,11 +156,9 @@ export function SessionDepositPanel({ sessionId, customerId, branchId, isOpen, v
             </div>
           </div>
 
-          <div className="grid grid-cols-2 divide-x divide-border/70 rounded-2xl border border-border/70 bg-surface-sunken/70 px-4 py-3 sm:grid-cols-4">
-            <MiniMetric label="Deposited" value={formatCurrency(totalDeposited)} tone="text-success" icon={<ArrowUpRight className="h-3.5 w-3.5 text-success" />} />
-            <MiniMetric label="Deducted" value={formatCurrency(totalDeducted)} tone="text-warning" icon={<ArrowUpRight className="h-3.5 w-3.5 text-warning" />} />
-            <MiniMetric label="Refunded" value={formatCurrency(totalRefunded)} tone="text-destructive" icon={<ArrowUpRight className="h-3.5 w-3.5 text-destructive" />} />
-            <MiniMetric label="Session balance" value={formatCurrency(available)} tone="text-primary" icon={<Wallet className="h-3.5 w-3.5 text-primary" />} />
+          <div className="grid grid-cols-2 divide-x divide-border/70 rounded-2xl border border-border/70 bg-surface-sunken/70 px-4 py-3">
+            <MiniMetric label="Total Deposits" value={formatCurrency(totalDeposited)} tone="text-success" icon={<ArrowUpRight className="h-3.5 w-3.5 text-success" />} />
+            <MiniMetric label="Deposit Count" value={formatNumber(depositCount)} tone="text-primary" icon={<Wallet className="h-3.5 w-3.5 text-primary" />} />
           </div>
 
           {deposits.isLoading ? (
