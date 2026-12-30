@@ -615,7 +615,7 @@ export function StaffHubPage() {
               { key: 'products', label: 'Products', align: 'right', render: (d) => <span className="font-mono">{d.products_count ?? 0}</span> },
               { key: 'status', label: 'Status', render: (d) => <StatusBadge status={d.is_active ? 'active' : 'inactive'} /> },
               { key: 'actions', label: 'Actions', align: 'right', render: (d) => (
-                <div className="flex justify-end"><CardActions actions={[
+                <div className="flex justify-end"><CardActions iconOnly actions={[
                   { label: 'Details', icon: <Settings2 className="h-3.5 w-3.5" />, onClick: () => {
                     setDeptForm({ name: d.name, code: d.code ?? '', description: d.description ?? '' })
                     setDrawer({ kind: 'dept-edit', department: d })
@@ -633,7 +633,7 @@ export function StaffHubPage() {
               { label: 'Staff', value: formatNumber(d.staff_count ?? 0) },
               { label: 'Products', value: formatNumber(d.products_count ?? 0) },
             ]}
-            cardActions={(d) => <CardActions actions={[
+            cardActions={(d) => <CardActions iconOnly actions={[
               { label: 'Details', icon: <Settings2 className="h-3.5 w-3.5" />, onClick: () => {
                 setDeptForm({ name: d.name, code: d.code ?? '', description: d.description ?? '' })
                 setDrawer({ kind: 'dept-edit', department: d })
