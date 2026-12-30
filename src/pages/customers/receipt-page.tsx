@@ -1,13 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Download, Printer } from 'lucide-react'
+import { ArrowLeft, Download, ImageIcon, Printer } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { Button } from '@/components/ui/button'
 import { customerReceiptApi } from '@/lib/api/endpoints/customer-invoices'
-import { downloadCustomerReceiptPdf } from '@/features/customers/customer-receipt'
-import { PremiumReceiptDocument } from '@/features/customers/invoice-document-card'
+import { downloadCustomerReceiptImage, downloadCustomerReceiptPdf } from '@/features/customers/customer-receipt'
+import { customerReceiptBrandedDocument } from '@/features/customers/branded-document-adapters'
+import { BrandedDocumentView } from '@/features/customers/branded-document-view'
 import { printPremiumDocument } from '@/features/customers/print-document'
 
 export function CustomerReceiptPage() {
@@ -44,8 +45,11 @@ export function CustomerReceiptPage() {
               <ArrowLeft className="h-4 w-4" /> Invoice
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={() => downloadCustomerReceiptPdf(doc)}>
+          <Button variant="outline" size="sm" onClick={() => void downloadCustomerReceiptPdf(doc)}>
             <Download className="h-4 w-4" /> PDF
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => void downloadCustomerReceiptImage(doc)}>
+            <ImageIcon className="h-4 w-4" /> Image
           </Button>
           <Button size="sm" onClick={printReceipt}>
             <Printer className="h-4 w-4" /> Print receipt
@@ -53,7 +57,7 @@ export function CustomerReceiptPage() {
         </div>
       </PageHeader>
 
-      <PremiumReceiptDocument doc={doc} />
+      <BrandedDocumentView doc={customerReceiptBrandedDocument(doc)} printClassName="receipt-print" />
 
       <p className="mx-auto max-w-xl text-center font-mono text-[9px] text-muted-foreground/60">
         Print view shows the receipt only. Keep this reference for reconciliation.

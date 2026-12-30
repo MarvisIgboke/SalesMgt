@@ -16,7 +16,8 @@ import {
 } from '@/components/ui/dialog'
 import { customerInvoiceApi } from '@/lib/api/endpoints/customer-invoices'
 import { downloadInvoiceImage, downloadInvoicePdf } from '@/features/customers/invoice-export'
-import { PremiumInvoiceDocument } from '@/features/customers/invoice-document-card'
+import { BrandedDocumentView } from '@/features/customers/branded-document-view'
+import { customerInvoiceBrandedDocument } from '@/features/customers/branded-document-adapters'
 import { printPremiumDocument } from '@/features/customers/print-document'
 import { customersApi } from '@/lib/api/endpoints/customers'
 import { usePermissions } from '@/lib/use-permissions'
@@ -89,7 +90,7 @@ export function CustomerInvoiceDetailPage() {
 
   const exportPdf = async () => {
     try {
-      downloadInvoicePdf(await loadDocument())
+      await downloadInvoicePdf(await loadDocument())
       toast.success('Invoice PDF downloaded')
     } catch {
       toast.error('Could not export PDF')
@@ -152,7 +153,9 @@ export function CustomerInvoiceDetailPage() {
       </div>
 
       {documentQuery.isLoading && <LoadingState rows={4} />}
-      {documentQuery.data?.data && <PremiumInvoiceDocument doc={documentQuery.data.data} />}
+      {documentQuery.data?.data && (
+        <BrandedDocumentView doc={customerInvoiceBrandedDocument(documentQuery.data.data)} printClassName="invoice-print" />
+      )}
 
       <div className="space-y-2">
         <p className="text-sm font-semibold">Invoice lines</p>

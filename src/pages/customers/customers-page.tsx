@@ -306,7 +306,7 @@ export function CustomersPage() {
             <TabsTrigger value="refunds"><RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Debit Customer</TabsTrigger>
             <TabsTrigger value="ledger"><BookOpen className="mr-1.5 h-3.5 w-3.5" /> Ledger</TabsTrigger>
             <TabsTrigger value="invoices"><FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" /> Invoice</TabsTrigger>
-            <TabsTrigger value="virtual-ledger"><ScrollText className="mr-1.5 h-3.5 w-3.5" /> Virtual Ledger</TabsTrigger>
+            <TabsTrigger value="virtual-ledger"><ScrollText className="mr-1.5 h-3.5 w-3.5" /> Customer Ledger</TabsTrigger>
           </TabsList>
         </div>
 

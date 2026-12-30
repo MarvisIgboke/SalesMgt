@@ -24,9 +24,10 @@ import {
   computeVirtualLines,
   downloadVirtualLedgerImage,
   downloadVirtualLedgerPdf,
-  renderVirtualLedgerPages,
+  toCustomerLedgerDocument,
   type VirtualLedgerPrintData,
 } from '@/lib/virtual-ledger-document'
+import { BrandedDocumentView } from './branded-document-view'
 import { cn, formatCurrency, formatDate, formatDateTime, formatNumber } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
@@ -57,7 +58,6 @@ export function VirtualLedgerTab({ customers }: { customers: CustomerCard[] }) {
   const [manualDebit, setManualDebit] = useState('')
   const [manualCredit, setManualCredit] = useState('')
   const [previewDoc, setPreviewDoc] = useState<VirtualLedgerPrintData | null>(null)
-  const [previewImages, setPreviewImages] = useState<string[]>([])
 
   const context = useQuery({ queryKey: ['business', 'context'], queryFn: () => businessApi.getContext() })
   const meta = {
@@ -125,13 +125,13 @@ export function VirtualLedgerTab({ customers }: { customers: CustomerCard[] }) {
       lines: draftLines,
     }),
     onSuccess: (res) => {
-      toast.success(`Virtual ledger ${res.data.reference} saved`)
+      toast.success(`Customer ledger ${res.data.reference} saved`)
       setPickedIds([])
       setManualDrafts([])
       setTitle('')
       setNotes('')
       refresh()
-      void openPreview(res.data)
+      openPreview(res.data)
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not save virtual ledger'),
   })
@@ -142,11 +142,7 @@ export function VirtualLedgerTab({ customers }: { customers: CustomerCard[] }) {
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not delete virtual ledger'),
   })
 
-  const openPreview = async (doc: VirtualLedgerPrintData) => {
-    setPreviewDoc(doc)
-    const canvases = await renderVirtualLedgerPages(doc, meta)
-    setPreviewImages(canvases.map((c) => c.toDataURL('image/png')))
-  }
+  const openPreview = (doc: VirtualLedgerPrintData) => setPreviewDoc(doc)
 
   const addManualLine = () => {
     const debit = Number(manualDebit || 0)
@@ -174,7 +170,7 @@ export function VirtualLedgerTab({ customers }: { customers: CustomerCard[] }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold tracking-tight text-foreground">Virtual Ledger</h2>
+          <h2 className="text-base font-semibold tracking-tight text-foreground">Customer Ledger</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
             Build a printable customer ledger from selected debit/credit lines and manual entries — entirely virtual, never posted to customer transactions.
           </p>
@@ -365,7 +361,7 @@ export function VirtualLedgerTab({ customers }: { customers: CustomerCard[] }) {
                 disabled={composed.length === 0 || !customerId}
                 onClick={() => {
                   const customer = customers.find((c) => String(c.id) === customerId)
-                  void openPreview({
+                  openPreview({
                     reference: 'PREVIEW',
                     title: title || null,
                     notes: notes || null,
@@ -385,7 +381,7 @@ export function VirtualLedgerTab({ customers }: { customers: CustomerCard[] }) {
                 }}
               ><Eye className="h-3.5 w-3.5" /> Preview document</Button>
               <Button size="sm" disabled={composed.length === 0 || !customerId || save.isPending} onClick={() => save.mutate()}>
-                <Save className="h-3.5 w-3.5" /> {save.isPending ? 'Saving…' : 'Save virtual ledger'}
+                <Save className="h-3.5 w-3.5" /> {save.isPending ? 'Saving…' : 'Save customer ledger'}
               </Button>
             </div>
           </div>
@@ -396,7 +392,7 @@ export function VirtualLedgerTab({ customers }: { customers: CustomerCard[] }) {
       <div className="space-y-2.5">
         <div className="flex items-center gap-2">
           <BookOpen className="h-4 w-4 text-primary" />
-          <h3 className="text-sm font-semibold">Saved Virtual Ledger Documents</h3>
+          <h3 className="text-sm font-semibold">Saved Customer Ledger Documents</h3>
           <span className="rounded-full bg-primary/10 px-2 py-0.5 font-mono text-[10px] text-primary">
             {formatNumber(docs.data?.meta?.total ?? 0)}
           </span>
@@ -432,7 +428,7 @@ export function VirtualLedgerTab({ customers }: { customers: CustomerCard[] }) {
               </div>
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-end gap-1 border-t border-border/60 pt-3">
-              <Button variant="ghost" size="sm" onClick={() => void openPreview(doc)}><Eye className="h-3.5 w-3.5" /> Open</Button>
+              <Button variant="ghost" size="sm" onClick={() => openPreview(doc)}><Eye className="h-3.5 w-3.5" /> Open</Button>
               <Button variant="outline" size="sm" onClick={() => void downloadVirtualLedgerPdf(doc, meta)}><Download className="h-3.5 w-3.5" /> PDF</Button>
               <Button variant="outline" size="sm" onClick={() => void downloadVirtualLedgerImage(doc, meta)}><FileImage className="h-3.5 w-3.5" /> Image</Button>
               <Button
@@ -457,10 +453,10 @@ export function VirtualLedgerTab({ customers }: { customers: CustomerCard[] }) {
       </div>
 
       {/* Styled document preview */}
-      <Dialog open={!!previewDoc} onOpenChange={(open) => { if (!open) { setPreviewDoc(null); setPreviewImages([]) } }}>
+      <Dialog open={!!previewDoc} onOpenChange={(open) => { if (!open) setPreviewDoc(null) }}>
         <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Virtual Ledger · {previewDoc?.reference}</DialogTitle>
+            <DialogTitle>Customer Ledger · {previewDoc?.reference}</DialogTitle>
           </DialogHeader>
           {previewDoc && (
             <div className="space-y-3">
@@ -468,10 +464,8 @@ export function VirtualLedgerTab({ customers }: { customers: CustomerCard[] }) {
                 <Button variant="outline" size="sm" onClick={() => void downloadVirtualLedgerPdf(previewDoc, meta)}><Download className="h-3.5 w-3.5" /> PDF</Button>
                 <Button variant="outline" size="sm" onClick={() => void downloadVirtualLedgerImage(previewDoc, meta)}><FileImage className="h-3.5 w-3.5" /> Image</Button>
               </div>
-              <div className="space-y-4 rounded-xl bg-muted/40 p-3">
-                {previewImages.map((src, i) => (
-                  <img key={i} src={src} alt={`Virtual ledger page ${i + 1}`} className="mx-auto w-full max-w-[620px] rounded-md border shadow-sm" />
-                ))}
+              <div className="rounded-xl bg-muted/40 p-3">
+                <BrandedDocumentView doc={toCustomerLedgerDocument(previewDoc)} meta={meta} />
               </div>
             </div>
           )}
