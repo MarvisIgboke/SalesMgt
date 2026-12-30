@@ -110,6 +110,9 @@ export function StaffHubPage() {
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
   const [staffPerfView, setStaffPerfView] = useState<'cards' | 'table'>('cards')
   const [deptPerfView, setDeptPerfView] = useState<'cards' | 'table'>('cards')
+  const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const [from, setFrom] = useState(() => localDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)))
+  const [to, setTo] = useState(() => localDate(new Date()))
   const [params] = useSearchParams()
   const initialTab = params.get('tab')
   const [listTab, setListTab] = useState<'staff' | 'departments' | 'engagement'>(
@@ -121,7 +124,11 @@ export function StaffHubPage() {
     void queryClient.invalidateQueries({ queryKey: ['staff'] })
   }
 
-  const dashboard = useQuery({ queryKey: ['staff-hub', 'dashboard'], queryFn: () => staffApi.dashboard() })
+  const dashboard = useQuery({
+    queryKey: ['staff-hub', 'dashboard', from, to],
+    queryFn: () => staffApi.dashboard({ from, to }),
+    placeholderData: (prev) => prev,
+  })
   const staff = useQuery({
     queryKey: ['staff-hub', 'staff', page, search, role, departmentFilter, sex],
     queryFn: () => staffApi.list({
@@ -403,6 +410,32 @@ export function StaffHubPage() {
             <ChartCard title="Staff by department" subtitle="Headcount share"><PieChart data={mixData} /></ChartCard>
             <ChartCard title="Sales by staff" subtitle="This month"><BarChart data={salesData} formatValue={formatCurrency} /></ChartCard>
             <ChartCard title="Sales trend" subtitle="Last 6 months"><LineChart points={trendData} formatValue={formatCurrency} labelFormatter={(label) => label} /></ChartCard>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-border/70 bg-surface-elevated px-4 py-3">
+            <div className="grid gap-1">
+              <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">Performance from</Label>
+              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-40 text-xs" />
+            </div>
+            <div className="grid gap-1">
+              <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">To</Label>
+              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-40 text-xs" />
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const now = new Date()
+                setFrom(localDate(new Date(now.getFullYear(), now.getMonth(), 1)))
+                setTo(localDate(now))
+              }}
+            >
+              This month
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => { setFrom('2020-01-01'); setTo(localDate(new Date())) }}>
+              All time
+            </Button>
+            {dashboard.isFetching && <span className="ml-auto font-mono text-[10px] text-muted-foreground">Updating…</span>}
           </div>
 
           <div className="grid gap-3 lg:grid-cols-2">

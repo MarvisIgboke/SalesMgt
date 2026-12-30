@@ -39,11 +39,12 @@ class StaffDashboardController extends Controller
             ->sum('total'), 2);
 
         $departments = Department::query()->where('business_id', $businessId)->get();
-        $monthStart = now()->startOfMonth();
+        $from = $request->filled('from') ? Carbon::parse($request->query('from'))->startOfDay() : now()->startOfMonth();
+        $to = $request->filled('to') ? Carbon::parse($request->query('to'))->endOfDay() : now()->endOfDay();
 
         $salesByStaff = Sale::query()
             ->where('business_id', $businessId)
-            ->where('created_at', '>=', $monthStart)
+            ->whereBetween('created_at', [$from, $to])
             ->whereIn('status', ['completed', 'verified', 'partially_refunded'])
             ->selectRaw('user_id, COUNT(*) as orders, COALESCE(SUM(total), 0) as value')
             ->groupBy('user_id')
@@ -52,7 +53,7 @@ class StaffDashboardController extends Controller
 
         $shiftsByStaff = Shift::query()
             ->where('business_id', $businessId)
-            ->where('created_at', '>=', $monthStart)
+            ->whereBetween('created_at', [$from, $to])
             ->selectRaw('user_id, COUNT(*) as shifts')
             ->groupBy('user_id')
             ->get()
@@ -101,14 +102,14 @@ class StaffDashboardController extends Controller
             ];
         })->sortByDesc('sales')->values()->all();
 
-        $departmentPerformance = $departments->map(function (Department $department) use ($businessId, $monthStart) {
+        $departmentPerformance = $departments->map(function (Department $department) use ($businessId, $from, $to) {
             $productIds = Product::query()->where('business_id', $businessId)
                 ->where('department_id', $department->id)
                 ->pluck('id');
             $items = SaleItem::query()
                 ->whereIn('product_id', $productIds)
                 ->whereHas('sale', fn ($q) => $q->where('business_id', $businessId)
-                    ->where('created_at', '>=', $monthStart)
+                    ->whereBetween('created_at', [$from, $to])
                     ->whereIn('status', ['completed', 'verified', 'partially_refunded']))
                 ->selectRaw('COALESCE(SUM(quantity), 0) as qty, COALESCE(SUM(line_total), 0) as value')
                 ->first();
@@ -125,6 +126,7 @@ class StaffDashboardController extends Controller
         })->sortByDesc('sales')->values()->all();
 
         return ApiResponse::success([
+            'filters' => ['from' => $from->toDateString(), 'to' => $to->toDateString()],
             'active_shift_sales' => $activeShiftSales,
             'stats' => [
                 'total_staff' => $staff->count(),

@@ -36,6 +36,14 @@ class StaffEngagementTest extends TestCase
         $this->assertIsArray($data['sales_trend']);
         $this->assertIsArray($data['performance']);
         $this->assertIsArray($data['department_performance']);
+        $this->assertArrayHasKey('from', $data['filters']);
+        $this->assertArrayHasKey('to', $data['filters']);
+
+        $filtered = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/staff/dashboard?from=2026-01-01&to=2026-01-31')
+            ->assertOk()->json('data');
+        $this->assertSame('2026-01-01', $filtered['filters']['from']);
+        $this->assertSame('2026-01-31', $filtered['filters']['to']);
     }
 
     public function test_staff_list_can_be_filtered_and_toggled(): void

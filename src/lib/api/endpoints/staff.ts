@@ -26,6 +26,7 @@ export interface StaffMember {
 }
 
 export interface StaffDashboard {
+  filters?: { from: string; to: string }
   active_shift_sales?: number
   stats: {
     total_staff: number
@@ -234,7 +235,8 @@ export const staffApi = {
     sex?: string
   }) => http.get<Paginated<StaffMember>>('/staff', { params }),
 
-  dashboard: () => http.get<ApiEnvelope<StaffDashboard>>('/staff/dashboard'),
+  dashboard: (params?: { from?: string; to?: string }) =>
+    http.get<ApiEnvelope<StaffDashboard>>('/staff/dashboard', { params }),
 
   toggle: (id: number) => http.post<ApiEnvelope<StaffMember>>(`/staff/${id}/toggle`),
 
