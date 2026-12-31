@@ -742,7 +742,9 @@ export function StaffHubPage() {
                 </button>
               ) : <span className="font-semibold">{i.title}</span> },
               { key: 'who', label: 'Staff / Audience', render: (i) => i.who || '—' },
-              { key: 'body', label: 'Details', render: (i) => <span className="max-w-56 truncate text-xs text-muted-foreground">{i.body || '—'}</span> },
+              { key: 'body', label: 'Details', render: (i) => (
+                <span className="block w-56 truncate text-xs text-muted-foreground" title={i.body || ''}>{i.body || '—'}</span>
+              ) },
               { key: 'status', label: 'Status', render: (i) => i.status ? <StatusBadge status={i.status} /> : '—' },
               { key: 'date', label: 'Date', render: (i) => i.date ? formatDateTime(i.date) : '—' },
             ]}
@@ -781,7 +783,9 @@ export function StaffHubPage() {
                 { key: 'staff', label: 'Staff', render: (t) => t.staff_name ?? '—' },
                 { key: 'due', label: 'Due', render: (t) => t.due_date ? formatDate(t.due_date) : '—' },
                 { key: 'status', label: 'Status', render: (t) => <StatusBadge status={t.status ?? 'assigned'} /> },
-                { key: 'report', label: 'Report', render: (t) => <span className="max-w-56 truncate text-xs text-muted-foreground">{t.report ?? '—'}</span> },
+                { key: 'report', label: 'Report', render: (t) => (
+                  <span className="block w-56 truncate text-xs text-muted-foreground" title={t.report ?? ''}>{t.report ?? '—'}</span>
+                ) },
                 { key: 'documents', label: 'Evidence', render: (t) => t.documents?.length ? `${t.documents.length} file${t.documents.length > 1 ? 's' : ''}` : '—' },
               ]}
               cardTitle={(t) => (
