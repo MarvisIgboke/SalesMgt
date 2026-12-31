@@ -3,6 +3,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, ClipboardCheck, Clock4, Download, FileImage, FileSpreadsheet, FileText, LogIn, LogOut, MapPin, Plus, Printer } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { CardActions } from '@/components/common/card-actions'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { StatusBadge } from '@/components/common/status-badge'
@@ -90,7 +91,7 @@ export function AttendanceManagementPage() {
   return (
     <StaffPageShell
       title="Attendance Management"
-      description="GPS-verified clock-in / clock-out records pinned to each staff member's branch coordinates."
+      description="GPS-Verified Clock-In/Clock-Out"
       ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
       ribbonOverride={
         <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
@@ -118,9 +119,11 @@ export function AttendanceManagementPage() {
           )}
           <Button size="sm" disabled={clockIn.isPending || isOffDay} title={plan ? `Allowed ${plan.clock_in_from}–${plan.clock_in_to}` : undefined} onClick={() => clockIn.mutate()}><LogIn className="h-3.5 w-3.5" /> Clock in</Button>
           <Button size="sm" variant="outline" disabled={clockOut.isPending || isOffDay} title={plan ? `Allowed ${plan.clock_out_from}–${plan.clock_out_to}` : undefined} onClick={() => clockOut.mutate()}><LogOut className="h-3.5 w-3.5" /> Clock out</Button>
-          <Button size="sm" variant="outline" onClick={() => printAttendanceRecords(rows, exportSummary, exportFilters)}><Printer className="h-3.5 w-3.5" /> Print</Button>
-          <Button size="sm" variant="outline" onClick={() => exportAttendancePdf(rows, exportSummary, exportFilters)}><FileText className="h-3.5 w-3.5" /> PDF</Button>
-          <Button size="sm" variant="outline" onClick={() => void exportAttendanceExcel(rows, exportSummary, exportFilters)}><FileSpreadsheet className="h-3.5 w-3.5" /> Excel</Button>
+          <CardActions iconOnly actions={[
+            { label: 'Print', icon: <Printer className="h-3.5 w-3.5" />, onClick: () => printAttendanceRecords(rows, exportSummary, exportFilters) },
+            { label: 'PDF', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => exportAttendancePdf(rows, exportSummary, exportFilters) },
+            { label: 'Excel', icon: <FileSpreadsheet className="h-3.5 w-3.5" />, onClick: () => void exportAttendanceExcel(rows, exportSummary, exportFilters) },
+          ]} />
         </div>
       }
     >
