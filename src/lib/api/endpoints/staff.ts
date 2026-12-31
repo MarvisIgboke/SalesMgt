@@ -313,7 +313,8 @@ export const staffApi = {
   respondQuery: (id: number, response: string) =>
     http.post<ApiEnvelope<StaffEngagementItem>>(`/staff/engagement/queries/${id}/respond`, { response }),
 
-  tasks: () => http.get<ApiEnvelope<StaffEngagementItem[]>>('/staff/engagement/tasks'),
+  tasks: (params?: { user_id?: number; status?: string; from?: string; to?: string }) =>
+    http.get<ApiEnvelope<StaffEngagementItem[]>>('/staff/engagement/tasks', { params }),
   createTask: (input: { staff_id: number; title: string; description?: string; due_date?: string; documents?: File[] }) =>
     http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/tasks', toEngagementBody(input)),
   submitTask: (id: number, report: string, files: File[]) => {

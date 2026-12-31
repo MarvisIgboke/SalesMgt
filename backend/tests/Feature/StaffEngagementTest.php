@@ -176,6 +176,41 @@ class StaffEngagementTest extends TestCase
             ->getJson('/api/v1/staff/engagement/comments')->assertOk()->json('data'));
     }
 
+    public function test_tasks_can_be_filtered_by_staff_and_date_range(): void
+    {
+        [$admin, $headers, $staff] = $this->boot();
+        $today = \Illuminate\Support\Carbon::now()->toDateString();
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/staff/engagement/tasks', [
+                'staff_id' => $staff->id, 'title' => 'Filtered task',
+            ])->assertOk();
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/staff/engagement/tasks')
+            ->assertOk()->assertJsonCount(1, 'data');
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/staff/engagement/tasks?user_id={$staff->id}&from={$today}&to={$today}")
+            ->assertOk()->assertJsonCount(1, 'data');
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/staff/engagement/tasks?user_id=99999')
+            ->assertOk()->assertJsonCount(0, 'data');
+
+        $future = \Illuminate\Support\Carbon::now()->addMonth()->toDateString();
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/staff/engagement/tasks?from={$future}")
+            ->assertOk()->assertJsonCount(0, 'data');
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/staff/engagement/tasks?status=assigned')
+            ->assertOk()->assertJsonCount(1, 'data');
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/staff/engagement/tasks?status=completed')
+            ->assertOk()->assertJsonCount(0, 'data');
+    }
+
     public function test_staff_details_and_documents_can_be_saved(): void
     {
         [$admin, $headers] = $this->boot();

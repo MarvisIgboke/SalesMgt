@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCheck, CheckCircle2, ClipboardList, Plus, Users, X } from 'lucide-react'
+import { CheckCheck, CheckCircle2, ClipboardList, Eye, Plus, Users, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
 import { StatusBadge } from '@/components/common/status-badge'
 import { StaffPageShell } from '@/features/staff/staff-page-shell'
@@ -31,12 +32,29 @@ export function TasksManagementPage() {
   const [submitTaskId, setSubmitTaskId] = useState<number | null>(null)
   const [submitReport, setSubmitReport] = useState('')
   const [submitDocs, setSubmitDocs] = useState<File[]>([])
+  const [detailTaskId, setDetailTaskId] = useState<number | null>(null)
   const { can, canAny } = usePermissions()
   const currentUserId = useAuthStore((s) => s.session?.user.id)
   const canComplete = can('staff.edit')
   const canAssign = canAny('staff.edit', 'staff.view', 'store.manage')
 
-  const tasks = useQuery({ queryKey: ['staff', 'engagement', 'tasks'], queryFn: () => staffApi.tasks() })
+  const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const [filterStaff, setFilterStaff] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [from, setFrom] = useState(() => localDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)))
+  const [to, setTo] = useState(() => localDate(new Date()))
+
+  const params = {
+    user_id: filterStaff ? Number(filterStaff) : undefined,
+    status: statusFilter || undefined,
+    from: from || undefined,
+    to: to || undefined,
+  }
+  const tasks = useQuery({
+    queryKey: ['staff', 'engagement', 'tasks', from, to, filterStaff, statusFilter],
+    queryFn: () => staffApi.tasks(params),
+    placeholderData: (prev) => prev,
+  })
   const members = useQuery({ queryKey: ['staff', 'directory'], queryFn: () => staffApi.list({ per_page: 100 }), enabled: canAssign })
   const staffSummary = useQuery({ queryKey: ['staff', 'summary'], queryFn: () => staffApi.summary(), enabled: canAssign })
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['staff'] })
@@ -68,11 +86,12 @@ export function TasksManagementPage() {
 
   const rows = tasks.data?.data ?? []
   const submitTaskRow = rows.find((r) => r.id === submitTaskId)
+  const detailRow = rows.find((r) => r.id === detailTaskId)
   const completedCount = rows.filter((r) => ['accepted', 'completed'].includes(r.status ?? '')).length
   const openCount = rows.length - completedCount
   const staffCount = staffSummary.data?.data.staff.total ?? (members.data?.data.length ?? 0)
   const taskRibbon = [
-    { label: 'Total Tasks', value: formatNumber(rows.length), hint: 'All assigned tasks', icon: ClipboardList, tone: 'text-primary' },
+    { label: 'Total Tasks', value: formatNumber(rows.length), hint: 'Tasks in selected range', icon: ClipboardList, tone: 'text-primary' },
     { label: 'Total Completed Tasks', value: formatNumber(completedCount), hint: 'Accepted & completed', icon: CheckCircle2, tone: 'text-success' },
     { label: 'Total Open Tasks', value: formatNumber(openCount), hint: 'Assigned, submitted or returned', icon: CheckCheck, tone: 'text-warning' },
     { label: 'Total Staffs', value: formatNumber(staffCount), hint: 'Workforce profiles', icon: Users, tone: 'text-info' },
@@ -83,9 +102,12 @@ export function TasksManagementPage() {
     const isMine = r.staff_id === currentUserId
     const showSubmit = isMine && ['assigned', 'returned'].includes(status)
     const showReview = canComplete && status === 'submitted'
-    if (!showSubmit && !showReview) return <span className="text-xs text-muted-foreground">—</span>
+    if (!showSubmit && !showReview) {
+      return <Button size="sm" variant="ghost" onClick={() => setDetailTaskId(r.id)}><Eye className="h-3.5 w-3.5" /> View details</Button>
+    }
     return (
       <div className="flex flex-wrap items-center justify-end gap-1">
+        <Button size="sm" variant="ghost" onClick={() => setDetailTaskId(r.id)}><Eye className="h-3.5 w-3.5" /> Details</Button>
         {showSubmit && (
           <Button
             size="sm"
@@ -139,12 +161,53 @@ export function TasksManagementPage() {
     >
       {({ viewMode, setViewMode }) => (
         <>
+          <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-border/70 bg-surface-elevated p-4">
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">From</span>
+              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-40 text-xs" />
+            </div>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">To</span>
+              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-40 text-xs" />
+            </div>
+            {can('staff.view') && (
+              <div className="grid min-w-52 flex-1 gap-1">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Staff</span>
+                <select value={filterStaff} onChange={(e) => setFilterStaff(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-xs">
+                  <option value="">All staff</option>
+                  {(members.data?.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+              </div>
+            )}
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Status</span>
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="h-9 w-40 rounded-lg border border-input bg-background px-2 text-xs">
+                <option value="">All statuses</option>
+                <option value="assigned">Assigned</option>
+                <option value="submitted">Submitted</option>
+                <option value="completed">Completed</option>
+                <option value="returned">Returned</option>
+              </select>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => {
+              const d = new Date()
+              setFrom(localDate(new Date(d.getFullYear(), d.getMonth(), 1)))
+              setTo(localDate(d))
+              setFilterStaff('')
+              setStatusFilter('')
+            }}>This month</Button>
+          </div>
+
           <StaffDataPanel
             title="Staff Tasks"
             subtitle={`${rows.length} tasks · ${openCount} open`}
             rows={rows}
             columns={[
-              { key: 'title', label: 'Task', render: (r) => r.title ?? '—' },
+              { key: 'title', label: 'Task', render: (r) => (
+                <button type="button" onClick={() => setDetailTaskId(r.id)} className="text-left font-semibold text-primary hover:underline">
+                  {r.title ?? 'Task'}
+                </button>
+              ) },
               { key: 'staff', label: 'Staff', render: (r) => r.staff_name ?? '—' },
               { key: 'due', label: 'Due', render: (r) => r.due_date ? formatDate(r.due_date) : '—' },
               { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status ?? 'pending'} /> },
@@ -156,7 +219,11 @@ export function TasksManagementPage() {
               ) },
               { key: 'actions', label: 'Actions', align: 'right', render: (r) => taskRowActions(r) },
             ]}
-            cardTitle={(r) => r.title ?? 'Task'}
+            cardTitle={(r) => (
+              <button type="button" onClick={() => setDetailTaskId(r.id)} className="text-left font-semibold text-primary hover:underline">
+                {r.title ?? 'Task'}
+              </button>
+            )}
             cardSubtitle={(r) => `${r.staff_name ?? 'Staff'}${r.due_date ? ` · due ${formatDate(r.due_date)}` : ''}`}
             cardMeta={(r) => <StatusBadge status={r.status ?? 'pending'} />}
             cardFields={(r) => [
@@ -254,6 +321,101 @@ export function TasksManagementPage() {
               </Button>
             </div>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={detailTaskId !== null} onOpenChange={(open) => { if (!open) setDetailTaskId(null) }}>
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+          {detailRow && (() => {
+            const status = detailRow.status ?? 'assigned'
+            const isMine = detailRow.staff_id === currentUserId
+            const showSubmit = isMine && ['assigned', 'returned'].includes(status)
+            const showReview = canComplete && status === 'submitted'
+            const meta = [
+              { label: 'Assigned to', value: detailRow.staff_name ?? '—' },
+              { label: 'Due date', value: detailRow.due_date ? formatDate(detailRow.due_date) : '—' },
+              { label: 'Submitted', value: detailRow.submitted_at ? formatDateTime(detailRow.submitted_at) : '—' },
+              { label: 'Reviewed', value: detailRow.reviewed_at ? formatDateTime(detailRow.reviewed_at) : '—' },
+            ]
+            return (
+              <>
+                <DialogHeader className="space-y-2 border-b border-border/70 pb-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3 pr-6">
+                    <div className="min-w-0">
+                      <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Task details</span>
+                      <DialogTitle className="mt-1 text-lg leading-tight">{detailRow.title ?? 'Task'}</DialogTitle>
+                      <DialogDescription>Task #{detailRow.id} · {detailRow.staff_name ?? 'Unassigned'}</DialogDescription>
+                    </div>
+                    <StatusBadge status={status} />
+                  </div>
+                </DialogHeader>
+                <div className="grid gap-4">
+                  <div className="grid grid-cols-2 gap-3 rounded-xl border border-border/70 bg-surface-sunken/40 p-3 sm:grid-cols-4">
+                    {meta.map((m) => (
+                      <div key={m.label} className="min-w-0">
+                        <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{m.label}</p>
+                        <p className="mt-1 truncate text-xs font-medium" title={m.value}>{m.value}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <section className="space-y-1.5">
+                    <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Description</h4>
+                    <p className="whitespace-pre-wrap text-sm">{detailRow.description || 'No description provided.'}</p>
+                  </section>
+                  <section className="space-y-1.5 rounded-xl border border-border/70 bg-surface-elevated p-3">
+                    <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Submitted report</h4>
+                    <p className="whitespace-pre-wrap text-sm">{detailRow.report || 'No report has been submitted yet.'}</p>
+                  </section>
+                  <section className="space-y-2">
+                    <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Documents & evidence</h4>
+                    {detailRow.documents?.length ? (
+                      <div className="space-y-2">
+                        <EngagementDocumentList documents={detailRow.documents} />
+                        <p className="font-mono text-[9px] text-muted-foreground">Click a document to preview or open it.</p>
+                      </div>
+                    ) : <p className="text-xs text-muted-foreground">No documents attached.</p>}
+                  </section>
+                  {detailRow.review_notes && (
+                    <section className="space-y-1.5 rounded-xl border border-warning/40 bg-warning/10 p-3">
+                      <h4 className="font-mono text-[10px] uppercase tracking-wider text-warning">Review note</h4>
+                      <p className="whitespace-pre-wrap text-sm">{detailRow.review_notes}</p>
+                    </section>
+                  )}
+                  {(showSubmit || showReview) && (
+                    <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-primary/40 bg-surface-sunken/30 p-3">
+                      {showSubmit && (
+                        <Button size="sm" onClick={() => {
+                          setSubmitTaskId(detailRow.id); setSubmitReport(detailRow.report ?? ''); setSubmitDocs([])
+                          setDetailTaskId(null)
+                        }}>
+                          <ClipboardList className="h-3.5 w-3.5" /> Submit report & evidence
+                        </Button>
+                      )}
+                      {showReview && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Input
+                            value={response[detailRow.id] ?? ''}
+                            onChange={(e) => setResponse((p) => ({ ...p, [detailRow.id]: e.target.value }))}
+                            placeholder="Review note (optional)"
+                            className="h-8 w-48 text-xs"
+                          />
+                          <Button size="sm" disabled={review.isPending} onClick={() => review.mutate({ id: detailRow.id, decision: 'completed', notes: response[detailRow.id] })}>
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Mark completed
+                          </Button>
+                          <Button size="sm" variant="destructive" disabled={review.isPending} onClick={() => review.mutate({ id: detailRow.id, decision: 'returned', notes: response[detailRow.id] })}>
+                            Return
+                          </Button>
+                        </div>
+                      )}
+                    </section>
+                  )}
+                </div>
+                <div className="flex justify-end border-t border-border/70 pt-4">
+                  <Button variant="outline" size="sm" onClick={() => setDetailTaskId(null)}>Close</Button>
+                </div>
+              </>
+            )
+          })()}
         </DialogContent>
       </Dialog>
     </>

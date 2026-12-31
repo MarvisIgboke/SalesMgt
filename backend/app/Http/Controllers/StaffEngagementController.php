@@ -164,6 +164,16 @@ class StaffEngagementController extends Controller
         if (! $user->canAny(['staff.edit', 'store.manage'])) {
             $query->where('staff_id', $user->id);
         }
+        $filters = $request->validate([
+            'user_id' => ['nullable', 'integer'],
+            'status' => ['nullable', 'in:assigned,submitted,completed,accepted,returned'],
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
+        ]);
+        $query->when(! empty($filters['user_id']), fn ($q) => $q->where('staff_id', (int) $filters['user_id']))
+            ->when(! empty($filters['status']), fn ($q) => $q->where('status', $filters['status'] === 'accepted' ? 'completed' : $filters['status']))
+            ->when(! empty($filters['from']), fn ($q) => $q->whereDate('created_at', '>=', $filters['from']))
+            ->when(! empty($filters['to']), fn ($q) => $q->whereDate('created_at', '<=', $filters['to']));
 
         return ApiResponse::success(
             $query->with(['staff', 'evidences', 'documents'])->orderByDesc('id')->get()
