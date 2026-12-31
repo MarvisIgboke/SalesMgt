@@ -8,9 +8,70 @@ use App\Models\User;
 use App\Support\ApiResponse;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class StaffDocumentController extends Controller
 {
+    /** @return \Illuminate\Database\Eloquent\Builder<StaffDocument> */
+    private function documentScope(Request $request): \Illuminate\Database\Eloquent\Builder
+    {
+        $filters = $request->validate([
+            'user_id' => ['nullable', 'integer'],
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
+            'search' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        return StaffDocument::query()
+            ->with('staff')
+            ->where('business_id', TenantContext::businessId())
+            ->when(! empty($filters['user_id']), fn ($q) => $q->where('staff_id', (int) $filters['user_id']))
+            ->when(! empty($filters['from']), fn ($q) => $q->whereDate('created_at', '>=', $filters['from']))
+            ->when(! empty($filters['to']), fn ($q) => $q->whereDate('created_at', '<=', $filters['to']))
+            ->when(! empty($filters['search']), fn ($q) => $q->where(function ($inner) use ($filters) {
+                $term = '%'.$filters['search'].'%';
+                $inner->where('title', 'like', $term)->orWhere('original_name', 'like', $term);
+            }));
+    }
+
+    public function allDocuments(Request $request)
+    {
+        abort_unless($request->user()->canAny(['staff.view', 'staff.edit', 'hr.view']), 403);
+
+        return ApiResponse::success(
+            $this->documentScope($request)->orderByDesc('id')->get()
+                ->map(fn (StaffDocument $d) => $d->present())->all()
+        );
+    }
+
+    public function summary(Request $request)
+    {
+        abort_unless($request->user()->canAny(['staff.view', 'staff.edit', 'hr.view']), 403);
+        $rows = $this->documentScope($request)->get();
+
+        return ApiResponse::success([
+            'total_documents' => $rows->count(),
+            'total_staff_with_documents' => $rows->pluck('staff_id')->unique()->count(),
+            'total_images' => $rows->filter(fn (StaffDocument $d) => str_starts_with((string) $d->mime, 'image/'))->count(),
+            'total_other_documents' => $rows->filter(fn (StaffDocument $d) => ! str_starts_with((string) $d->mime, 'image/'))->count(),
+        ]);
+    }
+
+    public function preview(Request $request, int $document)
+    {
+        TenantContext::setBusinessId((int) $request->query('business_id'));
+        $record = StaffDocument::query()->findOrFail($document);
+        $relative = ltrim(preg_replace('#^/storage/#', '', (string) $record->path) ?? '', '/');
+        abort_if($relative === '' || str_contains($relative, '..') || str_contains($relative, '\\'), 404);
+        $disk = Storage::disk('public');
+        abort_unless($disk->exists($relative), 404);
+
+        return response()->file($disk->path($relative), [
+            'Content-Disposition' => 'inline; filename="'.str_replace(['"', "\r", "\n"], '', (string) $record->original_name).'"',
+            'Cache-Control' => 'private, max-age=3600',
+        ]);
+    }
+
     public function index(Request $request, int $staff)
     {
         abort_unless($request->user()->canAny(['staff.view', 'staff.edit', 'hr.view']), 403);
@@ -34,7 +95,7 @@ class StaffDocumentController extends Controller
 
         $data = $request->validate([
             'title' => ['required', 'string', 'max:120'],
-            'file' => ['required', 'file', 'max:5120', 'mimes:jpg,jpeg,png,pdf,doc,docx,webp'],
+            'file' => ['required', 'file', 'max:10240', 'mimes:jpg,jpeg,png,webp,gif,pdf,doc,docx,xls,xlsx,csv'],
         ]);
 
         $file = $request->file('file');
@@ -45,6 +106,7 @@ class StaffDocumentController extends Controller
             'path' => '/storage/'.$file->store('staff-documents', 'public'),
             'original_name' => $file->getClientOriginalName(),
             'mime' => $file->getMimeType(),
+            'size' => $file->getSize(),
             'uploaded_by' => $request->user()->id,
         ]);
 

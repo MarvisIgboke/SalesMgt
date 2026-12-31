@@ -11,6 +11,8 @@ Route::prefix('v1')->group(function () {
         ->middleware('signed')->whereNumber('document')->name('v1.engagement-document.preview');
     Route::get('/engagement-evidences/{evidence}/preview', [App\Http\Controllers\StaffEngagementController::class, 'previewEvidence'])
         ->middleware('signed')->whereNumber('evidence')->name('v1.engagement-evidence.preview');
+    Route::get('/staff-documents/{document}/preview', [App\Http\Controllers\StaffDocumentController::class, 'preview'])
+        ->middleware('signed')->whereNumber('document')->name('v1.staff-document.preview');
 
     // Authenticated, tenant-scoped endpoints.
     Route::middleware(['auth:sanctum', 'tenant', 'subscription.active', 'throttle:auth-api'])->group(function () {

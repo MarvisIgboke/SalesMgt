@@ -64,9 +64,19 @@ export interface StaffDocument {
   staff_id: number
   title: string
   path: string
+  url?: string
   original_name?: string | null
   mime?: string | null
+  size?: number | null
+  staff_name?: string | null
   created_at?: string | null
+}
+
+export interface StaffDocumentsSummary {
+  total_documents: number
+  total_staff_with_documents: number
+  total_images: number
+  total_other_documents: number
 }
 
 export interface EngagementDocument {
@@ -349,6 +359,10 @@ export const staffApi = {
 
   documents: (staffId: number) =>
     http.get<ApiEnvelope<StaffDocument[]>>(`/staff/${staffId}/documents`),
+  allDocuments: (params?: { user_id?: number; from?: string; to?: string; search?: string }) =>
+    http.get<ApiEnvelope<StaffDocument[]>>('/staff/documents/all', { params }),
+  documentsSummary: (params?: { user_id?: number; from?: string; to?: string; search?: string }) =>
+    http.get<ApiEnvelope<StaffDocumentsSummary>>('/staff/documents/summary', { params }),
   uploadDocument: (staffId: number, title: string, file: File) => {
     const form = new FormData()
     form.append('title', title)

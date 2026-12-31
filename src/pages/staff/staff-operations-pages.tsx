@@ -1,20 +1,27 @@
 import { useState } from 'react'
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { Download, FileImage, Plus, Trash2 } from 'lucide-react'
+import { Download, Eye, FileImage, FileSpreadsheet, FileText, FolderOpen, Image as ImageIcon, Plus, Printer, Search, Trash2, Users, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { CardActions } from '@/components/common/card-actions'
+import { Pagination } from '@/components/common/pagination'
+import { Input } from '@/components/ui/input'
+import { Badge } from '@/components/ui/badge'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { StatusBadge } from '@/components/common/status-badge'
 import { StaffPageShell } from '@/features/staff/staff-page-shell'
 import { StaffDataPanel } from '@/features/staff/staff-data-panel'
+import { usePagedRows } from '@/features/staff/use-paged-rows'
+import { exportEngagementExcel, exportEngagementPdf, printEngagementReport, type EngagementExportConfig } from '@/features/staff/engagement-export'
+import { usePermissions } from '@/lib/use-permissions'
 import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
 import type { SaleListItem } from '@/lib/api/endpoints/sales'
 import { saleSessionApi } from '@/lib/api/endpoints/shifts'
 import { staffApi, type StaffDocument } from '@/lib/api/endpoints/staff'
-import { hrApi } from '@/lib/api/endpoints/hr'
 import { staffEodApi } from '@/lib/api/endpoints/staff-eod'
 import { downloadStaffEodImage, downloadStaffEodPdf } from '@/features/staff/staff-eod-document'
 import { ApiError } from '@/lib/api/errors'
-import { formatCurrency, formatDate, formatDateTime } from '@/lib/utils'
+import { cn, formatCurrency, formatDate, formatDateTime, formatNumber } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
 
 const APPROVED = ['completed', 'verified', 'partially_refunded']
@@ -100,105 +107,287 @@ export function StaffSalesShiftsPage() {
 export function StaffDocumentsPage() {
   const queryClient = useQueryClient()
   const analytics = useStaffAnalytics()
-  const [staffId, setStaffId] = useState('')
+  const { can } = usePermissions()
+  const canManage = can('staff.edit') || can('hr.manage')
+  const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const [from, setFrom] = useState(() => localDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)))
+  const [to, setTo] = useState(() => localDate(new Date()))
+  const [staffFilter, setStaffFilter] = useState('')
+  const [search, setSearch] = useState('')
+  const [modalOpen, setModalOpen] = useState(false)
+  const [detailId, setDetailId] = useState<number | null>(null)
+  const [uploadStaffId, setUploadStaffId] = useState('')
   const [title, setTitle] = useState('')
   const [file, setFile] = useState<File | null>(null)
 
-  const members = useQuery({ queryKey: ['staff', 'directory'], queryFn: () => staffApi.list({ per_page: 100 }) })
-  const selectedId = staffId ? Number(staffId) : (members.data?.data[0]?.id ?? 0)
+  const params = {
+    user_id: staffFilter ? Number(staffFilter) : undefined,
+    from: from || undefined,
+    to: to || undefined,
+    search: search.trim() || undefined,
+  }
+  const reload = () => void queryClient.invalidateQueries({ queryKey: ['staff', 'documents'] })
+  const members = useQuery({ queryKey: ['staff', 'directory'], queryFn: () => staffApi.list({ per_page: 100 }), enabled: can('staff.view') })
   const docs = useQuery({
-    queryKey: ['staff', selectedId, 'documents'],
-    queryFn: () => staffApi.documents(selectedId),
-    enabled: selectedId > 0,
+    queryKey: ['staff', 'documents', 'all', from, to, staffFilter, search],
+    queryFn: () => staffApi.allDocuments(params),
+    placeholderData: (prev) => prev,
   })
-  const hrDocs = useQueries({
-    queries: (members.data?.data ?? []).map((m) => ({
-      queryKey: ['hr', 'employee', m.id],
-      queryFn: () => hrApi.employee(m.id),
-    })),
+  const summary = useQuery({
+    queryKey: ['staff', 'documents', 'summary', from, to, staffFilter, search],
+    queryFn: () => staffApi.documentsSummary(params),
+    placeholderData: (prev) => prev,
   })
-  const allHrDocs = hrDocs.flatMap((q, i) =>
-    (q.data?.data.documents ?? []).map((d) => ({ ...d, staff_name: members.data?.data[i]?.name ?? 'Staff' })),
-  )
 
   const upload = useMutation({
-    mutationFn: () => staffApi.uploadDocument(selectedId, title, file!),
-    onSuccess: () => { toast.success('Document uploaded'); setTitle(''); setFile(null); void queryClient.invalidateQueries({ queryKey: ['staff'] }) },
+    mutationFn: () => staffApi.uploadDocument(Number(uploadStaffId), title.trim(), file!),
+    onSuccess: () => {
+      toast.success('Document uploaded'); setTitle(''); setFile(null); setModalOpen(false)
+      reload(); void queryClient.invalidateQueries({ queryKey: ['staff', Number(uploadStaffId), 'documents'] })
+    },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not upload document'),
   })
   const remove = useMutation({
     mutationFn: (id: number) => staffApi.removeDocument(id),
-    onSuccess: () => { toast.success('Document removed'); void queryClient.invalidateQueries({ queryKey: ['staff'] }) },
+    onSuccess: () => { toast.success('Document removed'); setDetailId(null); reload() },
   })
 
+  const rows = (docs.data?.data ?? []) as StaffDocument[]
+  const { page, lastPage, pagedRows, onPageChange } = usePagedRows(rows)
+  const detailRow = rows.find((r) => r.id === detailId)
+  const stats = summary.data?.data
+  const ribbon = [
+    { label: 'Total Documents', value: formatNumber(stats?.total_documents ?? 0), hint: 'Files in selected range', icon: FolderOpen, tone: 'text-primary' },
+    { label: 'Total Staff With Documents', value: formatNumber(stats?.total_staff_with_documents ?? 0), hint: 'Employees with files', icon: Users, tone: 'text-info' },
+    { label: 'Total Images', value: formatNumber(stats?.total_images ?? 0), hint: 'Photo & scan files', icon: ImageIcon, tone: 'text-success' },
+    { label: 'Total PDF & Other', value: formatNumber(stats?.total_other_documents ?? 0), hint: 'PDF, Excel & documents', icon: FileText, tone: 'text-warning' },
+  ]
+  const sizeLabel = (size?: number | null) => {
+    if (!size) return '—'
+    if (size < 1024) return `${size} B`
+    if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`
+    return `${(size / (1024 * 1024)).toFixed(1)} MB`
+  }
+  const fileUrl = (r: StaffDocument) => r.url ?? r.path
+  const exportConfig: EngagementExportConfig = {
+    title: 'Staff Documents',
+    filename: 'staff-documents',
+    sheetName: 'Documents',
+    filters: [
+      { label: 'From', value: from || 'Start' },
+      { label: 'To', value: to || 'Today' },
+      { label: 'Staff', value: staffFilter ? (members.data?.data.find((m) => String(m.id) === staffFilter)?.name ?? 'Selected staff') : 'All staff' },
+      { label: 'Search', value: search.trim() || '—' },
+    ],
+    stats: ribbon.map((r) => ({ label: r.label, value: r.value })),
+    headers: ['Staff', 'Title', 'Original file', 'Type', 'Size', 'Uploaded'],
+    rowValues: (r) => [
+      (r as StaffDocument).staff_name ?? '—', (r as StaffDocument).title, (r as StaffDocument).original_name ?? '',
+      (r as StaffDocument).mime ?? '', sizeLabel((r as StaffDocument).size),
+      (r as StaffDocument).created_at ? formatDateTime((r as StaffDocument).created_at!) : '',
+    ],
+  }
+
   return (
+    <>
     <StaffPageShell
       title="Staff Documents"
       description="Employee files, identification and supporting documents."
       ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
+      ribbonOverride={
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          {ribbon.map((card) => (
+            <div key={card.label} className="rounded-2xl border border-border bg-surface-elevated p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{card.label}</span>
+                <card.icon className={cn('h-4 w-4', card.tone)} />
+              </div>
+              <p className={cn('mt-2 font-mono text-xl font-bold', card.tone)}>
+                {summary.isLoading ? '—' : card.value}
+              </p>
+              <p className="mt-1 font-mono text-[9px] text-muted-foreground">{card.hint}</p>
+            </div>
+          ))}
+        </div>
+      }
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          {canManage && <Button size="sm" onClick={() => setModalOpen(true)}><Plus className="h-3.5 w-3.5" /> Upload document</Button>}
+          <CardActions iconOnly actions={[
+            { label: 'Print', icon: <Printer className="h-3.5 w-3.5" />, onClick: () => printEngagementReport(rows, exportConfig) },
+            { label: 'PDF', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => exportEngagementPdf(rows, exportConfig) },
+            { label: 'Excel', icon: <FileSpreadsheet className="h-3.5 w-3.5" />, onClick: () => void exportEngagementExcel(rows, exportConfig) },
+          ]} />
+        </div>
+      }
     >
       {({ viewMode, setViewMode }) => (
         <>
           <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-border/70 bg-surface-elevated p-4">
-            <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Staff</span>
-              <select value={staffId || String(selectedId || '')} onChange={(e) => setStaffId(e.target.value)} className="h-9 w-52 rounded-lg border border-input bg-background px-2 text-xs">
-                {(members.data?.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-              </select>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">From</span>
+              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-40 text-xs" />
             </div>
-            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Document title</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. National ID" className="h-9 rounded-lg border border-input bg-background px-3 text-xs" /></div>
-            <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">File</span><input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="h-9 text-xs" /></div>
-            <Button size="sm" disabled={!title || !file || upload.isPending} onClick={() => upload.mutate()}><Plus className="h-3.5 w-3.5" /> Upload</Button>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">To</span>
+              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-40 text-xs" />
+            </div>
+            {can('staff.view') && (
+              <div className="grid min-w-52 flex-1 gap-1">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Staff</span>
+                <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-xs">
+                  <option value="">All staff</option>
+                  {(members.data?.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+              </div>
+            )}
+            <div className="grid min-w-52 flex-1 gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Search</span>
+              <div className="relative">
+                <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Title or file name" className="h-9 pl-8 text-xs" />
+              </div>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => { setFrom(localDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1))); setTo(localDate(new Date())); setStaffFilter(''); setSearch('') }}>This month</Button>
           </div>
 
           <StaffDataPanel
             title="Staff Documents"
-            subtitle={`${docs.data?.data.length ?? 0} files for ${members.data?.data.find((m) => m.id === selectedId)?.name ?? 'staff'}`}
-            rows={(docs.data?.data ?? []) as StaffDocument[]}
+            subtitle={`${rows.length} files · ${stats?.total_staff_with_documents ?? 0} staff with documents`}
+            rows={pagedRows}
             columns={[
-              { key: 'title', label: 'Title', render: (r) => <span className="font-semibold">{r.title}</span> },
-              { key: 'type', label: 'Type', render: (r) => r.mime ?? '—' },
+              { key: 'staff', label: 'Staff', render: (r) => r.staff_name ?? '—' },
+              { key: 'title', label: 'Title', render: (r) => (
+                <button type="button" onClick={() => setDetailId(r.id)} className="text-left font-semibold text-primary hover:underline">{r.title}</button>
+              ) },
+              { key: 'file', label: 'Original file', render: (r) => <span className="block w-48 truncate text-xs text-muted-foreground" title={r.original_name ?? ''}>{r.original_name || '—'}</span> },
+              { key: 'type', label: 'Type', render: (r) => <Badge variant="outline">{r.mime ?? '—'}</Badge> },
+              { key: 'size', label: 'Size', align: 'right', render: (r) => sizeLabel(r.size) },
               { key: 'date', label: 'Uploaded', render: (r) => r.created_at ? formatDateTime(r.created_at) : '—' },
               { key: 'actions', label: 'Actions', align: 'right', render: (r) => (
                 <div className="flex justify-end gap-1">
-                  <Button variant="ghost" size="sm" onClick={() => window.open(r.path, '_blank')}><Download className="h-3.5 w-3.5" /> Open</Button>
-                  <Button variant="ghost" size="sm" className="text-destructive" onClick={() => remove.mutate(r.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                  <Button variant="ghost" size="sm" onClick={() => setDetailId(r.id)}><Eye className="h-3.5 w-3.5" /> Details</Button>
+                  <a href={fileUrl(r)} target="_blank" rel="noreferrer">
+                    <Button variant="ghost" size="sm"><Download className="h-3.5 w-3.5" /> Open</Button>
+                  </a>
+                  {canManage && <Button variant="ghost" size="sm" className="text-destructive" onClick={() => remove.mutate(r.id)}><Trash2 className="h-3.5 w-3.5" /></Button>}
                 </div>
               ) },
             ]}
-            cardTitle={(r) => r.title}
-            cardSubtitle={(r) => r.original_name ?? r.mime ?? undefined}
+            cardTitle={(r) => (
+              <button type="button" onClick={() => setDetailId(r.id)} className="text-left font-semibold text-primary hover:underline">{r.title}</button>
+            )}
+            cardSubtitle={(r) => `${r.staff_name ?? 'Staff'}${r.created_at ? ` · ${formatDateTime(r.created_at)}` : ''}`}
+            cardMeta={(r) => <Badge variant="outline">{sizeLabel(r.size)}</Badge>}
+            cardFields={(r) => [
+              { label: 'Original file', value: r.original_name ?? '—' },
+              { label: 'Type', value: r.mime ?? '—' },
+              { label: 'Size', value: sizeLabel(r.size) },
+            ]}
             cardActions={(r) => (
               <div className="flex gap-1">
-                <Button variant="ghost" size="sm" onClick={() => window.open(r.path, '_blank')}>Open</Button>
-                <Button variant="ghost" size="sm" className="text-destructive" onClick={() => remove.mutate(r.id)}>Delete</Button>
+                <Button variant="ghost" size="sm" onClick={() => setDetailId(r.id)}>Details</Button>
+                <a href={fileUrl(r)} target="_blank" rel="noreferrer"><Button variant="ghost" size="sm">Open</Button></a>
+                {canManage && <Button variant="ghost" size="sm" className="text-destructive" onClick={() => remove.mutate(r.id)}>Delete</Button>}
               </div>
             )}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={docs.isLoading}
             emptyTitle="No documents"
           />
-
-          <StaffDataPanel
-            title="HR Employee Files"
-            subtitle="Documents uploaded through HR employee profiles"
-            rows={allHrDocs}
-            columns={[
-              { key: 'staff', label: 'Staff', render: (r) => r.staff_name },
-              { key: 'name', label: 'Document', render: (r) => r.name },
-              { key: 'type', label: 'Type', render: (r) => r.type ?? '—' },
-              { key: 'date', label: 'Uploaded', render: (r) => r.uploaded_at ? formatDateTime(r.uploaded_at) : '—' },
-              { key: 'open', label: 'File', align: 'right', render: (r) => <Button variant="ghost" size="sm" onClick={() => window.open(r.path, '_blank')}><Download className="h-3.5 w-3.5" /> Open</Button> },
-            ]}
-            cardTitle={(r) => r.name}
-            cardSubtitle={(r) => `${r.staff_name}${r.type ? ` · ${r.type}` : ''}`}
-            cardActions={(r) => <Button variant="ghost" size="sm" onClick={() => window.open(r.path, '_blank')}>Open</Button>}
-            viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
-            loading={hrDocs.some((q) => q.isLoading)}
-            emptyTitle="No HR files"
-          />
+          <Pagination page={page} lastPage={lastPage} total={rows.length} totalLabel="documents" onPageChange={onPageChange} />
         </>
       )}
     </StaffPageShell>
+
+    <Dialog open={modalOpen} onOpenChange={(open) => { if (!open) { setModalOpen(false); setTitle(''); setFile(null); setUploadStaffId('') } }}>
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+        <DialogHeader className="flex-row items-center justify-between">
+          <div>
+            <DialogTitle>Upload staff document</DialogTitle>
+            <DialogDescription>Attach an image, PDF, Excel or Word document to a staff member.</DialogDescription>
+          </div>
+          <button type="button" aria-label="Close" onClick={() => setModalOpen(false)} className="text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></button>
+        </DialogHeader>
+        <div className="grid gap-3 py-2">
+          <div className="grid gap-1">
+            <span className="font-mono text-[9px] uppercase text-muted-foreground">Staff</span>
+            <select value={uploadStaffId} onChange={(e) => setUploadStaffId(e.target.value)} className="h-10 rounded-lg border border-input bg-background px-3 text-sm">
+              <option value="">Select staff</option>
+              {(members.data?.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          </div>
+          <div className="grid gap-1">
+            <span className="font-mono text-[9px] uppercase text-muted-foreground">Document title</span>
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. National ID" />
+          </div>
+          <div className="grid gap-1">
+            <span className="font-mono text-[9px] uppercase text-muted-foreground">File (Image, PDF, Excel, Word · max 10MB)</span>
+            <input
+              type="file"
+              accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              className="h-10 rounded-lg border border-input bg-background px-3 py-2 text-xs"
+            />
+            {file && <p className="font-mono text-[10px] text-muted-foreground">{file.name} · {sizeLabel(file.size)}</p>}
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" size="sm" onClick={() => setModalOpen(false)}>Cancel</Button>
+            <Button size="sm" disabled={!uploadStaffId || !title.trim() || !file || upload.isPending} onClick={() => upload.mutate()}>
+              <Plus className="h-3.5 w-3.5" /> Upload
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={detailId !== null} onOpenChange={(open) => { if (!open) setDetailId(null) }}>
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        {detailRow && (
+          <>
+            <DialogHeader className="space-y-2 border-b border-border/70 pb-4">
+              <div className="flex flex-wrap items-start justify-between gap-3 pr-6">
+                <div className="min-w-0">
+                  <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Document details</span>
+                  <DialogTitle className="mt-1 text-lg leading-tight">{detailRow.title}</DialogTitle>
+                  <DialogDescription>{detailRow.staff_name ?? 'Staff'} · Uploaded {detailRow.created_at ? formatDateTime(detailRow.created_at) : '—'}</DialogDescription>
+                </div>
+                <Badge variant="outline">{detailRow.mime ?? 'File'}</Badge>
+              </div>
+            </DialogHeader>
+            <div className="grid gap-4">
+              <div className="grid grid-cols-2 gap-3 rounded-xl border border-border/70 bg-surface-sunken/40 p-3 sm:grid-cols-4">
+                {[
+                  { label: 'Staff', value: detailRow.staff_name ?? '—' },
+                  { label: 'Original file', value: detailRow.original_name ?? '—' },
+                  { label: 'Size', value: sizeLabel(detailRow.size) },
+                  { label: 'Type', value: detailRow.mime ?? '—' },
+                ].map((m) => (
+                  <div key={m.label} className="min-w-0">
+                    <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{m.label}</p>
+                    <p className="mt-1 truncate text-xs font-medium" title={m.value}>{m.value}</p>
+                  </div>
+                ))}
+              </div>
+              {detailRow.mime?.startsWith('image/') && (
+                <img src={fileUrl(detailRow)} alt={detailRow.title} className="max-h-96 w-full rounded-xl border border-border/70 object-contain" />
+              )}
+              <div className="flex flex-wrap justify-end gap-2">
+                <a href={fileUrl(detailRow)} target="_blank" rel="noreferrer">
+                  <Button size="sm"><Download className="h-3.5 w-3.5" /> Open / Preview</Button>
+                </a>
+                {canManage && (
+                  <Button size="sm" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate(detailRow.id)}>
+                    <Trash2 className="h-3.5 w-3.5" /> Delete
+                  </Button>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+    </>
   )
 }
 

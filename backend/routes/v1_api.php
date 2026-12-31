@@ -194,6 +194,8 @@ Route::get('/staff/{staff}/permissions', [StaffController::class, 'staffPermissi
 Route::put('/staff/{staff}/permissions', [StaffController::class, 'syncPermissions'])->whereNumber('staff');
 Route::post('/staff/{staff}/toggle', [StaffController::class, 'toggle'])->whereNumber('staff');
 Route::put('/staff/{staff}/department', [StaffController::class, 'changeDepartment'])->whereNumber('staff');
+Route::get('/staff/documents/all', [StaffDocumentController::class, 'allDocuments']);
+Route::get('/staff/documents/summary', [StaffDocumentController::class, 'summary']);
 Route::get('/staff/{staff}/documents', [StaffDocumentController::class, 'index'])->whereNumber('staff');
 Route::post('/staff/{staff}/documents', [StaffDocumentController::class, 'store'])->whereNumber('staff');
 Route::delete('/staff/documents/{document}', [StaffDocumentController::class, 'destroy'])->whereNumber('document');
