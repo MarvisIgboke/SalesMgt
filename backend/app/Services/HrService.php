@@ -256,7 +256,7 @@ class HrService
     /** @param array<string, mixed> $data */
     public function createLeaveType(array $data): HrLeaveType
     {
-        return HrLeaveType::create(array_merge($data, ['business_id' => TenantContext::businessId()]));
+        return HrLeaveType::create(array_merge(['allowance_amount' => 0], $data, ['business_id' => TenantContext::businessId()]));
     }
 
     /** @param array<string, mixed> $data */
@@ -313,6 +313,9 @@ class HrService
                 'from_date' => $from->toDateString(),
                 'to_date' => $to->toDateString(),
                 'days' => $days,
+                'allowance_amount' => array_key_exists('allowance_amount', $data) && $data['allowance_amount'] !== null && $data['allowance_amount'] !== ''
+                    ? round((float) $data['allowance_amount'], 2)
+                    : round((float) $type->allowance_amount, 2),
                 'reason' => $data['reason'] ?? null,
                 'status' => 'pending',
             ]);

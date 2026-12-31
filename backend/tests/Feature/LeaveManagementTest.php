@@ -41,13 +41,17 @@ class LeaveManagementTest extends TestCase
 
         $created = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->postJson('/api/v1/hr/leave-types', [
-                'name' => 'Study Leave', 'code' => 'STUDY', 'annual_days' => 5, 'is_paid' => false, 'is_active' => true,
-            ])->assertOk()->assertJsonPath('data.code', 'STUDY')->json('data');
+                'name' => 'Study Leave', 'code' => 'STUDY', 'annual_days' => 5,
+                'allowance_amount' => 1500, 'is_paid' => false, 'is_active' => true,
+            ])->assertOk()->assertJsonPath('data.code', 'STUDY')
+            ->assertJsonPath('data.allowance_amount', 1500)->json('data');
 
         $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->putJson("/api/v1/hr/leave-types/{$created['id']}", [
-                'name' => 'Study Leave', 'code' => 'STUDY', 'annual_days' => 7, 'is_paid' => true, 'is_active' => true,
-            ])->assertOk()->assertJsonPath('data.annual_days', 7);
+                'name' => 'Study Leave', 'code' => 'STUDY', 'annual_days' => 7,
+                'allowance_amount' => 2500, 'is_paid' => true, 'is_active' => true,
+            ])->assertOk()->assertJsonPath('data.annual_days', 7)
+            ->assertJsonPath('data.allowance_amount', 2500);
 
         $all = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->getJson('/api/v1/hr/leave-types?all=true')->assertOk()->json('data');
@@ -82,6 +86,7 @@ class LeaveManagementTest extends TestCase
     {
         [$admin, $headers, $staff] = $this->boot();
         $type = HrLeaveType::query()->where('code', 'CASUAL')->firstOrFail();
+        $type->forceFill(['allowance_amount' => 7500])->save();
         $today = Carbon::now()->startOfDay();
         $nextMonth = $today->copy()->addMonth()->startOfDay();
 
@@ -94,6 +99,7 @@ class LeaveManagementTest extends TestCase
                 'documents' => [UploadedFile::fake()->image('note.png')],
             ])->assertOk()
             ->assertJsonCount(1, 'data.documents')
+            ->assertJsonPath('data.allowance_amount', 7500)
             ->json('data');
 
         \Illuminate\Support\Facades\Auth::forgetGuards();
@@ -133,7 +139,8 @@ class LeaveManagementTest extends TestCase
                 'hr_leave_type_id' => $type->id,
                 'from_date' => $workday->toDateString(),
                 'to_date' => $workday->toDateString(),
-            ])->assertOk()->json('data.id');
+                'allowance_amount' => 12000,
+            ])->assertOk()->assertJsonPath('data.allowance_amount', 12000)->json('data.id');
         $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->postJson("/api/v1/hr/leave-requests/{$rejected}/reject")
             ->assertOk()->assertJsonPath('data.status', 'rejected');

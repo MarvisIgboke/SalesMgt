@@ -237,6 +237,7 @@ export function LeaveManagementPage() {
   const [reqFrom, setReqFrom] = useState('')
   const [reqTo, setReqTo] = useState('')
   const [reason, setReason] = useState('')
+  const [allowance, setAllowance] = useState('0')
   const [docs, setDocs] = useState<File[]>([])
 
   const params = {
@@ -262,11 +263,19 @@ export function LeaveManagementPage() {
     enabled: can('staff.view'),
   })
 
-  const resetForm = () => { setTypeId(''); setReqFrom(''); setReqTo(''); setReason(''); setDocs([]) }
+  const resetForm = () => { setTypeId(''); setReqFrom(''); setReqTo(''); setReason(''); setAllowance('0'); setDocs([]) }
+  const selectedType = (types.data?.data ?? []).find((t) => String(t.id) === typeId)
+  const selectLeaveType = (id: string) => {
+    setTypeId(id)
+    const match = (types.data?.data ?? []).find((t) => String(t.id) === id)
+    setAllowance(String(match?.allowance_amount ?? 0))
+  }
   const requestLeave = useMutation({
     mutationFn: () => hrApi.requestLeave({
       hr_leave_type_id: Number(typeId), from_date: reqFrom, to_date: reqTo,
-      reason: reason || undefined, documents: docs,
+      reason: reason || undefined,
+      allowance_amount: allowance === '' ? undefined : Number(allowance),
+      documents: docs,
     }),
     onSuccess: () => {
       toast.success('Leave request submitted')
@@ -366,6 +375,7 @@ export function LeaveManagementPage() {
               { key: 'type', label: 'Type', render: (r) => r.leave_type ?? '—' },
               { key: 'period', label: 'Period', render: (r) => `${formatDate(r.from_date)} → ${formatDate(r.to_date)}` },
               { key: 'days', label: 'Days', align: 'right', render: (r) => formatNumber(r.days) },
+              { key: 'allowance', label: 'Allowance', align: 'right', render: (r) => formatCurrency(r.allowance_amount ?? 0) },
               { key: 'reason', label: 'Reason', render: (r) => <span className="block w-56 truncate text-xs text-muted-foreground" title={r.reason ?? ''}>{r.reason || '—'}</span> },
               { key: 'documents', label: 'Documents', render: (r) => <EngagementDocumentList documents={r.documents} /> },
               { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
@@ -381,6 +391,7 @@ export function LeaveManagementPage() {
             cardMeta={(r) => <StatusBadge status={r.status} />}
             cardFields={(r) => [
               { label: 'Days', value: formatNumber(r.days) },
+              { label: 'Allowance', value: formatCurrency(r.allowance_amount ?? 0) },
               { label: 'Reason', value: r.reason ?? '—' },
               ...(r.documents?.length ? [{ label: 'Documents', value: <EngagementDocumentList documents={r.documents} /> }] : []),
             ]}
@@ -416,7 +427,7 @@ export function LeaveManagementPage() {
           <div className="grid gap-3 py-2">
             <div className="grid gap-1">
               <span className="font-mono text-[9px] uppercase text-muted-foreground">Leave type</span>
-              <select value={typeId} onChange={(e) => setTypeId(e.target.value)} className="h-10 rounded-lg border border-input bg-background px-3 text-sm">
+              <select value={typeId} onChange={(e) => selectLeaveType(e.target.value)} className="h-10 rounded-lg border border-input bg-background px-3 text-sm">
                 <option value="">Select type</option>
                 {(types.data?.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name} ({formatNumber(t.annual_days)} days)</option>)}
               </select>
@@ -430,6 +441,22 @@ export function LeaveManagementPage() {
                 <span className="font-mono text-[9px] uppercase text-muted-foreground">To</span>
                 <Input type="date" value={reqTo} onChange={(e) => setReqTo(e.target.value)} />
               </div>
+            </div>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase text-muted-foreground">Leave allowance amount (₦)</span>
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                value={allowance}
+                onChange={(e) => setAllowance(e.target.value)}
+                placeholder="0.00"
+              />
+              {selectedType && (
+                <p className="font-mono text-[9px] text-muted-foreground">
+                  Default for {selectedType.name}: {formatCurrency(selectedType.allowance_amount)} — editable for this request
+                </p>
+              )}
             </div>
             <div className="grid gap-1">
               <span className="font-mono text-[9px] uppercase text-muted-foreground">Reason</span>

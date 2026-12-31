@@ -10,11 +10,11 @@ class HrLeaveType extends Model
 {
     use BelongsToBusiness;
 
-    protected $fillable = ['business_id', 'name', 'code', 'annual_days', 'is_paid', 'is_active'];
+    protected $fillable = ['business_id', 'name', 'code', 'annual_days', 'allowance_amount', 'is_paid', 'is_active'];
 
     protected function casts(): array
     {
-        return ['annual_days' => 'float', 'is_paid' => 'boolean', 'is_active' => 'boolean'];
+        return ['annual_days' => 'float', 'allowance_amount' => 'float', 'is_paid' => 'boolean', 'is_active' => 'boolean'];
     }
 
     public function requests(): HasMany
@@ -29,6 +29,7 @@ class HrLeaveType extends Model
             'name' => $this->name,
             'code' => $this->code,
             'annual_days' => (float) $this->annual_days,
+            'allowance_amount' => (float) $this->allowance_amount,
             'is_paid' => (bool) $this->is_paid,
             'is_active' => (bool) $this->is_active,
             'requests_count' => array_key_exists('requests_count', $this->attributes) ? (int) $this->requests_count : null,

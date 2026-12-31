@@ -245,6 +245,7 @@ class HrController extends Controller
             'name' => ['required', 'string', 'max:120', $uniqueName],
             'code' => ['required', 'string', 'max:30', $uniqueCode],
             'annual_days' => ['required', 'numeric', 'min:0', 'max:365'],
+            'allowance_amount' => ['nullable', 'numeric', 'min:0', 'max:100000000'],
             'is_paid' => ['boolean'],
             'is_active' => ['boolean'],
         ];
@@ -288,6 +289,7 @@ class HrController extends Controller
             'from_date' => ['required', 'date'],
             'to_date' => ['required', 'date'],
             'reason' => ['nullable', 'string', 'max:500'],
+            'allowance_amount' => ['nullable', 'numeric', 'min:0', 'max:100000000'],
             'documents' => ['nullable', 'array', 'max:5'],
             'documents.*' => ['file', 'mimes:jpg,jpeg,png,webp,gif,pdf,xls,xlsx,csv', 'max:10240'],
         ]);

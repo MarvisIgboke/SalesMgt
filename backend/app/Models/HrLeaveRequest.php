@@ -13,12 +13,12 @@ class HrLeaveRequest extends Model
 
     protected $fillable = [
         'business_id', 'user_id', 'hr_leave_type_id', 'from_date', 'to_date', 'days',
-        'reason', 'status', 'approved_by', 'decided_at', 'decision_note',
+        'allowance_amount', 'reason', 'status', 'approved_by', 'decided_at', 'decision_note',
     ];
 
     protected function casts(): array
     {
-        return ['from_date' => 'date', 'to_date' => 'date', 'days' => 'float', 'decided_at' => 'datetime'];
+        return ['from_date' => 'date', 'to_date' => 'date', 'days' => 'float', 'allowance_amount' => 'float', 'decided_at' => 'datetime'];
     }
 
     public function user(): BelongsTo
@@ -53,6 +53,7 @@ class HrLeaveRequest extends Model
             'from_date' => $this->from_date?->toDateString(),
             'to_date' => $this->to_date?->toDateString(),
             'days' => (float) $this->days,
+            'allowance_amount' => $this->allowance_amount === null ? null : (float) $this->allowance_amount,
             'reason' => $this->reason,
             'documents' => $this->documents->map(fn (StaffEngagementDocument $d) => $d->present())->all(),
             'status' => $this->status,

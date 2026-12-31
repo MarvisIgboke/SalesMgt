@@ -10,18 +10,19 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { LoadingState } from '@/components/common/loading-state'
 import { hrApi, type HrLeaveType, type HrLeaveTypeInput } from '@/lib/api/endpoints/hr'
 import { ApiError } from '@/lib/api/errors'
-import { formatNumber } from '@/lib/utils'
+import { formatCurrency, formatNumber } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
 
 interface FormState {
   name: string
   code: string
   annual_days: string
+  allowance_amount: string
   is_paid: boolean
   is_active: boolean
 }
 
-const EMPTY_FORM: FormState = { name: '', code: '', annual_days: '20', is_paid: true, is_active: true }
+const EMPTY_FORM: FormState = { name: '', code: '', annual_days: '20', allowance_amount: '0', is_paid: true, is_active: true }
 
 export function LeaveTypesSection() {
   const queryClient = useQueryClient()
@@ -39,6 +40,7 @@ export function LeaveTypesSection() {
         name: form.name.trim(),
         code: form.code.trim().toUpperCase(),
         annual_days: Number(form.annual_days),
+        allowance_amount: Number(form.allowance_amount || 0),
         is_paid: form.is_paid,
         is_active: form.is_active,
       }
@@ -64,6 +66,7 @@ export function LeaveTypesSection() {
       name: type.name,
       code: type.code,
       annual_days: String(type.annual_days),
+      allowance_amount: String(type.allowance_amount),
       is_paid: type.is_paid,
       is_active: type.is_active,
     })
@@ -71,7 +74,9 @@ export function LeaveTypesSection() {
   }
 
   const rows = data.data?.data ?? []
-  const canSubmit = form.name.trim() !== '' && form.code.trim() !== '' && Number(form.annual_days) >= 0 && Number(form.annual_days) <= 365
+  const canSubmit = form.name.trim() !== '' && form.code.trim() !== ''
+    && Number(form.annual_days) >= 0 && Number(form.annual_days) <= 365
+    && Number(form.allowance_amount || 0) >= 0
 
   return (
     <Card>
@@ -96,6 +101,7 @@ export function LeaveTypesSection() {
                   <TableHead className="font-mono text-[10px] uppercase">Name</TableHead>
                   <TableHead className="font-mono text-[10px] uppercase">Code</TableHead>
                   <TableHead className="font-mono text-[10px] uppercase text-right">Annual days</TableHead>
+                  <TableHead className="font-mono text-[10px] uppercase text-right">Allowance</TableHead>
                   <TableHead className="font-mono text-[10px] uppercase">Payment</TableHead>
                   <TableHead className="font-mono text-[10px] uppercase">Status</TableHead>
                   <TableHead className="font-mono text-[10px] uppercase text-right">Requests</TableHead>
@@ -108,6 +114,7 @@ export function LeaveTypesSection() {
                     <TableCell className="font-medium">{type.name}</TableCell>
                     <TableCell className="font-mono text-xs text-muted-foreground">{type.code}</TableCell>
                     <TableCell className="text-right font-mono text-xs">{formatNumber(type.annual_days)}</TableCell>
+                    <TableCell className="text-right font-mono text-xs">{formatCurrency(type.allowance_amount)}</TableCell>
                     <TableCell><Badge variant={type.is_paid ? 'success' : 'outline'}>{type.is_paid ? 'Paid' : 'Unpaid'}</Badge></TableCell>
                     <TableCell><Badge variant={type.is_active ? 'success' : 'secondary'}>{type.is_active ? 'Active' : 'Inactive'}</Badge></TableCell>
                     <TableCell className="text-right font-mono text-xs text-muted-foreground">{formatNumber(type.requests_count ?? 0)}</TableCell>
@@ -148,7 +155,7 @@ export function LeaveTypesSection() {
               <span className="font-mono text-[10px] uppercase text-muted-foreground">Name</span>
               <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Annual Leave" />
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
               <div className="grid gap-1">
                 <span className="font-mono text-[10px] uppercase text-muted-foreground">Code</span>
                 <Input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })} placeholder="e.g. ANNUAL" />
@@ -156,6 +163,10 @@ export function LeaveTypesSection() {
               <div className="grid gap-1">
                 <span className="font-mono text-[10px] uppercase text-muted-foreground">Annual days</span>
                 <Input type="number" min="0" max="365" step="0.5" value={form.annual_days} onChange={(e) => setForm({ ...form, annual_days: e.target.value })} />
+              </div>
+              <div className="grid gap-1">
+                <span className="font-mono text-[10px] uppercase text-muted-foreground">Default allowance (₦)</span>
+                <Input type="number" min="0" step="0.01" value={form.allowance_amount} onChange={(e) => setForm({ ...form, allowance_amount: e.target.value })} />
               </div>
             </div>
             <div className="flex flex-wrap gap-4 pt-1">

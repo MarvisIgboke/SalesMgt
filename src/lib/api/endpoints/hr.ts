@@ -86,12 +86,13 @@ export interface HrLeaveType {
   name: string
   code: string
   annual_days: number
+  allowance_amount: number
   is_paid: boolean
   is_active: boolean
   requests_count?: number | null
 }
 
-export type HrLeaveTypeInput = Pick<HrLeaveType, 'name' | 'code' | 'annual_days' | 'is_paid' | 'is_active'>
+export type HrLeaveTypeInput = Pick<HrLeaveType, 'name' | 'code' | 'annual_days' | 'allowance_amount' | 'is_paid' | 'is_active'>
 
 export interface HrLeaveSummary {
   total_active_leave: number
@@ -110,6 +111,7 @@ export interface HrLeaveRequest {
   from_date: string
   to_date: string
   days: number
+  allowance_amount?: number | null
   reason?: string | null
   documents?: EngagementDocument[]
   status: string
@@ -252,12 +254,13 @@ export const hrApi = {
   leaveSummary: (params?: { user_id?: number; status?: string; from?: string; to?: string }) =>
     http.get<ApiEnvelope<HrLeaveSummary>>('/hr/leave-requests/summary', { params }),
 
-  requestLeave: (input: { hr_leave_type_id: number; from_date: string; to_date: string; reason?: string; documents?: File[] }) => {
+  requestLeave: (input: { hr_leave_type_id: number; from_date: string; to_date: string; reason?: string; allowance_amount?: number; documents?: File[] }) => {
     const form = new FormData()
     form.append('hr_leave_type_id', String(input.hr_leave_type_id))
     form.append('from_date', input.from_date)
     form.append('to_date', input.to_date)
     if (input.reason) form.append('reason', input.reason)
+    if (input.allowance_amount !== undefined) form.append('allowance_amount', String(input.allowance_amount))
     input.documents?.forEach((file) => form.append('documents[]', file))
     return http.post<ApiEnvelope<HrLeaveRequest>>('/hr/leave-requests', form)
   },
