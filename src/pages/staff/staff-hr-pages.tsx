@@ -15,6 +15,7 @@ import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
 import { hrApi, type HrPayrollLine } from '@/lib/api/endpoints/hr'
 import { attendanceTimePlanApi } from '@/lib/api/endpoints/attendance-time-plans'
 import { exportAttendanceExcel, exportAttendancePdf, printAttendanceRecords } from '@/features/attendance/attendance-export'
+import { exportLeaveExcel, exportLeavePdf, printLeaveRecords } from '@/features/leave/leave-export'
 import { EngagementDocumentList, EngagementDocumentPicker } from '@/features/staff/engagement-document-picker'
 import { staffApi } from '@/lib/api/endpoints/staff'
 import { usePermissions } from '@/lib/use-permissions'
@@ -303,6 +304,18 @@ export function LeaveManagementPage() {
     { label: 'Total Rejected Leave Request', value: formatNumber(stats?.total_rejected_leave_request ?? 0), hint: 'Rejected in selected range', icon: XCircle, tone: 'text-destructive' },
   ]
   const rows = requests.data?.data ?? []
+  const exportFilters = {
+    from,
+    to,
+    staffName: staffFilter ? (directory.data?.data.find((m) => String(m.id) === staffFilter)?.name ?? 'Selected staff') : 'All staff',
+    status: statusFilter ? statusFilter[0].toUpperCase() + statusFilter.slice(1) : 'All',
+  }
+  const exportSummary = {
+    total_active_leave: stats?.total_active_leave ?? 0,
+    total_pending_leave_requests: stats?.total_pending_leave_requests ?? 0,
+    total_approved_leave: stats?.total_approved_leave ?? 0,
+    total_rejected_leave_request: stats?.total_rejected_leave_request ?? 0,
+  }
 
   return (
     <>
@@ -326,7 +339,16 @@ export function LeaveManagementPage() {
           ))}
         </div>
       }
-      actions={<Button size="sm" onClick={() => { resetForm(); setModalOpen(true) }}><Plus className="h-3.5 w-3.5" /> New leave request</Button>}
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={() => { resetForm(); setModalOpen(true) }}><Plus className="h-3.5 w-3.5" /> New leave request</Button>
+          <CardActions iconOnly actions={[
+            { label: 'Print', icon: <Printer className="h-3.5 w-3.5" />, onClick: () => printLeaveRecords(rows, exportSummary, exportFilters) },
+            { label: 'PDF', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => exportLeavePdf(rows, exportSummary, exportFilters) },
+            { label: 'Excel', icon: <FileSpreadsheet className="h-3.5 w-3.5" />, onClick: () => void exportLeaveExcel(rows, exportSummary, exportFilters) },
+          ]} />
+        </div>
+      }
     >
       {({ viewMode, setViewMode }) => (
         <>
