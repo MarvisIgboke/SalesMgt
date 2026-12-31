@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Bell, CheckCheck, CheckCircle2, ClipboardList, Clock3, Eye, FileSpreadsheet, FileText, Inbox, MailOpen, Plus, Printer, Users, X } from 'lucide-react'
+import { AlertTriangle, Bell, Building2, CheckCheck, CheckCircle2, ClipboardList, Clock3, Eye, FileSpreadsheet, FileText, Globe, Inbox, MailOpen, Megaphone, Plus, Printer, Users, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CardActions } from '@/components/common/card-actions'
 import { Textarea } from '@/components/ui/textarea'
@@ -18,6 +18,8 @@ import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
 import { usePermissions } from '@/lib/use-permissions'
 import { useAuthStore } from '@/stores/auth'
 import { staffApi, type StaffEngagementItem } from '@/lib/api/endpoints/staff'
+import { businessApi } from '@/lib/api/endpoints/business'
+import { departmentsApi } from '@/lib/api/endpoints/departments'
 import { notificationsApi } from '@/lib/api/endpoints/notifications'
 import { ApiError } from '@/lib/api/errors'
 import { cn, formatDate, formatDateTime, formatNumber } from '@/lib/utils'
@@ -1104,5 +1106,278 @@ export function StaffNotificationsPage() {
         </>
       )}
     </StaffPageShell>
+  )
+}
+
+export function AnnouncementsManagementPage() {
+  const queryClient = useQueryClient()
+  const analytics = useStaffAnalytics()
+  const { canAny } = usePermissions()
+  const canManage = canAny('staff.edit', 'store.manage')
+  const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const [from, setFrom] = useState(() => localDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)))
+  const [to, setTo] = useState(() => localDate(new Date()))
+  const [audienceFilter, setAudienceFilter] = useState('')
+  const [modalOpen, setModalOpen] = useState(false)
+  const [detailId, setDetailId] = useState<number | null>(null)
+  const [title, setTitle] = useState('')
+  const [body, setBody] = useState('')
+  const [audience, setAudience] = useState('all')
+  const [branchId, setBranchId] = useState('')
+  const [departmentId, setDepartmentId] = useState('')
+  const [docs, setDocs] = useState<File[]>([])
+
+  const params = {
+    audience: audienceFilter || undefined,
+    from: from || undefined,
+    to: to || undefined,
+  }
+  const reload = () => void queryClient.invalidateQueries({ queryKey: ['staff', 'engagement', 'announcements'] })
+  const announcements = useQuery({
+    queryKey: ['staff', 'engagement', 'announcements', from, to, audienceFilter],
+    queryFn: () => staffApi.announcements(params),
+    placeholderData: (prev) => prev,
+  })
+  const summary = useQuery({
+    queryKey: ['staff', 'engagement', 'announcements', 'summary', from, to, audienceFilter],
+    queryFn: () => staffApi.announcementsSummary(params),
+    placeholderData: (prev) => prev,
+  })
+  const branches = useQuery({ queryKey: ['branches', 'list'], queryFn: () => businessApi.listBranches({ per_page: 100 }), enabled: canManage })
+  const departments = useQuery({ queryKey: ['departments', 'list'], queryFn: () => departmentsApi.list(), enabled: canManage })
+
+  const create = useMutation({
+    mutationFn: () => staffApi.createAnnouncement({
+      title, body, audience,
+      branch_id: audience === 'branch' ? Number(branchId) || undefined : undefined,
+      department_id: audience === 'department' ? Number(departmentId) || undefined : undefined,
+      documents: docs,
+    }),
+    onSuccess: () => {
+      toast.success('Announcement posted')
+      setTitle(''); setBody(''); setAudience('all'); setBranchId(''); setDepartmentId(''); setDocs([])
+      setModalOpen(false); reload()
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not post announcement'),
+  })
+
+  const rows = announcements.data?.data ?? []
+  const { page, lastPage, pagedRows, onPageChange } = usePagedRows(rows)
+  const detailRow = rows.find((r) => r.id === detailId)
+  const stats = summary.data?.data
+  const ribbon = [
+    { label: 'Total Announcements', value: formatNumber(stats?.total_announcements ?? 0), hint: 'Posted in selected range', icon: Megaphone, tone: 'text-primary' },
+    { label: 'All Staff Announcements', value: formatNumber(stats?.total_all_staff ?? 0), hint: 'Broadcast to everyone', icon: Globe, tone: 'text-success' },
+    { label: 'Targeted Announcements', value: formatNumber(stats?.total_targeted ?? 0), hint: 'Branch or department', icon: Building2, tone: 'text-info' },
+    { label: 'Attached Documents', value: formatNumber(stats?.total_documents ?? 0), hint: 'Files on announcements', icon: FileText, tone: 'text-warning' },
+  ]
+  const audienceLabel = (row: StaffEngagementItem) => row.audience === 'all'
+    ? 'All staff'
+    : row.audience === 'branch' ? `Branch${row.branch_name ? `: ${row.branch_name}` : ''}`
+      : `Department${row.department_name ? `: ${row.department_name}` : ''}`
+  const exportConfig: EngagementExportConfig = {
+    title: 'Announcements',
+    filename: 'staff-announcements',
+    sheetName: 'Announcements',
+    filters: [
+      { label: 'From', value: from || 'Start' },
+      { label: 'To', value: to || 'Today' },
+      { label: 'Audience', value: audienceFilter || 'All' },
+    ],
+    stats: ribbon.map((r) => ({ label: r.label, value: r.value })),
+    headers: ['Title', 'Audience', 'Published', 'Body', 'Documents'],
+    rowValues: (r) => [
+      r.title ?? '', audienceLabel(r), r.published_at ? formatDateTime(r.published_at) : '', r.body ?? '', String(r.documents?.length ?? 0),
+    ],
+  }
+
+  return (
+    <>
+    <StaffPageShell
+      title="Announcements"
+      description="Broadcast updates and targeted notices to staff."
+      ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
+      ribbonOverride={
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          {ribbon.map((card) => (
+            <div key={card.label} className="rounded-2xl border border-border bg-surface-elevated p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{card.label}</span>
+                <card.icon className={cn('h-4 w-4', card.tone)} />
+              </div>
+              <p className={cn('mt-2 font-mono text-xl font-bold', card.tone)}>
+                {summary.isLoading ? '—' : card.value}
+              </p>
+              <p className="mt-1 font-mono text-[9px] text-muted-foreground">{card.hint}</p>
+            </div>
+          ))}
+        </div>
+      }
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          {canManage && <Button size="sm" onClick={() => setModalOpen(true)}><Plus className="h-3.5 w-3.5" /> New announcement</Button>}
+          <CardActions iconOnly actions={[
+            { label: 'Print', icon: <Printer className="h-3.5 w-3.5" />, onClick: () => printEngagementReport(rows, exportConfig) },
+            { label: 'PDF', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => exportEngagementPdf(rows, exportConfig) },
+            { label: 'Excel', icon: <FileSpreadsheet className="h-3.5 w-3.5" />, onClick: () => void exportEngagementExcel(rows, exportConfig) },
+          ]} />
+        </div>
+      }
+    >
+      {({ viewMode, setViewMode }) => (
+        <>
+          <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-border/70 bg-surface-elevated p-4">
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">From</span>
+              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-40 text-xs" />
+            </div>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">To</span>
+              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-40 text-xs" />
+            </div>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Audience</span>
+              <select value={audienceFilter} onChange={(e) => setAudienceFilter(e.target.value)} className="h-9 w-44 rounded-lg border border-input bg-background px-2 text-xs">
+                <option value="">All audiences</option>
+                <option value="all">All staff</option>
+                <option value="branch">Branch</option>
+                <option value="department">Department</option>
+              </select>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => {
+              const d = new Date()
+              setFrom(localDate(new Date(d.getFullYear(), d.getMonth(), 1)))
+              setTo(localDate(d)); setAudienceFilter('')
+            }}>This month</Button>
+          </div>
+
+          <StaffDataPanel
+            title="Staff Announcements"
+            subtitle={`${rows.length} announcements · ${stats?.total_documents ?? 0} documents`}
+            rows={pagedRows}
+            columns={[
+              { key: 'title', label: 'Title', render: (r) => (
+                <button type="button" onClick={() => setDetailId(r.id)} className="text-left font-semibold text-primary hover:underline">{r.title ?? 'Announcement'}</button>
+              ) },
+              { key: 'audience', label: 'Audience', render: (r) => <Badge variant="outline">{audienceLabel(r)}</Badge> },
+              { key: 'published', label: 'Published', render: (r) => r.published_at ? formatDateTime(r.published_at) : '—' },
+              { key: 'body', label: 'Message', render: (r) => <span className="block w-56 truncate text-xs text-muted-foreground" title={r.body ?? ''}>{r.body || '—'}</span> },
+              { key: 'documents', label: 'Documents', render: (r) => <EngagementDocumentList documents={r.documents} /> },
+              { key: 'actions', label: 'Details', align: 'right', render: (r) => (
+                <Button variant="ghost" size="sm" onClick={() => setDetailId(r.id)}><Eye className="h-3.5 w-3.5" /> View</Button>
+              ) },
+            ]}
+            cardTitle={(r) => (
+              <button type="button" onClick={() => setDetailId(r.id)} className="text-left font-semibold text-primary hover:underline">{r.title ?? 'Announcement'}</button>
+            )}
+            cardSubtitle={(r) => `${audienceLabel(r)}${r.published_at ? ` · ${formatDateTime(r.published_at)}` : ''}`}
+            cardMeta={(r) => <Badge variant="outline">{r.documents?.length ?? 0} docs</Badge>}
+            cardFields={(r) => [
+              { label: 'Message', value: r.body ?? '—' },
+              ...(r.documents?.length ? [{ label: 'Documents', value: <EngagementDocumentList documents={r.documents} /> }] : []),
+            ]}
+            cardActions={(r) => <Button variant="ghost" size="sm" onClick={() => setDetailId(r.id)}>View details</Button>}
+            viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
+            loading={announcements.isLoading}
+          />
+          <Pagination page={page} lastPage={lastPage} total={rows.length} totalLabel="announcements" onPageChange={onPageChange} />
+        </>
+      )}
+    </StaffPageShell>
+
+    <Dialog open={modalOpen} onOpenChange={(open) => { if (!open) { setModalOpen(false); setTitle(''); setBody(''); setAudience('all'); setBranchId(''); setDepartmentId(''); setDocs([]) } }}>
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+        <DialogHeader className="flex-row items-center justify-between">
+          <div>
+            <DialogTitle>New announcement</DialogTitle>
+            <DialogDescription>Broadcast an announcement with optional supporting documents.</DialogDescription>
+          </div>
+          <button type="button" aria-label="Close" onClick={() => setModalOpen(false)} className="text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></button>
+        </DialogHeader>
+        <div className="grid gap-3 py-2">
+          <div className="grid gap-1">
+            <span className="font-mono text-[9px] uppercase text-muted-foreground">Title</span>
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Announcement title" />
+          </div>
+          <div className="grid gap-1">
+            <span className="font-mono text-[9px] uppercase text-muted-foreground">Message</span>
+            <Textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write the announcement" rows={4} />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase text-muted-foreground">Audience</span>
+              <select value={audience} onChange={(e) => setAudience(e.target.value)} className="h-10 rounded-lg border border-input bg-background px-3 text-sm">
+                <option value="all">All staff</option>
+                <option value="branch">Branch</option>
+                <option value="department">Department</option>
+              </select>
+            </div>
+            {audience === 'branch' && (
+              <div className="grid gap-1">
+                <span className="font-mono text-[9px] uppercase text-muted-foreground">Branch</span>
+                <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="h-10 rounded-lg border border-input bg-background px-3 text-sm">
+                  <option value="">Select branch</option>
+                  {(branches.data?.data ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </div>
+            )}
+            {audience === 'department' && (
+              <div className="grid gap-1">
+                <span className="font-mono text-[9px] uppercase text-muted-foreground">Department</span>
+                <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className="h-10 rounded-lg border border-input bg-background px-3 text-sm">
+                  <option value="">Select department</option>
+                  {(departments.data?.data ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              </div>
+            )}
+          </div>
+          <EngagementDocumentPicker files={docs} onChange={setDocs} />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" size="sm" onClick={() => setModalOpen(false)}>Cancel</Button>
+            <Button size="sm" disabled={!title.trim() || !body.trim() || (audience === 'branch' && !branchId) || (audience === 'department' && !departmentId) || create.isPending} onClick={() => create.mutate()}>
+              <Plus className="h-3.5 w-3.5" /> Post announcement
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={detailId !== null} onOpenChange={(open) => { if (!open) setDetailId(null) }}>
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        {detailRow && (
+          <>
+            <DialogHeader className="space-y-2 border-b border-border/70 pb-4">
+              <div className="flex flex-wrap items-start justify-between gap-3 pr-6">
+                <div className="min-w-0">
+                  <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Announcement details</span>
+                  <DialogTitle className="mt-1 text-lg leading-tight">{detailRow.title ?? 'Announcement'}</DialogTitle>
+                  <DialogDescription>Published {detailRow.published_at ? formatDateTime(detailRow.published_at) : '—'}</DialogDescription>
+                </div>
+                <Badge variant="outline">{audienceLabel(detailRow)}</Badge>
+              </div>
+            </DialogHeader>
+            <div className="grid gap-4">
+              <section className="space-y-1.5 rounded-xl border border-border/70 bg-surface-elevated p-3">
+                <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Message</h4>
+                <p className="whitespace-pre-wrap text-sm">{detailRow.body || '—'}</p>
+              </section>
+              <section className="space-y-2">
+                <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Documents</h4>
+                {detailRow.documents?.length ? (
+                  <div className="space-y-2">
+                    <EngagementDocumentList documents={detailRow.documents} />
+                    <p className="font-mono text-[9px] text-muted-foreground">Click a document to preview or open it.</p>
+                  </div>
+                ) : <p className="text-xs text-muted-foreground">No documents attached.</p>}
+              </section>
+            </div>
+            <div className="flex justify-end border-t border-border/70 pt-4">
+              <Button variant="outline" size="sm" onClick={() => setDetailId(null)}>Close</Button>
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+    </>
   )
 }

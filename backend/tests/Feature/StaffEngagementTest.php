@@ -256,6 +256,36 @@ class StaffEngagementTest extends TestCase
             ->assertOk()->assertJsonCount(1, 'data');
     }
 
+    public function test_announcements_can_be_filtered_and_summarized(): void
+    {
+        [$admin, $headers] = $this->boot();
+        $today = \Illuminate\Support\Carbon::now()->toDateString();
+        $future = \Illuminate\Support\Carbon::now()->addMonth()->toDateString();
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->post('/api/v1/staff/engagement/announcements', [
+                'title' => 'Policy update', 'body' => 'See attached memo.', 'audience' => 'all',
+                'documents' => [\Illuminate\Http\UploadedFile::fake()->create('memo.pdf', 20, 'application/pdf')],
+            ])->assertOk();
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/staff/engagement/announcements?audience=all&from={$today}&to={$today}")
+            ->assertOk()->assertJsonCount(1, 'data');
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/staff/engagement/announcements?from={$future}")
+            ->assertOk()->assertJsonCount(0, 'data');
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/staff/engagement/announcements?audience=branch')
+            ->assertOk()->assertJsonCount(0, 'data');
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/staff/engagement/announcements/summary')
+            ->assertOk()
+            ->assertJsonPath('data.total_announcements', 1)
+            ->assertJsonPath('data.total_all_staff', 1)
+            ->assertJsonPath('data.total_targeted', 0)
+            ->assertJsonPath('data.total_documents', 1);
+    }
+
     public function test_staff_details_and_documents_can_be_saved(): void
     {
         [$admin, $headers] = $this->boot();

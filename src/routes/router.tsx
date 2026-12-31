@@ -248,6 +248,9 @@ const CommentsManagementPage = lazy(() =>
 const StaffNotificationsPage = lazy(() =>
   import('@/pages/staff/staff-engagement-pages').then((m) => ({ default: m.StaffNotificationsPage })),
 )
+const AnnouncementsManagementPage = lazy(() =>
+  import('@/pages/staff/staff-engagement-pages').then((m) => ({ default: m.AnnouncementsManagementPage })),
+)
 const StaffSalesShiftsPage = lazy(() =>
   import('@/pages/staff/staff-operations-pages').then((m) => ({ default: m.StaffSalesShiftsPage })),
 )
@@ -548,6 +551,10 @@ export const router = createBrowserRouter([
               {
                 path: '/staff/tasks',
                 element: (<Page variant="cards"><TasksManagementPage /></Page>),
+              },
+              {
+                path: '/staff/announcements',
+                element: (<Page variant="cards"><AnnouncementsManagementPage /></Page>),
               },
               {
                 path: '/staff/queries',

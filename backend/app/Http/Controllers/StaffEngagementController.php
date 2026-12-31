@@ -51,29 +51,53 @@ class StaffEngagementController extends Controller
         }
     }
 
-    public function announcements(Request $request)
+    /** @return \Illuminate\Database\Eloquent\Builder<StaffAnnouncement> */
+    private function announcementScope(Request $request): \Illuminate\Database\Eloquent\Builder
     {
         $user = $request->user();
         $branchIds = $user->branch_ids ?? [];
+        $filters = $request->validate([
+            'audience' => ['nullable', 'in:all,branch,department'],
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
+        ]);
 
+        return StaffAnnouncement::query()
+            ->with('documents')
+            ->where('business_id', TenantContext::businessId())
+            ->where(function ($q) use ($user, $branchIds) {
+                $q->where('audience', 'all');
+                if ($user->department_id !== null) {
+                    $q->orWhere('audience', 'department')->where('department_id', $user->department_id);
+                }
+                foreach ($branchIds as $branchId) {
+                    $q->orWhere('audience', 'branch')->where('branch_id', $branchId);
+                }
+            })
+            ->when(! empty($filters['audience']), fn ($q) => $q->where('audience', $filters['audience']))
+            ->when(! empty($filters['from']), fn ($q) => $q->whereDate('created_at', '>=', $filters['from']))
+            ->when(! empty($filters['to']), fn ($q) => $q->whereDate('created_at', '<=', $filters['to']));
+    }
+
+    public function announcements(Request $request)
+    {
         return ApiResponse::success(
-            StaffAnnouncement::query()
-                ->with('documents')
-                ->where('business_id', TenantContext::businessId())
-                ->where(function ($q) use ($user, $branchIds) {
-                    $q->where('audience', 'all');
-                    if ($user->department_id !== null) {
-                        $q->orWhere('audience', 'department')->where('department_id', $user->department_id);
-                    }
-                    foreach ($branchIds as $branchId) {
-                        $q->orWhere('audience', 'branch')->where('branch_id', $branchId);
-                    }
-                })
-                ->orderByDesc('id')
-                ->get()
+            $this->announcementScope($request)->orderByDesc('id')->get()
                 ->map(fn (StaffAnnouncement $a) => $a->present())
                 ->all()
         );
+    }
+
+    public function announcementsSummary(Request $request)
+    {
+        $rows = $this->announcementScope($request)->get();
+
+        return ApiResponse::success([
+            'total_announcements' => $rows->count(),
+            'total_all_staff' => $rows->where('audience', 'all')->count(),
+            'total_targeted' => $rows->whereIn('audience', ['branch', 'department'])->count(),
+            'total_documents' => (int) $rows->sum(fn (StaffAnnouncement $a) => $a->documents->count()),
+        ]);
     }
 
     public function createAnnouncement(Request $request)

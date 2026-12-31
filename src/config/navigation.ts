@@ -32,6 +32,7 @@ import {
   MessageSquare,
   Shield,
   FolderOpen,
+  Megaphone,
   Zap,
   type LucideIcon,
 } from 'lucide-react'
@@ -104,6 +105,7 @@ export const navSections: NavSection[] = [
       { label: 'Leave Mgt', path: '/staff/leave', icon: CalendarDays, section: 'staff', permissions: ['staff.view', 'hr.view'] },
       { label: 'Salary Mgt', path: '/staff/salary', icon: Wallet, section: 'staff', permissions: ['staff.view', 'hr.view'] },
       { label: 'Tasks Mgt', path: '/staff/tasks', icon: ClipboardList, section: 'staff', permissions: ['staff.view', 'hr.view'] },
+      { label: 'Announcements', path: '/staff/announcements', icon: Megaphone, section: 'staff', permissions: ['staff.view', 'hr.view'] },
       { label: 'Query Mgt', path: '/staff/queries', icon: Shield, section: 'staff', permissions: ['staff.view', 'hr.view'] },
       { label: 'Comments Mgt', path: '/staff/comments', icon: MessageSquare, section: 'staff', permissions: ['staff.view', 'hr.view'] },
       { label: 'Notifications', path: '/staff/notifications', icon: Bell, section: 'staff', permissions: ['staff.view', 'hr.view', 'notifications.view'] },

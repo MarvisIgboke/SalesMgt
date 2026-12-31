@@ -101,6 +101,9 @@ export interface StaffEngagementItem {
   created_at?: string | null
   evidences?: Array<{ id: number; path: string; url?: string; original_name?: string | null }>
   audience?: string
+  branch_name?: string | null
+  department_name?: string | null
+  published_at?: string | null
   staff_count?: number
 }
 
@@ -304,7 +307,16 @@ export const staffApi = {
 
   revokeSession: (id: number) => http.delete<ApiEnvelope<null>>(`/staff/sessions/${id}`),
 
-  announcements: () => http.get<ApiEnvelope<StaffEngagementItem[]>>('/staff/engagement/announcements'),
+  announcements: (params?: { audience?: string; from?: string; to?: string }) =>
+    http.get<ApiEnvelope<StaffEngagementItem[]>>('/staff/engagement/announcements', { params }),
+
+  announcementsSummary: (params?: { audience?: string; from?: string; to?: string }) =>
+    http.get<ApiEnvelope<{
+      total_announcements: number
+      total_all_staff: number
+      total_targeted: number
+      total_documents: number
+    }>>('/staff/engagement/announcements/summary', { params }),
   createAnnouncement: (input: { title: string; body: string; audience: string; branch_id?: number; department_id?: number; documents?: File[] }) =>
     http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/announcements', toEngagementBody(input)),
 

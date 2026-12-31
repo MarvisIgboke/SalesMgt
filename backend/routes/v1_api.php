@@ -200,6 +200,7 @@ Route::delete('/staff/documents/{document}', [StaffDocumentController::class, 'd
 
 // Staff engagement: announcements, queries, tasks and comments.
 Route::get('/staff/engagement/announcements', [StaffEngagementController::class, 'announcements']);
+Route::get('/staff/engagement/announcements/summary', [StaffEngagementController::class, 'announcementsSummary']);
 Route::post('/staff/engagement/announcements', [StaffEngagementController::class, 'createAnnouncement']);
 Route::get('/staff/engagement/queries', [StaffEngagementController::class, 'queries']);
 Route::post('/staff/engagement/queries', [StaffEngagementController::class, 'createQuery']);
