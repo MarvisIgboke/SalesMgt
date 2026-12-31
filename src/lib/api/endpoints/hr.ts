@@ -120,6 +120,25 @@ export interface HrLeaveRequest {
   decision_note?: string | null
 }
 
+export interface HrPayrollSummary {
+  total_salary_paid: number
+  total_bonus: number
+  total_deductions: number
+  total_salary_count: number
+}
+
+export interface StaffSalaryAdjustment {
+  id: number
+  user_id: number
+  user_name?: string | null
+  month: string
+  type: 'bonus' | 'deduction'
+  label: string
+  amount: number
+  note?: string | null
+  created_at?: string | null
+}
+
 export interface HrPayrollRun {
   id: number
   reference: string
@@ -269,8 +288,20 @@ export const hrApi = {
 
   rejectLeave: (id: number, note?: string) => http.post<ApiEnvelope<HrLeaveRequest>>(`/hr/leave-requests/${id}/reject`, { note }),
 
-  payrollRuns: (params?: { page?: number; per_page?: number }) =>
+  payrollRuns: (params?: { month?: string; from?: string; to?: string; page?: number; per_page?: number }) =>
     http.get<Paginated<HrPayrollRun>>('/hr/payroll/runs', { params }),
+
+  payrollSummary: (params?: { user_id?: number; month?: string; from?: string; to?: string }) =>
+    http.get<ApiEnvelope<HrPayrollSummary>>('/hr/payroll/summary', { params }),
+
+  salaryAdjustments: (params?: { user_id?: number; month?: string }) =>
+    http.get<ApiEnvelope<StaffSalaryAdjustment[]>>('/hr/salary-adjustments', { params }),
+
+  createSalaryAdjustment: (input: {
+    user_id: number; month: string; type: 'bonus' | 'deduction'; label: string; amount: number; note?: string
+  }) => http.post<ApiEnvelope<StaffSalaryAdjustment>>('/hr/salary-adjustments', input),
+
+  deleteSalaryAdjustment: (id: number) => http.delete<ApiEnvelope<null>>(`/hr/salary-adjustments/${id}`),
 
   generatePayroll: (input: {
     month: string

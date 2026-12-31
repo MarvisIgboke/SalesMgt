@@ -15,6 +15,7 @@ use App\Models\HrPayrollLine;
 use App\Models\HrPayrollRun;
 use App\Models\HrProfile;
 use App\Models\Notification;
+use App\Models\StaffSalaryAdjustment;
 use App\Models\User;
 use App\Support\ReferenceGenerator;
 use App\Support\TenantContext;
@@ -431,7 +432,7 @@ class HrService
         $start = $monthDate->copy();
         $end = $monthDate->copy()->endOfMonth();
 
-        if (HrPayrollRun::query()->where('month', $monthDate->toDateString())->exists()) {
+        if (HrPayrollRun::query()->whereDate('month', $monthDate->toDateString())->exists()) {
             throw new ApiException('PAYROLL_EXISTS', 'A payroll run already exists for this month.', 422);
         }
 
@@ -446,13 +447,17 @@ class HrService
         $workingDays = max(1, $workingDays);
 
         $input = collect($lines)->keyBy('user_id');
+        $adjustments = StaffSalaryAdjustment::query()
+            ->whereDate('month', $monthDate->toDateString())
+            ->get()
+            ->groupBy('user_id');
         $staff = User::query()
             ->where('is_active', true)
             ->whereNotNull('business_id')
             ->get()
             ->map(fn (User $employee) => $this->ensureProfile($employee)->load('user'));
 
-        return DB::transaction(function () use ($user, $monthDate, $start, $end, $workingDays, $input, $staff, $notes) {
+        return DB::transaction(function () use ($user, $monthDate, $start, $end, $workingDays, $input, $staff, $notes, $adjustments) {
             $run = HrPayrollRun::create([
                 'business_id' => TenantContext::businessId(),
                 'month' => $monthDate->toDateString(),
@@ -496,11 +501,23 @@ class HrService
                 $hourlyRate = round($basic / ($workingDays * 8), 2);
                 $overtimeAmount = round($overtimeHours * $hourlyRate * 1.5, 2);
                 $bonus = round((float) ($lineInput['bonus'] ?? 0), 2);
+                $staffAdjustments = $adjustments->get($employee->id, collect());
 
                 $deductions = collect($lineInput['deductions'] ?? [])
                     ->map(fn ($row) => ['label' => (string) ($row['label'] ?? 'Deduction'), 'amount' => round((float) ($row['amount'] ?? 0), 2)])
                     ->filter(fn ($row) => $row['amount'] > 0)
                     ->values()->all();
+
+                foreach ($staffAdjustments as $adjustment) {
+                    if ($adjustment->type === 'bonus') {
+                        $bonus = round($bonus + (float) $adjustment->amount, 2);
+                    } elseif ($adjustment->type === 'deduction') {
+                        $deductions[] = [
+                            'label' => $adjustment->label,
+                            'amount' => round((float) $adjustment->amount, 2),
+                        ];
+                    }
+                }
 
                 if ($unpaidLeave > 0) {
                     $deductions[] = [
@@ -620,9 +637,74 @@ class HrService
         });
     }
 
-    public function payrollRuns(int $perPage = 15): LengthAwarePaginator
+    public function payrollRuns(array $filters = [], int $perPage = 15): LengthAwarePaginator
     {
-        return HrPayrollRun::query()->with('generator')->orderByDesc('month')->orderByDesc('id')->paginate($perPage);
+        return HrPayrollRun::query()
+            ->with('generator')
+            ->when(! empty($filters['month']), fn ($q) => $q->whereDate('month', Carbon::parse($filters['month'].'-01')->toDateString()))
+            ->when(empty($filters['month']) && ! empty($filters['from']), fn ($q) => $q->whereDate('month', '>=', Carbon::parse($filters['from'])->startOfMonth()->toDateString()))
+            ->when(empty($filters['month']) && ! empty($filters['to']), fn ($q) => $q->whereDate('month', '<=', Carbon::parse($filters['to'])->endOfMonth()->toDateString()))
+            ->orderByDesc('month')->orderByDesc('id')->paginate($perPage);
+    }
+
+    /** @param array<string, mixed> $filters
+     *  @return array<string, float|int>
+     */
+    public function payrollSummary(array $filters): array
+    {
+        $lines = HrPayrollLine::query()
+            ->with('run')
+            ->when(! empty($filters['user_id']), fn ($q) => $q->where('user_id', (int) $filters['user_id']))
+            ->when(! empty($filters['month']), fn ($q) => $q->whereHas('run', fn ($r) => $r->whereDate('month', Carbon::parse($filters['month'].'-01')->toDateString())))
+            ->when(empty($filters['month']) && ! empty($filters['from']), fn ($q) => $q->whereHas('run', fn ($r) => $r->whereDate('month', '>=', Carbon::parse($filters['from'])->startOfMonth()->toDateString())))
+            ->when(empty($filters['month']) && ! empty($filters['to']), fn ($q) => $q->whereHas('run', fn ($r) => $r->whereDate('month', '<=', Carbon::parse($filters['to'])->endOfMonth()->toDateString())))
+            ->get();
+
+        return [
+            'total_salary_paid' => round((float) $lines->where('run.status', 'approved')->sum('net'), 2),
+            'total_bonus' => round((float) $lines->sum('bonus'), 2),
+            'total_deductions' => round((float) $lines->sum('total_deductions'), 2),
+            'total_salary_count' => (int) $lines->count(),
+        ];
+    }
+
+    /** @return \Illuminate\Support\Collection<int, StaffSalaryAdjustment> */
+    public function salaryAdjustments(array $filters = []): \Illuminate\Support\Collection
+    {
+        return StaffSalaryAdjustment::query()
+            ->with('user')
+            ->when(! empty($filters['user_id']), fn ($q) => $q->where('user_id', (int) $filters['user_id']))
+            ->when(! empty($filters['month']), fn ($q) => $q->whereDate('month', Carbon::parse($filters['month'].'-01')->toDateString()))
+            ->orderByDesc('month')->orderByDesc('id')
+            ->get();
+    }
+
+    /** @param array<string, mixed> $data */
+    public function storeSalaryAdjustment(User $actor, array $data): StaffSalaryAdjustment
+    {
+        return DB::transaction(function () use ($actor, $data) {
+            $adjustment = StaffSalaryAdjustment::create([
+                'business_id' => TenantContext::businessId(),
+                'user_id' => (int) $data['user_id'],
+                'month' => Carbon::parse($data['month'].'-01')->toDateString(),
+                'type' => $data['type'],
+                'label' => $data['label'],
+                'amount' => round((float) $data['amount'], 2),
+                'note' => $data['note'] ?? null,
+                'created_by' => $actor->id,
+            ]);
+            AuditLog::record('hr.salary_adjustment_created', 'staff_salary_adjustment', (int) $adjustment->id, [
+                'user_id' => $adjustment->user_id, 'type' => $adjustment->type, 'amount' => $adjustment->amount,
+            ]);
+
+            return $adjustment;
+        });
+    }
+
+    public function deleteSalaryAdjustment(StaffSalaryAdjustment $adjustment): void
+    {
+        $adjustment->delete();
+        AuditLog::record('hr.salary_adjustment_deleted', 'staff_salary_adjustment', (int) $adjustment->id, []);
     }
 
     public function payslip(HrPayrollLine $line): array

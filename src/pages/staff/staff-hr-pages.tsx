@@ -21,6 +21,7 @@ import { staffApi } from '@/lib/api/endpoints/staff'
 import { usePermissions } from '@/lib/use-permissions'
 import { captureGps } from '@/lib/gps'
 import { downloadPayslipImage, downloadPayslipPdf } from '@/features/hr/payslip-document'
+import { PayrollDetailsModal, PayslipDetailsModal, SalaryAdjustmentModal } from '@/features/hr/salary-modals'
 import { ApiError } from '@/lib/api/errors'
 import { cn, formatCurrency, formatDate, formatNumber } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
@@ -503,97 +504,282 @@ export function LeaveManagementPage() {
 
 export function SalaryManagementPage() {
   const analytics = useStaffAnalytics()
-  const navigate = useNavigate()
-  const runs = analytics.payroll.data?.data ?? []
+  const queryClient = useQueryClient()
+  const { can } = usePermissions()
+  const currentMonth = () => new Date().toISOString().slice(0, 7)
+  const [month, setMonth] = useState(currentMonth)
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [staffFilter, setStaffFilter] = useState('')
+  const [adjustmentOpen, setAdjustmentOpen] = useState(false)
+  const [payrollModalOpen, setPayrollModalOpen] = useState(false)
+  const [payrollMonth, setPayrollMonth] = useState(currentMonth)
+  const [payrollNotes, setPayrollNotes] = useState('')
+  const [selectedRunId, setSelectedRunId] = useState<number | null>(null)
+  const [selectedLineId, setSelectedLineId] = useState<number | null>(null)
+
+  const params = {
+    month: month || undefined,
+    from: month ? undefined : from || undefined,
+    to: month ? undefined : to || undefined,
+    user_id: staffFilter ? Number(staffFilter) : undefined,
+  }
+  const summary = useQuery({
+    queryKey: ['hr', 'payroll', 'summary', month, from, to, staffFilter],
+    queryFn: () => hrApi.payrollSummary(params),
+    placeholderData: (prev) => prev,
+  })
+  const runsQuery = useQuery({
+    queryKey: ['hr', 'payroll', 'runs', month, from, to],
+    queryFn: () => hrApi.payrollRuns({ ...params, per_page: 100 }),
+    placeholderData: (prev) => prev,
+  })
+  const runs = runsQuery.data?.data ?? []
   const runDetails = useQueries({
     queries: runs.map((run) => ({ queryKey: ['hr', 'payroll', 'run', run.id], queryFn: () => hrApi.payrollRun(run.id) })),
   })
-  const lines = runDetails.flatMap((q) => q.data?.data.lines ?? []) as HrPayrollLine[]
+  const lines = (runDetails.flatMap((q) => q.data?.data.lines ?? []) as HrPayrollLine[])
+    .filter((l) => !staffFilter || l.user_id === Number(staffFilter))
+  const adjustmentsQuery = useQuery({
+    queryKey: ['hr', 'salary-adjustments', month, staffFilter],
+    queryFn: () => hrApi.salaryAdjustments({ month: month || undefined, user_id: params.user_id }),
+  })
+  const directory = useQuery({
+    queryKey: ['staff', 'directory'],
+    queryFn: () => staffApi.list({ per_page: 100 }),
+    enabled: can('staff.view'),
+  })
+  const staffOptions = (directory.data?.data ?? []).map((m) => ({ id: m.id, name: m.name }))
 
+  const reload = () => void queryClient.invalidateQueries({ queryKey: ['hr'] })
+  const generate = useMutation({
+    mutationFn: () => hrApi.generatePayroll({ month: payrollMonth, notes: payrollNotes.trim() || undefined }),
+    onSuccess: () => {
+      toast.success('Payroll generated — verify and obtain finance approval before posting to accounting')
+      setPayrollModalOpen(false); setPayrollNotes(''); reload()
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not generate payroll'),
+  })
+  const removeAdjustment = useMutation({
+    mutationFn: (id: number) => hrApi.deleteSalaryAdjustment(id),
+    onSuccess: () => { toast.success('Salary adjustment removed'); reload() },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not remove adjustment'),
+  })
   const exportPayslip = async (lineId: number) => {
-    try {
-      const slip = await hrApi.payslip(lineId)
-      downloadPayslipPdf(slip.data)
-      toast.success('Payslip PDF downloaded')
-    } catch { toast.error('Could not export payslip') }
+    try { downloadPayslipPdf((await hrApi.payslip(lineId)).data); toast.success('Payslip PDF downloaded') }
+    catch { toast.error('Could not export payslip') }
   }
   const exportPayslipImage = async (lineId: number) => {
-    try {
-      const slip = await hrApi.payslip(lineId)
-      await downloadPayslipImage(slip.data)
-      toast.success('Payslip image downloaded')
-    } catch { toast.error('Could not export payslip image') }
+    try { await downloadPayslipImage((await hrApi.payslip(lineId)).data); toast.success('Payslip image downloaded') }
+    catch { toast.error('Could not export payslip image') }
   }
 
+  const stats = summary.data?.data
+  const salaryRibbon = [
+    { label: 'Total Salary Paid', value: formatCurrency(stats?.total_salary_paid ?? 0), hint: 'Net paid after finance approval', icon: CheckCircle2, tone: 'text-success' },
+    { label: 'Total Bonus', value: formatCurrency(stats?.total_bonus ?? 0), hint: 'Bonuses in selected range', icon: Plus, tone: 'text-primary' },
+    { label: 'Total Deductions', value: formatCurrency(stats?.total_deductions ?? 0), hint: 'Deductions in selected range', icon: XCircle, tone: 'text-destructive' },
+    { label: 'Total Salary Count', value: formatNumber(stats?.total_salary_count ?? 0), hint: 'Payslips in selected range', icon: ClipboardCheck, tone: 'text-info' },
+  ]
+  const adjustments = adjustmentsQuery.data?.data ?? []
+
   return (
+    <>
     <StaffPageShell
       title="Salary Management"
-      description="Payroll runs, basic pay, overtime, bonuses, deductions and printable payslips."
+      description="Payroll runs, bonuses, deductions and standard printable payslips."
       ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
+      ribbonOverride={
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          {salaryRibbon.map((card) => (
+            <div key={card.label} className="rounded-2xl border border-border bg-surface-elevated p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{card.label}</span>
+                <card.icon className={cn('h-4 w-4', card.tone)} />
+              </div>
+              <p className={cn('mt-2 truncate font-mono text-xl font-bold', card.tone)}>
+                {summary.isLoading ? '—' : card.value}
+              </p>
+              <p className="mt-1 truncate font-mono text-[9px] text-muted-foreground">{card.hint}</p>
+            </div>
+          ))}
+        </div>
+      }
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          {can('hr.payroll.run') && (
+            <Button size="sm" variant="outline" onClick={() => setAdjustmentOpen(true)}><Plus className="h-3.5 w-3.5" /> Bonus / Deduction</Button>
+          )}
+          {can('hr.payroll.run') && (
+            <Button size="sm" onClick={() => { setPayrollMonth(month || currentMonth()); setPayrollModalOpen(true) }}>
+              <Clock4 className="h-3.5 w-3.5" /> Run payroll
+            </Button>
+          )}
+        </div>
+      }
     >
       {({ viewMode, setViewMode }) => (
         <>
+          <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-border/70 bg-surface-elevated p-4">
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Month</span>
+              <Input type="month" value={month} onChange={(e) => { setMonth(e.target.value); setFrom(''); setTo('') }} className="h-9 w-40 text-xs" />
+            </div>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">From</span>
+              <Input type="date" value={from} disabled={!!month} onChange={(e) => setFrom(e.target.value)} className="h-9 w-40 text-xs disabled:opacity-50" />
+            </div>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">To</span>
+              <Input type="date" value={to} disabled={!!month} onChange={(e) => setTo(e.target.value)} className="h-9 w-40 text-xs disabled:opacity-50" />
+            </div>
+            {can('staff.view') && (
+              <div className="grid min-w-52 flex-1 gap-1">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Staff</span>
+                <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-xs">
+                  <option value="">All staff</option>
+                  {staffOptions.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+              </div>
+            )}
+            <Button variant="outline" size="sm" onClick={() => { setMonth(currentMonth()); setFrom(''); setTo(''); setStaffFilter('') }}>This month</Button>
+          </div>
+
           <StaffDataPanel
             title="Payroll Runs"
             subtitle={`${formatNumber(runs.length)} runs · net ${formatCurrency(runs.reduce((s, r) => s + Number(r.total_net ?? 0), 0))}`}
             rows={runs}
             columns={[
-              { key: 'ref', label: 'Reference', render: (r) => <span className="font-mono text-xs font-bold text-primary">{r.reference}</span> },
-              { key: 'month', label: 'Month', render: (r) => r.month ?? '—' },
+              { key: 'ref', label: 'Reference', render: (r) => (
+                <button type="button" onClick={() => setSelectedRunId(r.id)} className="font-mono text-xs font-bold text-primary hover:underline">{r.reference}</button>
+              ) },
+              { key: 'month', label: 'Month', render: (r) => r.month ? formatDate(r.month) : '—' },
               { key: 'staff', label: 'Staff', align: 'right', render: (r) => formatNumber(r.staff_count) },
               { key: 'gross', label: 'Gross', align: 'right', render: (r) => formatCurrency(r.total_gross) },
               { key: 'deductions', label: 'Deductions', align: 'right', render: (r) => formatCurrency(r.total_deductions) },
               { key: 'net', label: 'Net', align: 'right', render: (r) => <span className="font-bold text-primary">{formatCurrency(r.total_net)}</span> },
               { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+              { key: 'actions', label: 'Details', align: 'right', render: (r) => (
+                <Button variant="ghost" size="sm" onClick={() => setSelectedRunId(r.id)}>View</Button>
+              ) },
             ]}
-            cardTitle={(r) => <span className="font-mono text-xs font-bold text-primary">{r.reference}</span>}
-            cardSubtitle={(r) => r.month ?? undefined}
+            cardTitle={(r) => (
+              <button type="button" onClick={() => setSelectedRunId(r.id)} className="font-mono text-xs font-bold text-primary hover:underline">{r.reference}</button>
+            )}
+            cardSubtitle={(r) => r.month ? formatDate(r.month) : undefined}
             cardMeta={(r) => <span className="font-mono text-sm font-bold text-primary">{formatCurrency(r.total_net)}</span>}
             cardFields={(r) => [
               { label: 'Gross', value: formatCurrency(r.total_gross) },
               { label: 'Deductions', value: formatCurrency(r.total_deductions) },
               { label: 'Staff', value: formatNumber(r.staff_count) },
             ]}
+            cardActions={(r) => <Button variant="ghost" size="sm" onClick={() => setSelectedRunId(r.id)}>Details</Button>}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
-            loading={analytics.payroll.isLoading}
+            loading={runsQuery.isLoading}
           />
 
           <StaffDataPanel
-            title="Payslips, Bonus & Deductions"
-            subtitle="Per-staff earnings and deduction breakdown"
+            title="Payslips"
+            subtitle="Per-staff earnings and deductions — click a staff member to view their standard payslip"
             rows={lines}
             columns={[
-              { key: 'staff', label: 'Staff', render: (r) => r.employee_name ?? '—' },
+              { key: 'staff', label: 'Staff', render: (r) => (
+                <button type="button" onClick={() => setSelectedLineId(r.id)} className="font-medium text-primary hover:underline">{r.employee_name ?? 'Staff'}</button>
+              ) },
               { key: 'basic', label: 'Basic', align: 'right', render: (r) => formatCurrency(r.basic) },
               { key: 'bonus', label: 'Bonus', align: 'right', render: (r) => <span className="text-success">{formatCurrency(r.bonus)}</span> },
               { key: 'deductions', label: 'Deductions', align: 'right', render: (r) => <span className="text-destructive">-{formatCurrency(r.total_deductions)}</span> },
               { key: 'net', label: 'Net pay', align: 'right', render: (r) => <span className="font-bold text-primary">{formatCurrency(r.net)}</span> },
               { key: 'actions', label: 'Payslip', align: 'right', render: (r) => (
                 <div className="flex justify-end gap-1">
+                  <Button variant="ghost" size="sm" onClick={() => setSelectedLineId(r.id)}>View</Button>
                   <Button variant="ghost" size="sm" onClick={() => void exportPayslip(r.id)}><Download className="h-3.5 w-3.5" /> PDF</Button>
                   <Button variant="ghost" size="sm" onClick={() => void exportPayslipImage(r.id)}><FileImage className="h-3.5 w-3.5" /> Image</Button>
                 </div>
               ) },
             ]}
-            cardTitle={(r) => r.employee_name ?? 'Staff'}
+            cardTitle={(r) => (
+              <button type="button" onClick={() => setSelectedLineId(r.id)} className="font-semibold text-primary hover:underline">{r.employee_name ?? 'Staff'}</button>
+            )}
             cardMeta={(r) => <span className="font-mono text-sm font-bold text-primary">{formatCurrency(r.net)}</span>}
             cardFields={(r) => [
               { label: 'Basic', value: formatCurrency(r.basic) },
               { label: 'Bonus', value: formatCurrency(r.bonus), tone: 'text-success' },
               { label: 'Deductions', value: r.deductions.map((d) => `${d.label}: ${formatCurrency(d.amount)}`).join(', ') || '—', tone: 'text-destructive' },
             ]}
-            cardActions={(r) => (
-              <div className="flex gap-1">
-                <Button variant="ghost" size="sm" onClick={() => navigate(`/staff/${r.user_id}`)}>Profile</Button>
-                <Button variant="ghost" size="sm" onClick={() => void exportPayslip(r.id)}>Payslip</Button>
-              </div>
-            )}
+            cardActions={(r) => <Button variant="ghost" size="sm" onClick={() => setSelectedLineId(r.id)}>Payslip</Button>}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={runDetails.some((q) => q.isLoading)}
             emptyTitle="No payslips yet"
           />
+
+          <StaffDataPanel
+            title="Bonus & Deduction Entries"
+            subtitle="Recorded staff adjustments applied when payroll is generated"
+            rows={adjustments}
+            columns={[
+              { key: 'staff', label: 'Staff', render: (a) => a.user_name ?? '—' },
+              { key: 'month', label: 'Month', render: (a) => a.month ?? '—' },
+              { key: 'type', label: 'Type', render: (a) => <Badge variant={a.type === 'bonus' ? 'success' : 'destructive'}>{a.type}</Badge> },
+              { key: 'label', label: 'Label', render: (a) => a.label },
+              { key: 'amount', label: 'Amount', align: 'right', render: (a) => formatCurrency(a.amount) },
+              { key: 'actions', label: 'Actions', align: 'right', render: (a) => can('hr.payroll.run') ? (
+                <Button variant="ghost" size="sm" disabled={removeAdjustment.isPending} onClick={() => removeAdjustment.mutate(a.id)}>Remove</Button>
+              ) : '—' },
+            ]}
+            cardTitle={(a) => a.user_name ?? 'Staff'}
+            cardSubtitle={(a) => `${a.type} · ${a.month ?? ''}`}
+            cardMeta={(a) => <span className="font-mono text-sm font-bold">{formatCurrency(a.amount)}</span>}
+            cardFields={(a) => [{ label: 'Label', value: a.label }, ...(a.note ? [{ label: 'Note', value: a.note }] : [])]}
+            cardActions={(a) => can('hr.payroll.run') ? (
+              <Button variant="ghost" size="sm" disabled={removeAdjustment.isPending} onClick={() => removeAdjustment.mutate(a.id)}>Remove</Button>
+            ) : undefined}
+            viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
+            loading={adjustmentsQuery.isLoading}
+            emptyTitle="No bonus or deduction entries"
+          />
         </>
       )}
     </StaffPageShell>
+
+    <PayrollDetailsModal
+      runId={selectedRunId}
+      onClose={() => setSelectedRunId(null)}
+      onOpenPayslip={(lineId) => { setSelectedRunId(null); setSelectedLineId(lineId) }}
+    />
+    <PayslipDetailsModal lineId={selectedLineId} onClose={() => setSelectedLineId(null)} />
+    <SalaryAdjustmentModal
+      open={adjustmentOpen}
+      onClose={() => setAdjustmentOpen(false)}
+      defaultMonth={month || currentMonth()}
+      staffOptions={staffOptions}
+      onSaved={reload}
+    />
+
+    <Dialog open={payrollModalOpen} onOpenChange={setPayrollModalOpen}>
+      <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Execute payroll</DialogTitle>
+          <DialogDescription>Generate a monthly payroll run. Finance approval is required before it posts to Accounting Core.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 py-2">
+          <div className="grid gap-1">
+            <span className="font-mono text-[9px] uppercase text-muted-foreground">Month</span>
+            <Input type="month" value={payrollMonth} onChange={(e) => setPayrollMonth(e.target.value)} />
+          </div>
+          <div className="grid gap-1">
+            <span className="font-mono text-[9px] uppercase text-muted-foreground">Notes (optional)</span>
+            <Textarea value={payrollNotes} onChange={(e) => setPayrollNotes(e.target.value)} placeholder="Optional payroll notes" rows={3} />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" size="sm" onClick={() => setPayrollModalOpen(false)}>Cancel</Button>
+            <Button size="sm" disabled={!payrollMonth || generate.isPending} onClick={() => generate.mutate()}>
+              Generate payroll
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+    </>
   )
 }

@@ -172,9 +172,13 @@ class HrModuleTest extends TestCase
             (float) $line['net'],
         );
 
+        $finance = User::query()->where('email', 'owner@demo.local')->firstOrFail();
         $this->actingAs($hr, 'sanctum')->withHeaders($headers)
             ->postJson("/api/v1/hr/payroll/runs/{$run['id']}/verify")->assertOk();
+        // HR officer cannot approve payroll; finance approval is required before accounting postings.
         $this->actingAs($hr, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/hr/payroll/runs/{$run['id']}/approve")->assertStatus(403);
+        $this->actingAs($finance, 'sanctum')->withHeaders($headers)
             ->postJson("/api/v1/hr/payroll/runs/{$run['id']}/approve")
             ->assertOk()->assertJsonPath('data.status', 'approved');
 

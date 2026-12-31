@@ -344,9 +344,48 @@ class HrController extends Controller
         $this->authorize($request, 'hr.view');
 
         return ApiResponse::paginator(
-            $this->hr->payrollRuns((int) $request->query('per_page', 15)),
+            $this->hr->payrollRuns($request->only(['month', 'from', 'to']), (int) $request->query('per_page', 15)),
             map: fn (HrPayrollRun $run) => $run->present(),
         );
+    }
+
+    public function payrollSummary(Request $request)
+    {
+        $this->authorize($request, 'hr.view');
+
+        return ApiResponse::success($this->hr->payrollSummary($request->only(['user_id', 'month', 'from', 'to'])));
+    }
+
+    public function salaryAdjustments(Request $request)
+    {
+        $this->authorize($request, 'hr.view');
+
+        return ApiResponse::success(
+            $this->hr->salaryAdjustments($request->only(['user_id', 'month']))->map(fn ($a) => $a->present())->all()
+        );
+    }
+
+    public function storeSalaryAdjustment(Request $request)
+    {
+        $this->authorize($request, 'hr.payroll.run');
+        $data = $request->validate([
+            'user_id' => ['required', 'integer', 'exists:users,id'],
+            'month' => ['required', 'date_format:Y-m'],
+            'type' => ['required', 'in:bonus,deduction'],
+            'label' => ['required', 'string', 'max:80'],
+            'amount' => ['required', 'numeric', 'min:0.01', 'max:100000000'],
+            'note' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        return ApiResponse::success($this->hr->storeSalaryAdjustment($request->user(), $data)->present(), 'Salary adjustment saved.');
+    }
+
+    public function deleteSalaryAdjustment(Request $request, int $adjustment)
+    {
+        $this->authorize($request, 'hr.payroll.run');
+        $this->hr->deleteSalaryAdjustment(\App\Models\StaffSalaryAdjustment::query()->findOrFail($adjustment));
+
+        return ApiResponse::success(null, 'Salary adjustment removed.');
     }
 
     public function generatePayroll(Request $request)
@@ -390,11 +429,12 @@ class HrController extends Controller
 
     public function approvePayroll(Request $request, int $run)
     {
-        $this->authorize($request, 'hr.payroll.approve');
+        // Finance must approve before a payroll run affects the accounting core.
+        abort_unless($request->user()->can('finance.payment_approve'), 403);
 
         return ApiResponse::success(
             $this->hr->approvePayroll($request->user(), HrPayrollRun::query()->findOrFail($run))->present(),
-            'Payroll approved and salary expenses posted.',
+            'Payroll approved by finance and salary expenses posted.',
         );
     }
 
@@ -412,7 +452,7 @@ class HrController extends Controller
         $month = (string) $request->query('month', now()->format('Y-m'));
         $line = HrPayrollLine::query()
             ->where('user_id', $user)
-            ->whereHas('run', fn ($q) => $q->where('month', $month.'-01'))
+            ->whereHas('run', fn ($q) => $q->whereDate('month', $month.'-01'))
             ->firstOrFail();
 
         return ApiResponse::success($this->hr->payslip($line));
