@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCheck, CheckCircle2, ClipboardList, Clock3, Eye, FileSpreadsheet, FileText, Plus, Printer, Users, X } from 'lucide-react'
+import { AlertTriangle, Bell, CheckCheck, CheckCircle2, ClipboardList, Clock3, Eye, FileSpreadsheet, FileText, Inbox, MailOpen, Plus, Printer, Users, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CardActions } from '@/components/common/card-actions'
 import { Textarea } from '@/components/ui/textarea'
@@ -1026,22 +1026,47 @@ export function StaffNotificationsPage() {
   const queryClient = useQueryClient()
   const analytics = useStaffAnalytics()
   const notifications = useQuery({ queryKey: ['notifications', 'all'], queryFn: () => notificationsApi.list({ per_page: 100 }) })
+  const summary = useQuery({ queryKey: ['notifications', 'summary'], queryFn: () => notificationsApi.summary(), placeholderData: (prev) => prev })
+  const reload = () => void queryClient.invalidateQueries({ queryKey: ['notifications'] })
 
   const markRead = useMutation({
     mutationFn: (id: number) => notificationsApi.markRead(id),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+    onSuccess: reload,
   })
   const markAll = useMutation({
     mutationFn: () => notificationsApi.markAllRead(),
-    onSuccess: () => { toast.success('All notifications marked read'); void queryClient.invalidateQueries({ queryKey: ['notifications'] }) },
+    onSuccess: () => { toast.success('All notifications marked read'); reload() },
   })
 
+  const stats = summary.data?.data
+  const notificationRibbon = [
+    { label: 'Total Notifications', value: formatNumber(stats?.total ?? 0), hint: 'All notifications', icon: Bell, tone: 'text-primary' },
+    { label: 'Total Unread', value: formatNumber(stats?.unread ?? 0), hint: 'Awaiting attention', icon: Inbox, tone: 'text-warning' },
+    { label: 'Total Read', value: formatNumber(stats?.read ?? 0), hint: `${formatNumber(stats?.read_rate_pct ?? 0)}% read rate`, icon: MailOpen, tone: 'text-success' },
+    { label: 'Action Required', value: formatNumber(stats?.action_required ?? 0), hint: 'Unread critical & warning', icon: AlertTriangle, tone: 'text-destructive' },
+  ]
   const rows = notifications.data?.data ?? []
   return (
     <StaffPageShell
       title="Notifications"
       description="System and staff notifications across the business."
       ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
+      ribbonOverride={
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          {notificationRibbon.map((card) => (
+            <div key={card.label} className="rounded-2xl border border-border bg-surface-elevated p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{card.label}</span>
+                <card.icon className={cn('h-4 w-4', card.tone)} />
+              </div>
+              <p className={cn('mt-2 font-mono text-xl font-bold', card.tone)}>
+                {summary.isLoading ? '—' : card.value}
+              </p>
+              <p className="mt-1 truncate font-mono text-[9px] text-muted-foreground">{card.hint}</p>
+            </div>
+          ))}
+        </div>
+      }
       actions={<Button size="sm" variant="outline" disabled={markAll.isPending} onClick={() => markAll.mutate()}><CheckCheck className="h-3.5 w-3.5" /> Mark all read</Button>}
     >
       {({ viewMode, setViewMode }) => (
