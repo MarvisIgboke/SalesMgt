@@ -10,6 +10,8 @@ import { Badge } from '@/components/ui/badge'
 import { StatusBadge } from '@/components/common/status-badge'
 import { StaffPageShell } from '@/features/staff/staff-page-shell'
 import { StaffDataPanel } from '@/features/staff/staff-data-panel'
+import { Pagination } from '@/components/common/pagination'
+import { usePagedRows } from '@/features/staff/use-paged-rows'
 import { EngagementDocumentPicker, EngagementDocumentList } from '@/features/staff/engagement-document-picker'
 import { exportEngagementExcel, exportEngagementPdf, printEngagementReport, type EngagementExportConfig } from '@/features/staff/engagement-export'
 import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
@@ -87,6 +89,7 @@ export function TasksManagementPage() {
   })
 
   const rows = tasks.data?.data ?? []
+  const { page, lastPage, pagedRows, onPageChange } = usePagedRows(rows)
   const submitTaskRow = rows.find((r) => r.id === submitTaskId)
   const detailRow = rows.find((r) => r.id === detailTaskId)
   const completedCount = rows.filter((r) => ['accepted', 'completed'].includes(r.status ?? '')).length
@@ -203,7 +206,7 @@ export function TasksManagementPage() {
           <StaffDataPanel
             title="Staff Tasks"
             subtitle={`${rows.length} tasks · ${openCount} open`}
-            rows={rows}
+            rows={pagedRows}
             columns={[
               { key: 'title', label: 'Task', render: (r) => (
                 <button type="button" onClick={() => setDetailTaskId(r.id)} className="text-left font-semibold text-primary hover:underline">
@@ -238,6 +241,7 @@ export function TasksManagementPage() {
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={tasks.isLoading}
           />
+          <Pagination page={page} lastPage={lastPage} total={rows.length} totalLabel="tasks" onPageChange={onPageChange} />
         </>
       )}
       </StaffPageShell>
@@ -471,6 +475,7 @@ export function QueryManagementPage() {
   })
 
   const rows = queries.data?.data ?? []
+  const { page, lastPage, pagedRows, onPageChange } = usePagedRows(rows)
   const detailRow = rows.find((r) => r.id === detailId)
   const openCount = rows.filter((r) => (r.status ?? 'open') === 'open').length
   const resolvedCount = rows.length - openCount
@@ -568,7 +573,7 @@ export function QueryManagementPage() {
           <StaffDataPanel
             title="Staff Queries"
             subtitle={`${rows.length} queries · ${openCount} open`}
-            rows={rows}
+            rows={pagedRows}
             columns={[
               { key: 'title', label: 'Subject', render: (r) => (
                 <button type="button" onClick={() => setDetailId(r.id)} className="text-left font-semibold text-primary hover:underline">{r.title ?? 'Query'}</button>
@@ -596,6 +601,7 @@ export function QueryManagementPage() {
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={queries.isLoading}
           />
+          <Pagination page={page} lastPage={lastPage} total={rows.length} totalLabel="queries" onPageChange={onPageChange} />
         </>
       )}
     </StaffPageShell>
@@ -762,6 +768,7 @@ export function CommentsManagementPage() {
   })
 
   const rows = comments.data?.data ?? []
+  const { page, lastPage, pagedRows, onPageChange } = usePagedRows(rows)
   const detailRow = rows.find((r) => r.id === detailId)
   const openCount = rows.filter((r) => (r.status ?? 'open') === 'open').length
   const acknowledgedCount = rows.length - openCount
@@ -870,7 +877,7 @@ export function CommentsManagementPage() {
           <StaffDataPanel
             title="Staff Comments"
             subtitle={`${rows.length} comments · ${openCount} open`}
-            rows={rows}
+            rows={pagedRows}
             columns={[
               { key: 'title', label: 'Title', render: (r) => (
                 <button type="button" onClick={() => setDetailId(r.id)} className="text-left font-semibold text-primary hover:underline">{r.title ?? r.body ?? 'Comment'}</button>
@@ -901,6 +908,7 @@ export function CommentsManagementPage() {
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={comments.isLoading}
           />
+          <Pagination page={page} lastPage={lastPage} total={rows.length} totalLabel="comments" onPageChange={onPageChange} />
         </>
       )}
     </StaffPageShell>
@@ -1046,6 +1054,7 @@ export function StaffNotificationsPage() {
     { label: 'Action Required', value: formatNumber(stats?.action_required ?? 0), hint: 'Unread critical & warning', icon: AlertTriangle, tone: 'text-destructive' },
   ]
   const rows = notifications.data?.data ?? []
+  const { page, lastPage, pagedRows, onPageChange } = usePagedRows(rows)
   return (
     <StaffPageShell
       title="Notifications"
@@ -1070,10 +1079,11 @@ export function StaffNotificationsPage() {
       actions={<Button size="sm" variant="outline" disabled={markAll.isPending} onClick={() => markAll.mutate()}><CheckCheck className="h-3.5 w-3.5" /> Mark all read</Button>}
     >
       {({ viewMode, setViewMode }) => (
+        <>
         <StaffDataPanel
           title="Notifications"
           subtitle={`${rows.filter((r) => !r.is_read).length} unread of ${rows.length}`}
-          rows={rows}
+          rows={pagedRows}
           columns={[
             { key: 'title', label: 'Title', render: (r) => r.title },
             { key: 'category', label: 'Category', render: (r) => <Badge variant="outline">{r.category}</Badge> },
@@ -1090,6 +1100,8 @@ export function StaffNotificationsPage() {
           viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
           loading={notifications.isLoading}
         />
+        <Pagination page={page} lastPage={lastPage} total={rows.length} totalLabel="notifications" onPageChange={onPageChange} />
+        </>
       )}
     </StaffPageShell>
   )

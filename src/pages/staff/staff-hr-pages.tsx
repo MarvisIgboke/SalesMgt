@@ -11,6 +11,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { StatusBadge } from '@/components/common/status-badge'
 import { StaffPageShell } from '@/features/staff/staff-page-shell'
 import { StaffDataPanel } from '@/features/staff/staff-data-panel'
+import { Pagination } from '@/components/common/pagination'
+import { usePagedRows } from '@/features/staff/use-paged-rows'
 import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
 import { hrApi, type HrPayrollLine } from '@/lib/api/endpoints/hr'
 import { attendanceTimePlanApi } from '@/lib/api/endpoints/attendance-time-plans'
@@ -82,6 +84,7 @@ export function AttendanceManagementPage() {
     onError: (err) => toast.error(err instanceof ApiError || err instanceof Error ? err.message : 'Could not clock out'),
   })
   const rows = attendance.data?.data ?? []
+  const { page, lastPage, pagedRows, onPageChange } = usePagedRows(rows)
   const exportFilters = {
     from,
     to,
@@ -182,7 +185,7 @@ export function AttendanceManagementPage() {
           <StaffDataPanel
             title="Attendance Records"
             subtitle={`${formatNumber(stats?.total_records ?? rows.length)} records · total ${formatNumber(stats?.total_duty_hours ?? 0)} hours`}
-            rows={rows}
+            rows={pagedRows}
             columns={[
               { key: 'staff', label: 'Staff', render: (r) => r.user_name ?? '—' },
               { key: 'date', label: 'Date', render: (r) => formatDate(r.date) },
@@ -218,6 +221,7 @@ export function AttendanceManagementPage() {
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={attendance.isLoading}
           />
+          <Pagination page={page} lastPage={lastPage} total={rows.length} totalLabel="records" onPageChange={onPageChange} />
         </>
       )}
     </StaffPageShell>
@@ -305,6 +309,7 @@ export function LeaveManagementPage() {
     { label: 'Total Rejected Leave Request', value: formatNumber(stats?.total_rejected_leave_request ?? 0), hint: 'Rejected in selected range', icon: XCircle, tone: 'text-destructive' },
   ]
   const rows = requests.data?.data ?? []
+  const { page, lastPage, pagedRows, onPageChange } = usePagedRows(rows)
   const exportFilters = {
     from,
     to,
@@ -392,7 +397,7 @@ export function LeaveManagementPage() {
           <StaffDataPanel
             title="Leave Requests"
             subtitle={`${formatNumber(stats?.total_approved_leave ?? rows.length)} approved · ${formatNumber(stats?.total_pending_leave_requests ?? 0)} pending in range`}
-            rows={rows}
+            rows={pagedRows}
             columns={[
               { key: 'staff', label: 'Staff', render: (r) => r.user_name ?? '—' },
               { key: 'type', label: 'Type', render: (r) => r.leave_type ?? '—' },
@@ -432,6 +437,7 @@ export function LeaveManagementPage() {
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={requests.isLoading}
           />
+          <Pagination page={page} lastPage={lastPage} total={rows.length} totalLabel="requests" onPageChange={onPageChange} />
         </>
       )}
     </StaffPageShell>
@@ -535,11 +541,13 @@ export function SalaryManagementPage() {
     placeholderData: (prev) => prev,
   })
   const runs = runsQuery.data?.data ?? []
+  const runPages = usePagedRows(runs)
   const runDetails = useQueries({
     queries: runs.map((run) => ({ queryKey: ['hr', 'payroll', 'run', run.id], queryFn: () => hrApi.payrollRun(run.id) })),
   })
   const lines = (runDetails.flatMap((q) => q.data?.data.lines ?? []) as HrPayrollLine[])
     .filter((l) => !staffFilter || l.user_id === Number(staffFilter))
+  const linePages = usePagedRows(lines)
   const adjustmentsQuery = useQuery({
     queryKey: ['hr', 'salary-adjustments', month, staffFilter],
     queryFn: () => hrApi.salaryAdjustments({ month: month || undefined, user_id: params.user_id }),
@@ -582,6 +590,7 @@ export function SalaryManagementPage() {
     { label: 'Total Salary Count', value: formatNumber(stats?.total_salary_count ?? 0), hint: 'Payslips in selected range', icon: ClipboardCheck, tone: 'text-info' },
   ]
   const adjustments = adjustmentsQuery.data?.data ?? []
+  const adjustmentPages = usePagedRows(adjustments)
 
   return (
     <>
@@ -648,7 +657,7 @@ export function SalaryManagementPage() {
           <StaffDataPanel
             title="Payroll Runs"
             subtitle={`${formatNumber(runs.length)} runs · net ${formatCurrency(runs.reduce((s, r) => s + Number(r.total_net ?? 0), 0))}`}
-            rows={runs}
+            rows={runPages.pagedRows}
             columns={[
               { key: 'ref', label: 'Reference', render: (r) => (
                 <button type="button" onClick={() => setSelectedRunId(r.id)} className="font-mono text-xs font-bold text-primary hover:underline">{r.reference}</button>
@@ -677,11 +686,12 @@ export function SalaryManagementPage() {
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={runsQuery.isLoading}
           />
+          <Pagination page={runPages.page} lastPage={runPages.lastPage} total={runs.length} totalLabel="runs" onPageChange={runPages.onPageChange} />
 
           <StaffDataPanel
             title="Payslips"
             subtitle="Per-staff earnings and deductions — click a staff member to view their standard payslip"
-            rows={lines}
+            rows={linePages.pagedRows}
             columns={[
               { key: 'staff', label: 'Staff', render: (r) => (
                 <button type="button" onClick={() => setSelectedLineId(r.id)} className="font-medium text-primary hover:underline">{r.employee_name ?? 'Staff'}</button>
@@ -712,11 +722,12 @@ export function SalaryManagementPage() {
             loading={runDetails.some((q) => q.isLoading)}
             emptyTitle="No payslips yet"
           />
+          <Pagination page={linePages.page} lastPage={linePages.lastPage} total={lines.length} totalLabel="payslips" onPageChange={linePages.onPageChange} />
 
           <StaffDataPanel
             title="Bonus & Deduction Entries"
             subtitle="Recorded staff adjustments applied when payroll is generated"
-            rows={adjustments}
+            rows={adjustmentPages.pagedRows}
             columns={[
               { key: 'staff', label: 'Staff', render: (a) => a.user_name ?? '—' },
               { key: 'month', label: 'Month', render: (a) => a.month ?? '—' },
@@ -738,6 +749,7 @@ export function SalaryManagementPage() {
             loading={adjustmentsQuery.isLoading}
             emptyTitle="No bonus or deduction entries"
           />
+          <Pagination page={adjustmentPages.page} lastPage={adjustmentPages.lastPage} total={adjustments.length} totalLabel="entries" onPageChange={adjustmentPages.onPageChange} />
         </>
       )}
     </StaffPageShell>
