@@ -249,7 +249,7 @@ export const hrApi = {
   leaveRequests: (params?: { user_id?: number; status?: string; from?: string; to?: string; page?: number; per_page?: number }) =>
     http.get<Paginated<HrLeaveRequest>>('/hr/leave-requests', { params }),
 
-  leaveSummary: (params?: { user_id?: number; from?: string; to?: string }) =>
+  leaveSummary: (params?: { user_id?: number; status?: string; from?: string; to?: string }) =>
     http.get<ApiEnvelope<HrLeaveSummary>>('/hr/leave-requests/summary', { params }),
 
   requestLeave: (input: { hr_leave_type_id: number; from_date: string; to_date: string; reason?: string; documents?: File[] }) => {

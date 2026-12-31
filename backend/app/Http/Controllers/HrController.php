@@ -276,7 +276,7 @@ class HrController extends Controller
     {
         $this->authorize($request, 'hr.view');
 
-        return ApiResponse::success($this->hr->leaveSummary($request->only(['user_id', 'from', 'to'])));
+        return ApiResponse::success($this->hr->leaveSummary($request->only(['user_id', 'status', 'from', 'to'])));
     }
 
     public function requestLeave(Request $request)

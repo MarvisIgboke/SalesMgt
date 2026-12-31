@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { CardActions } from '@/components/common/card-actions'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { StatusBadge } from '@/components/common/status-badge'
 import { StaffPageShell } from '@/features/staff/staff-page-shell'
@@ -230,6 +231,7 @@ export function LeaveManagementPage() {
   const [from, setFrom] = useState(() => localDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)))
   const [to, setTo] = useState(() => localDate(new Date()))
   const [staffFilter, setStaffFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [typeId, setTypeId] = useState('')
   const [reqFrom, setReqFrom] = useState('')
@@ -237,14 +239,19 @@ export function LeaveManagementPage() {
   const [reason, setReason] = useState('')
   const [docs, setDocs] = useState<File[]>([])
 
-  const params = { from: from || undefined, to: to || undefined, user_id: staffFilter ? Number(staffFilter) : undefined }
+  const params = {
+    from: from || undefined,
+    to: to || undefined,
+    user_id: staffFilter ? Number(staffFilter) : undefined,
+    status: statusFilter || undefined,
+  }
   const requests = useQuery({
-    queryKey: ['hr', 'leave-requests', 'all', from, to, staffFilter],
+    queryKey: ['hr', 'leave-requests', 'all', from, to, staffFilter, statusFilter],
     queryFn: () => hrApi.leaveRequests({ ...params, per_page: 100 }),
     placeholderData: (prev) => prev,
   })
   const summary = useQuery({
-    queryKey: ['hr', 'leave-requests', 'summary', from, to, staffFilter],
+    queryKey: ['hr', 'leave-requests', 'summary', from, to, staffFilter, statusFilter],
     queryFn: () => hrApi.leaveSummary(params),
     placeholderData: (prev) => prev,
   })
@@ -332,11 +339,21 @@ export function LeaveManagementPage() {
                 </select>
               </div>
             )}
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Status</span>
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="h-9 w-40 rounded-lg border border-input bg-background px-2 text-xs">
+                <option value="">All statuses</option>
+                <option value="pending">Pending</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+              </select>
+            </div>
             <Button variant="outline" size="sm" onClick={() => {
               const d = new Date()
               setFrom(localDate(new Date(d.getFullYear(), d.getMonth(), 1)))
               setTo(localDate(d))
               setStaffFilter('')
+              setStatusFilter('')
             }}>This month</Button>
           </div>
 
@@ -416,7 +433,7 @@ export function LeaveManagementPage() {
             </div>
             <div className="grid gap-1">
               <span className="font-mono text-[9px] uppercase text-muted-foreground">Reason</span>
-              <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Optional reason" />
+              <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Optional reason" rows={3} />
             </div>
             <div className="grid gap-1.5">
               <span className="font-mono text-[9px] uppercase text-muted-foreground">Supporting documents</span>

@@ -140,5 +140,16 @@ class LeaveManagementTest extends TestCase
         $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->getJson('/api/v1/hr/leave-requests/summary')
             ->assertOk()->assertJsonPath('data.total_rejected_leave_request', 1);
+
+        // Status filter applies to both list and summary.
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/hr/leave-requests?status=approved')
+            ->assertOk()->assertJsonCount(1, 'data');
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/hr/leave-requests/summary?status=approved')
+            ->assertOk()
+            ->assertJsonPath('data.total_approved_leave', 1)
+            ->assertJsonPath('data.total_pending_leave_requests', 0)
+            ->assertJsonPath('data.total_rejected_leave_request', 0);
     }
 }
