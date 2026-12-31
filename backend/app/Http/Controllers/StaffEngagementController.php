@@ -111,6 +111,16 @@ class StaffEngagementController extends Controller
         if (! $user->canAny(['staff.edit', 'store.manage'])) {
             $query->where('staff_id', $user->id);
         }
+        $filters = $request->validate([
+            'user_id' => ['nullable', 'integer'],
+            'status' => ['nullable', 'in:open,resolved'],
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
+        ]);
+        $query->when(! empty($filters['user_id']), fn ($q) => $q->where('staff_id', (int) $filters['user_id']))
+            ->when(! empty($filters['status']), fn ($q) => $q->where('status', $filters['status']))
+            ->when(! empty($filters['from']), fn ($q) => $q->whereDate('created_at', '>=', $filters['from']))
+            ->when(! empty($filters['to']), fn ($q) => $q->whereDate('created_at', '<=', $filters['to']));
 
         return ApiResponse::success(
             $query->with('staff')->orderByDesc('id')->get()
@@ -279,6 +289,18 @@ class StaffEngagementController extends Controller
         if (! $user->canAny(['staff.edit', 'store.manage'])) {
             $query->where('staff_id', $user->id);
         }
+        $filters = $request->validate([
+            'user_id' => ['nullable', 'integer'],
+            'status' => ['nullable', 'in:open,acknowledged'],
+            'type' => ['nullable', 'in:comment,complaint,suggestion'],
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
+        ]);
+        $query->when(! empty($filters['user_id']), fn ($q) => $q->where('staff_id', (int) $filters['user_id']))
+            ->when(! empty($filters['status']), fn ($q) => $q->where('status', $filters['status']))
+            ->when(! empty($filters['type']), fn ($q) => $q->where('type', $filters['type']))
+            ->when(! empty($filters['from']), fn ($q) => $q->whereDate('created_at', '>=', $filters['from']))
+            ->when(! empty($filters['to']), fn ($q) => $q->whereDate('created_at', '<=', $filters['to']));
 
         return ApiResponse::success(
             $query->with('staff')->orderByDesc('id')->get()
@@ -289,7 +311,7 @@ class StaffEngagementController extends Controller
     public function createComment(Request $request)
     {
         $data = $request->validate([
-            'type' => ['required', 'in:comment,complaint'],
+            'type' => ['required', 'in:comment,complaint,suggestion'],
             'title' => ['nullable', 'string', 'max:150'],
             'body' => ['required', 'string', 'max:4000'],
             ...$this->documentRules(),

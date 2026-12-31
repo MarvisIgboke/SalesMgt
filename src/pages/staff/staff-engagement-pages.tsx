@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCheck, CheckCircle2, ClipboardList, Eye, Plus, Users, X } from 'lucide-react'
+import { AlertTriangle, CheckCheck, CheckCircle2, ClipboardList, Clock3, Eye, FileSpreadsheet, FileText, Plus, Printer, Users, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { CardActions } from '@/components/common/card-actions'
 import { Textarea } from '@/components/ui/textarea'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -10,6 +11,7 @@ import { StatusBadge } from '@/components/common/status-badge'
 import { StaffPageShell } from '@/features/staff/staff-page-shell'
 import { StaffDataPanel } from '@/features/staff/staff-data-panel'
 import { EngagementDocumentPicker, EngagementDocumentList } from '@/features/staff/engagement-document-picker'
+import { exportEngagementExcel, exportEngagementPdf, printEngagementReport, type EngagementExportConfig } from '@/features/staff/engagement-export'
 import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
 import { usePermissions } from '@/lib/use-permissions'
 import { useAuthStore } from '@/stores/auth'
@@ -425,95 +427,332 @@ export function TasksManagementPage() {
 export function QueryManagementPage() {
   const queryClient = useQueryClient()
   const analytics = useStaffAnalytics()
+  const { can, canAny } = usePermissions()
+  const canManage = canAny('staff.edit', 'store.manage')
+  const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const [from, setFrom] = useState(() => localDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)))
+  const [to, setTo] = useState(() => localDate(new Date()))
+  const [staffFilter, setStaffFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [modalOpen, setModalOpen] = useState(false)
+  const [detailId, setDetailId] = useState<number | null>(null)
   const [staffId, setStaffId] = useState('')
   const [title, setTitle] = useState('')
   const [message, setMessage] = useState('')
-  const [responses, setResponses] = useState<Record<number, string>>({})
   const [docs, setDocs] = useState<File[]>([])
+  const [responses, setResponses] = useState<Record<number, string>>({})
 
-  const queries = useQuery({ queryKey: ['staff', 'engagement', 'queries'], queryFn: () => staffApi.queries() })
-  const members = useQuery({ queryKey: ['staff', 'directory'], queryFn: () => staffApi.list({ per_page: 100 }) })
+  const params = {
+    user_id: staffFilter ? Number(staffFilter) : undefined,
+    status: statusFilter || undefined,
+    from: from || undefined,
+    to: to || undefined,
+  }
+  const queries = useQuery({
+    queryKey: ['staff', 'engagement', 'queries', from, to, staffFilter, statusFilter],
+    queryFn: () => staffApi.queries(params),
+    placeholderData: (prev) => prev,
+  })
+  const members = useQuery({ queryKey: ['staff', 'directory'], queryFn: () => staffApi.list({ per_page: 100 }), enabled: can('staff.view') })
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['staff'] })
 
   const create = useMutation({
     mutationFn: () => staffApi.createQuery({ staff_id: Number(staffId), title, message, documents: docs }),
-    onSuccess: () => { toast.success('Query raised'); setTitle(''); setMessage(''); setDocs([]); reload() },
+    onSuccess: () => {
+      toast.success('Query raised'); setTitle(''); setMessage(''); setDocs([]); setStaffId('')
+      setModalOpen(false); reload()
+    },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not raise query'),
   })
   const respond = useMutation({
     mutationFn: ({ id, text }: { id: number; text: string }) => staffApi.respondQuery(id, text),
-    onSuccess: () => { toast.success('Response sent'); reload() },
+    onSuccess: () => { toast.success('Response sent'); setResponses((p) => ({ ...p, [detailId ?? 0]: '' })); reload() },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not respond'),
   })
 
   const rows = queries.data?.data ?? []
+  const detailRow = rows.find((r) => r.id === detailId)
+  const openCount = rows.filter((r) => (r.status ?? 'open') === 'open').length
+  const resolvedCount = rows.length - openCount
+  const documentCount = rows.reduce((sum, r) => sum + (r.documents?.length ?? 0), 0)
+  const stats = [
+    { label: 'Total Queries', value: rows.length, hint: 'Queries in selected range', icon: ClipboardList, tone: 'text-primary' },
+    { label: 'Total Open Queries', value: openCount, hint: 'Awaiting response', icon: Clock3, tone: 'text-warning' },
+    { label: 'Total Resolved Queries', value: resolvedCount, hint: 'Responded in range', icon: CheckCircle2, tone: 'text-success' },
+    { label: 'Total Documents', value: documentCount, hint: 'Attached files', icon: FileText, tone: 'text-info' },
+  ]
+  const exportConfig: EngagementExportConfig = {
+    title: 'Query Management',
+    filename: 'staff-queries',
+    sheetName: 'Queries',
+    filters: [
+      { label: 'From', value: from || 'Start' },
+      { label: 'To', value: to || 'Today' },
+      { label: 'Staff', value: staffFilter ? (members.data?.data.find((m) => String(m.id) === staffFilter)?.name ?? 'Selected staff') : 'All staff' },
+      { label: 'Status', value: statusFilter || 'All' },
+    ],
+    stats: stats.map((s) => ({ label: s.label, value: s.value })),
+    headers: ['Subject', 'Staff', 'Status', 'Message', 'Response', 'Documents', 'Date'],
+    rowValues: (r) => [
+      r.title ?? '', r.staff_name ?? '', r.status ?? '', r.message ?? '', r.response ?? '',
+      String(r.documents?.length ?? 0), r.created_at ? formatDateTime(r.created_at) : '',
+    ],
+  }
+
   return (
+    <>
     <StaffPageShell
       title="Query Management"
       description="Staff queries and management responses."
       ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
+      ribbonOverride={
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          {stats.map((card) => (
+            <div key={card.label} className="rounded-2xl border border-border bg-surface-elevated p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{card.label}</span>
+                <card.icon className={cn('h-4 w-4', card.tone)} />
+              </div>
+              <p className={cn('mt-2 font-mono text-xl font-bold', card.tone)}>{formatNumber(card.value)}</p>
+              <p className="mt-1 font-mono text-[9px] text-muted-foreground">{card.hint}</p>
+            </div>
+          ))}
+        </div>
+      }
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          {canManage && <Button size="sm" onClick={() => setModalOpen(true)}><Plus className="h-3.5 w-3.5" /> New query</Button>}
+          <CardActions iconOnly actions={[
+            { label: 'Print', icon: <Printer className="h-3.5 w-3.5" />, onClick: () => printEngagementReport(rows, exportConfig) },
+            { label: 'PDF', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => exportEngagementPdf(rows, exportConfig) },
+            { label: 'Excel', icon: <FileSpreadsheet className="h-3.5 w-3.5" />, onClick: () => void exportEngagementExcel(rows, exportConfig) },
+          ]} />
+        </div>
+      }
     >
       {({ viewMode, setViewMode }) => (
         <>
           <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-border/70 bg-surface-elevated p-4">
-            <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Staff</span>
-              <select value={staffId} onChange={(e) => setStaffId(e.target.value)} className="h-9 w-48 rounded-lg border border-input bg-background px-2 text-xs">
-                <option value="">Select staff</option>
-                {(members.data?.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">From</span>
+              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-40 text-xs" />
+            </div>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">To</span>
+              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-40 text-xs" />
+            </div>
+            {can('staff.view') && (
+              <div className="grid min-w-52 flex-1 gap-1">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Staff</span>
+                <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-xs">
+                  <option value="">All staff</option>
+                  {(members.data?.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+              </div>
+            )}
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Status</span>
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="h-9 w-40 rounded-lg border border-input bg-background px-2 text-xs">
+                <option value="">All statuses</option>
+                <option value="open">Open</option>
+                <option value="resolved">Resolved</option>
               </select>
             </div>
-            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Subject</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Query subject" className="h-9 rounded-lg border border-input bg-background px-3 text-xs" /></div>
-            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Message</span><Textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Details" rows={3} className="min-h-16 text-xs" /></div>
-            <Button size="sm" disabled={!staffId || !title || !message || create.isPending} onClick={() => create.mutate()}><Plus className="h-3.5 w-3.5" /> Raise query</Button>
+            <Button variant="outline" size="sm" onClick={() => {
+              const d = new Date()
+              setFrom(localDate(new Date(d.getFullYear(), d.getMonth(), 1)))
+              setTo(localDate(d)); setStaffFilter(''); setStatusFilter('')
+            }}>This month</Button>
           </div>
-          <EngagementDocumentPicker files={docs} onChange={setDocs} />
 
           <StaffDataPanel
             title="Staff Queries"
+            subtitle={`${rows.length} queries · ${openCount} open`}
             rows={rows}
             columns={[
-              { key: 'title', label: 'Subject', render: (r) => r.title ?? '—' },
+              { key: 'title', label: 'Subject', render: (r) => (
+                <button type="button" onClick={() => setDetailId(r.id)} className="text-left font-semibold text-primary hover:underline">{r.title ?? 'Query'}</button>
+              ) },
               { key: 'staff', label: 'Staff', render: (r) => r.staff_name ?? '—' },
               { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status ?? 'open'} /> },
-              { key: 'message', label: 'Message', render: (r) => r.message ?? '—' },
-              { key: 'response', label: 'Response', render: (r) => r.response ?? '—' },
-              { key: 'actions', label: 'Respond', align: 'right', render: (r) => (
-                <div className="flex items-center justify-end gap-1">
-                  <input value={responses[r.id] ?? ''} onChange={(e) => setResponses((p) => ({ ...p, [r.id]: e.target.value }))} placeholder="Response" className="h-7 w-28 rounded border border-input bg-background px-1 text-[10px]" />
-                  <Button variant="ghost" size="sm" disabled={!responses[r.id] || respond.isPending} onClick={() => respond.mutate({ id: r.id, text: responses[r.id] })}>Send</Button>
-                </div>
+              { key: 'message', label: 'Message', render: (r) => <span className="block w-56 truncate text-xs text-muted-foreground" title={r.message ?? ''}>{r.message || '—'}</span> },
+              { key: 'response', label: 'Response', render: (r) => <span className="block w-56 truncate text-xs text-muted-foreground" title={r.response ?? ''}>{r.response || '—'}</span> },
+              { key: 'documents', label: 'Documents', render: (r) => <EngagementDocumentList documents={r.documents} /> },
+              { key: 'actions', label: 'Details', align: 'right', render: (r) => (
+                <Button variant="ghost" size="sm" onClick={() => setDetailId(r.id)}><Eye className="h-3.5 w-3.5" /> View</Button>
               ) },
             ]}
-            cardTitle={(r) => r.title ?? 'Query'}
-            cardSubtitle={(r) => `${r.staff_name ?? 'Staff'} · ${r.message ?? ''}`}
+            cardTitle={(r) => (
+              <button type="button" onClick={() => setDetailId(r.id)} className="text-left font-semibold text-primary hover:underline">{r.title ?? 'Query'}</button>
+            )}
+            cardSubtitle={(r) => `${r.staff_name ?? 'Staff'}${r.message ? ` · ${r.message}` : ''}`}
             cardMeta={(r) => <StatusBadge status={r.status ?? 'open'} />}
             cardFields={(r) => [
+              { label: 'Message', value: r.message ?? '—' },
               { label: 'Response', value: r.response ?? '—' },
               ...(r.documents?.length ? [{ label: 'Documents', value: <EngagementDocumentList documents={r.documents} /> }] : []),
             ]}
+            cardActions={(r) => <Button variant="ghost" size="sm" onClick={() => setDetailId(r.id)}>View details</Button>}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={queries.isLoading}
           />
         </>
       )}
     </StaffPageShell>
+
+    <Dialog open={modalOpen} onOpenChange={(open) => { if (!open) { setModalOpen(false); setTitle(''); setMessage(''); setDocs([]); setStaffId('') } }}>
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+        <DialogHeader className="flex-row items-center justify-between">
+          <div>
+            <DialogTitle>New query</DialogTitle>
+            <DialogDescription>Raise a query with supporting documents.</DialogDescription>
+          </div>
+          <button type="button" aria-label="Close" onClick={() => setModalOpen(false)} className="text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></button>
+        </DialogHeader>
+        <div className="grid gap-3 py-2">
+          <div className="grid gap-1">
+            <span className="font-mono text-[9px] uppercase text-muted-foreground">Staff</span>
+            <select value={staffId} onChange={(e) => setStaffId(e.target.value)} className="h-10 rounded-lg border border-input bg-background px-3 text-sm">
+              <option value="">Select staff</option>
+              {(members.data?.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          </div>
+          <div className="grid gap-1">
+            <span className="font-mono text-[9px] uppercase text-muted-foreground">Subject</span>
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Query subject" />
+          </div>
+          <div className="grid gap-1">
+            <span className="font-mono text-[9px] uppercase text-muted-foreground">Message</span>
+            <Textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Describe the query" rows={4} />
+          </div>
+          <EngagementDocumentPicker files={docs} onChange={setDocs} />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" size="sm" onClick={() => setModalOpen(false)}>Cancel</Button>
+            <Button size="sm" disabled={!staffId || !title.trim() || !message.trim() || create.isPending} onClick={() => create.mutate()}>
+              <Plus className="h-3.5 w-3.5" /> Raise query
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={detailId !== null} onOpenChange={(open) => { if (!open) setDetailId(null) }}>
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        {detailRow && (() => {
+          const status = detailRow.status ?? 'open'
+          const showRespond = canManage && status === 'open'
+          const meta = [
+            { label: 'Staff', value: detailRow.staff_name ?? '—' },
+            { label: 'Status', value: status },
+            { label: 'Created', value: detailRow.created_at ? formatDateTime(detailRow.created_at) : '—' },
+            { label: 'Responded', value: detailRow.responded_at ? formatDateTime(detailRow.responded_at) : '—' },
+          ]
+          return (
+            <>
+              <DialogHeader className="space-y-2 border-b border-border/70 pb-4">
+                <div className="flex flex-wrap items-start justify-between gap-3 pr-6">
+                  <div className="min-w-0">
+                    <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Query details</span>
+                    <DialogTitle className="mt-1 text-lg leading-tight">{detailRow.title ?? 'Query'}</DialogTitle>
+                    <DialogDescription>Query #{detailRow.id} · {detailRow.staff_name ?? 'Staff'}</DialogDescription>
+                  </div>
+                  <StatusBadge status={status} />
+                </div>
+              </DialogHeader>
+              <div className="grid gap-4">
+                <div className="grid grid-cols-2 gap-3 rounded-xl border border-border/70 bg-surface-sunken/40 p-3 sm:grid-cols-4">
+                  {meta.map((m) => (
+                    <div key={m.label} className="min-w-0">
+                      <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{m.label}</p>
+                      <p className="mt-1 truncate text-xs font-medium" title={m.value}>{m.value}</p>
+                    </div>
+                  ))}
+                </div>
+                <section className="space-y-1.5 rounded-xl border border-border/70 bg-surface-elevated p-3">
+                  <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Message</h4>
+                  <p className="whitespace-pre-wrap text-sm">{detailRow.message || '—'}</p>
+                </section>
+                <section className="space-y-2">
+                  <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Documents</h4>
+                  {detailRow.documents?.length ? (
+                    <div className="space-y-2">
+                      <EngagementDocumentList documents={detailRow.documents} />
+                      <p className="font-mono text-[9px] text-muted-foreground">Click a document to preview or open it.</p>
+                    </div>
+                  ) : <p className="text-xs text-muted-foreground">No documents attached.</p>}
+                </section>
+                {detailRow.response && (
+                  <section className="space-y-1.5 rounded-xl border border-success/40 bg-success/10 p-3">
+                    <h4 className="font-mono text-[10px] uppercase tracking-wider text-success">Response</h4>
+                    <p className="whitespace-pre-wrap text-sm">{detailRow.response}</p>
+                  </section>
+                )}
+                {showRespond && (
+                  <section className="space-y-2 rounded-xl border border-dashed border-primary/40 bg-surface-sunken/30 p-3">
+                    <h4 className="font-mono text-[10px] uppercase tracking-wider text-primary">Send response</h4>
+                    <Textarea
+                      value={responses[detailRow.id] ?? ''}
+                      onChange={(e) => setResponses((p) => ({ ...p, [detailRow.id]: e.target.value }))}
+                      placeholder="Write a response..."
+                      rows={3}
+                    />
+                    <Button size="sm" disabled={!responses[detailRow.id]?.trim() || respond.isPending} onClick={() => respond.mutate({ id: detailRow.id, text: responses[detailRow.id] })}>
+                      Send response
+                    </Button>
+                  </section>
+                )}
+              </div>
+              <div className="flex justify-end border-t border-border/70 pt-4">
+                <Button variant="outline" size="sm" onClick={() => setDetailId(null)}>Close</Button>
+              </div>
+            </>
+          )
+        })()}
+      </DialogContent>
+    </Dialog>
+    </>
   )
 }
 
 export function CommentsManagementPage() {
   const queryClient = useQueryClient()
   const analytics = useStaffAnalytics()
+  const { can, canAny } = usePermissions()
+  const canManage = canAny('staff.edit', 'store.manage')
+  const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const [from, setFrom] = useState(() => localDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)))
+  const [to, setTo] = useState(() => localDate(new Date()))
+  const [staffFilter, setStaffFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [typeFilter, setTypeFilter] = useState('')
+  const [modalOpen, setModalOpen] = useState(false)
+  const [detailId, setDetailId] = useState<number | null>(null)
   const [type, setType] = useState('comment')
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [responses, setResponses] = useState<Record<number, string>>({})
   const [docs, setDocs] = useState<File[]>([])
 
-  const comments = useQuery({ queryKey: ['staff', 'engagement', 'comments'], queryFn: () => staffApi.comments() })
+  const params = {
+    user_id: staffFilter ? Number(staffFilter) : undefined,
+    status: statusFilter || undefined,
+    type: typeFilter || undefined,
+    from: from || undefined,
+    to: to || undefined,
+  }
+  const comments = useQuery({
+    queryKey: ['staff', 'engagement', 'comments', from, to, staffFilter, statusFilter, typeFilter],
+    queryFn: () => staffApi.comments(params),
+    placeholderData: (prev) => prev,
+  })
+  const members = useQuery({ queryKey: ['staff', 'directory'], queryFn: () => staffApi.list({ per_page: 100 }), enabled: can('staff.view') })
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['staff'] })
   const create = useMutation({
-    mutationFn: () => staffApi.createComment({ type, title: title || undefined, body, documents: docs }),
-    onSuccess: () => { toast.success('Comment posted'); setTitle(''); setBody(''); setDocs([]); reload() },
+    mutationFn: () => staffApi.createComment({ type, title: title.trim() || undefined, body, documents: docs }),
+    onSuccess: () => {
+      toast.success('Comment posted'); setTitle(''); setBody(''); setDocs([]); setType('comment')
+      setModalOpen(false); reload()
+    },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not post comment'),
   })
   const respond = useMutation({
@@ -523,55 +762,263 @@ export function CommentsManagementPage() {
   })
 
   const rows = comments.data?.data ?? []
+  const detailRow = rows.find((r) => r.id === detailId)
+  const openCount = rows.filter((r) => (r.status ?? 'open') === 'open').length
+  const acknowledgedCount = rows.length - openCount
+  const complaintCount = rows.filter((r) => r.type === 'complaint').length
+  const documentCount = rows.reduce((sum, r) => sum + (r.documents?.length ?? 0), 0)
+  const stats = [
+    { label: 'Total Comments', value: rows.length, hint: 'Comments in selected range', icon: ClipboardList, tone: 'text-primary' },
+    { label: 'Total Open Comments', value: openCount, hint: 'Awaiting response', icon: Clock3, tone: 'text-warning' },
+    { label: 'Total Acknowledged', value: acknowledgedCount, hint: 'Responded in range', icon: CheckCircle2, tone: 'text-success' },
+    { label: 'Total Complaints', value: complaintCount, hint: `${formatNumber(documentCount)} attached documents`, icon: AlertTriangle, tone: 'text-destructive' },
+  ]
+  const exportConfig: EngagementExportConfig = {
+    title: 'Comments Management',
+    filename: 'staff-comments',
+    sheetName: 'Comments',
+    filters: [
+      { label: 'From', value: from || 'Start' },
+      { label: 'To', value: to || 'Today' },
+      { label: 'Staff', value: staffFilter ? (members.data?.data.find((m) => String(m.id) === staffFilter)?.name ?? 'Selected staff') : 'All staff' },
+      { label: 'Status', value: statusFilter || 'All' },
+      { label: 'Type', value: typeFilter || 'All' },
+    ],
+    stats: stats.map((s) => ({ label: s.label, value: s.value })),
+    headers: ['Title', 'Staff', 'Type', 'Status', 'Body', 'Response', 'Documents', 'Date'],
+    rowValues: (r) => [
+      r.title ?? '', r.staff_name ?? '', r.type ?? '', r.status ?? '', r.body ?? '', r.response ?? '',
+      String(r.documents?.length ?? 0), r.created_at ? formatDateTime(r.created_at) : '',
+    ],
+  }
+
   return (
+    <>
     <StaffPageShell
       title="Comments Management"
       description="Staff comments, feedback and responses."
       ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
+      ribbonOverride={
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          {stats.map((card) => (
+            <div key={card.label} className="rounded-2xl border border-border bg-surface-elevated p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{card.label}</span>
+                <card.icon className={cn('h-4 w-4', card.tone)} />
+              </div>
+              <p className={cn('mt-2 font-mono text-xl font-bold', card.tone)}>{formatNumber(card.value)}</p>
+              <p className="mt-1 font-mono text-[9px] text-muted-foreground">{card.hint}</p>
+            </div>
+          ))}
+        </div>
+      }
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={() => setModalOpen(true)}><Plus className="h-3.5 w-3.5" /> New comment</Button>
+          <CardActions iconOnly actions={[
+            { label: 'Print', icon: <Printer className="h-3.5 w-3.5" />, onClick: () => printEngagementReport(rows, exportConfig) },
+            { label: 'PDF', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => exportEngagementPdf(rows, exportConfig) },
+            { label: 'Excel', icon: <FileSpreadsheet className="h-3.5 w-3.5" />, onClick: () => void exportEngagementExcel(rows, exportConfig) },
+          ]} />
+        </div>
+      }
     >
       {({ viewMode, setViewMode }) => (
         <>
           <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-border/70 bg-surface-elevated p-4">
-            <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Type</span>
-              <select value={type} onChange={(e) => setType(e.target.value)} className="h-9 w-36 rounded-lg border border-input bg-background px-2 text-xs">
-                <option value="comment">Comment</option><option value="suggestion">Suggestion</option><option value="complaint">Complaint</option>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">From</span>
+              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-40 text-xs" />
+            </div>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">To</span>
+              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-40 text-xs" />
+            </div>
+            {can('staff.view') && (
+              <div className="grid min-w-52 flex-1 gap-1">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Staff</span>
+                <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-xs">
+                  <option value="">All staff</option>
+                  {(members.data?.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+              </div>
+            )}
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Status</span>
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="h-9 w-36 rounded-lg border border-input bg-background px-2 text-xs">
+                <option value="">All statuses</option>
+                <option value="open">Open</option>
+                <option value="acknowledged">Acknowledged</option>
               </select>
             </div>
-            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Title</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Optional title" className="h-9 rounded-lg border border-input bg-background px-3 text-xs" /></div>
-            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Body</span><Textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a comment" rows={3} className="min-h-16 text-xs" /></div>
-            <Button size="sm" disabled={!body || create.isPending} onClick={() => create.mutate()}><Plus className="h-3.5 w-3.5" /> Post</Button>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Type</span>
+              <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="h-9 w-36 rounded-lg border border-input bg-background px-2 text-xs">
+                <option value="">All types</option>
+                <option value="comment">Comment</option>
+                <option value="suggestion">Suggestion</option>
+                <option value="complaint">Complaint</option>
+              </select>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => {
+              const d = new Date()
+              setFrom(localDate(new Date(d.getFullYear(), d.getMonth(), 1)))
+              setTo(localDate(d)); setStaffFilter(''); setStatusFilter(''); setTypeFilter('')
+            }}>This month</Button>
           </div>
-          <EngagementDocumentPicker files={docs} onChange={setDocs} />
 
           <StaffDataPanel
             title="Staff Comments"
+            subtitle={`${rows.length} comments · ${openCount} open`}
             rows={rows}
             columns={[
-              { key: 'title', label: 'Title', render: (r) => r.title ?? r.body ?? '—' },
+              { key: 'title', label: 'Title', render: (r) => (
+                <button type="button" onClick={() => setDetailId(r.id)} className="text-left font-semibold text-primary hover:underline">{r.title ?? r.body ?? 'Comment'}</button>
+              ) },
               { key: 'staff', label: 'Staff', render: (r) => r.staff_name ?? '—' },
-              { key: 'type', label: 'Type', render: (r) => r.type ?? '—' },
+              { key: 'type', label: 'Type', render: (r) => <Badge variant="outline">{r.type ?? '—'}</Badge> },
+              { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status ?? 'open'} /> },
+              { key: 'body', label: 'Body', render: (r) => <span className="block w-56 truncate text-xs text-muted-foreground" title={r.body ?? ''}>{r.body || '—'}</span> },
+              { key: 'response', label: 'Response', render: (r) => <span className="block w-56 truncate text-xs text-muted-foreground" title={r.response ?? ''}>{r.response || '—'}</span> },
+              { key: 'documents', label: 'Documents', render: (r) => <EngagementDocumentList documents={r.documents} /> },
               { key: 'date', label: 'Date', render: (r) => r.created_at ? formatDateTime(r.created_at) : '—' },
-              { key: 'response', label: 'Response', render: (r) => r.response ?? '—' },
-              { key: 'actions', label: 'Respond', align: 'right', render: (r) => (
-                <div className="flex items-center justify-end gap-1">
-                  <input value={responses[r.id] ?? ''} onChange={(e) => setResponses((p) => ({ ...p, [r.id]: e.target.value }))} placeholder="Response" className="h-7 w-28 rounded border border-input bg-background px-1 text-[10px]" />
-                  <Button variant="ghost" size="sm" disabled={!responses[r.id] || respond.isPending} onClick={() => respond.mutate({ id: r.id, text: responses[r.id] })}>Send</Button>
-                </div>
+              { key: 'actions', label: 'Details', align: 'right', render: (r) => (
+                <Button variant="ghost" size="sm" onClick={() => setDetailId(r.id)}><Eye className="h-3.5 w-3.5" /> View</Button>
               ) },
             ]}
-            cardTitle={(r: StaffEngagementItem) => r.title ?? r.body ?? 'Comment'}
+            cardTitle={(r: StaffEngagementItem) => (
+              <button type="button" onClick={() => setDetailId(r.id)} className="text-left font-semibold text-primary hover:underline">{r.title ?? r.body ?? 'Comment'}</button>
+            )}
             cardSubtitle={(r) => `${r.staff_name ?? 'Staff'}${r.created_at ? ` · ${formatDateTime(r.created_at)}` : ''}`}
+            cardMeta={(r) => <StatusBadge status={r.status ?? 'open'} />}
             cardFields={(r) => [
               { label: 'Type', value: r.type ?? '—' },
+              { label: 'Body', value: r.body ?? '—' },
               { label: 'Response', value: r.response ?? '—' },
               ...(r.documents?.length ? [{ label: 'Documents', value: <EngagementDocumentList documents={r.documents} /> }] : []),
             ]}
+            cardActions={(r) => <Button variant="ghost" size="sm" onClick={() => setDetailId(r.id)}>View details</Button>}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={comments.isLoading}
           />
         </>
       )}
     </StaffPageShell>
+
+    <Dialog open={modalOpen} onOpenChange={(open) => { if (!open) { setModalOpen(false); setTitle(''); setBody(''); setDocs([]); setType('comment') } }}>
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+        <DialogHeader className="flex-row items-center justify-between">
+          <div>
+            <DialogTitle>New comment</DialogTitle>
+            <DialogDescription>Post feedback, a suggestion or a complaint with supporting documents.</DialogDescription>
+          </div>
+          <button type="button" aria-label="Close" onClick={() => setModalOpen(false)} className="text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></button>
+        </DialogHeader>
+        <div className="grid gap-3 py-2">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase text-muted-foreground">Type</span>
+              <select value={type} onChange={(e) => setType(e.target.value)} className="h-10 rounded-lg border border-input bg-background px-3 text-sm">
+                <option value="comment">Comment</option>
+                <option value="suggestion">Suggestion</option>
+                <option value="complaint">Complaint</option>
+              </select>
+            </div>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase text-muted-foreground">Title (optional)</span>
+              <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Optional title" />
+            </div>
+          </div>
+          <div className="grid gap-1">
+            <span className="font-mono text-[9px] uppercase text-muted-foreground">Body</span>
+            <Textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a comment" rows={4} />
+          </div>
+          <EngagementDocumentPicker files={docs} onChange={setDocs} />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" size="sm" onClick={() => setModalOpen(false)}>Cancel</Button>
+            <Button size="sm" disabled={!body.trim() || create.isPending} onClick={() => create.mutate()}>
+              <Plus className="h-3.5 w-3.5" /> Post comment
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={detailId !== null} onOpenChange={(open) => { if (!open) setDetailId(null) }}>
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        {detailRow && (() => {
+          const status = detailRow.status ?? 'open'
+          const showRespond = canManage && status === 'open'
+          const meta = [
+            { label: 'Staff', value: detailRow.staff_name ?? '—' },
+            { label: 'Type', value: detailRow.type ?? '—' },
+            { label: 'Created', value: detailRow.created_at ? formatDateTime(detailRow.created_at) : '—' },
+            { label: 'Responded', value: detailRow.responded_at ? formatDateTime(detailRow.responded_at) : '—' },
+          ]
+          return (
+            <>
+              <DialogHeader className="space-y-2 border-b border-border/70 pb-4">
+                <div className="flex flex-wrap items-start justify-between gap-3 pr-6">
+                  <div className="min-w-0">
+                    <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Comment details</span>
+                    <DialogTitle className="mt-1 text-lg leading-tight">{detailRow.title ?? detailRow.body ?? 'Comment'}</DialogTitle>
+                    <DialogDescription>Comment #{detailRow.id} · {detailRow.staff_name ?? 'Staff'}</DialogDescription>
+                  </div>
+                  <StatusBadge status={status} />
+                </div>
+              </DialogHeader>
+              <div className="grid gap-4">
+                <div className="grid grid-cols-2 gap-3 rounded-xl border border-border/70 bg-surface-sunken/40 p-3 sm:grid-cols-4">
+                  {meta.map((m) => (
+                    <div key={m.label} className="min-w-0">
+                      <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{m.label}</p>
+                      <p className="mt-1 truncate text-xs font-medium" title={m.value}>{m.value}</p>
+                    </div>
+                  ))}
+                </div>
+                <section className="space-y-1.5 rounded-xl border border-border/70 bg-surface-elevated p-3">
+                  <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Body</h4>
+                  <p className="whitespace-pre-wrap text-sm">{detailRow.body || '—'}</p>
+                </section>
+                <section className="space-y-2">
+                  <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Documents</h4>
+                  {detailRow.documents?.length ? (
+                    <div className="space-y-2">
+                      <EngagementDocumentList documents={detailRow.documents} />
+                      <p className="font-mono text-[9px] text-muted-foreground">Click a document to preview or open it.</p>
+                    </div>
+                  ) : <p className="text-xs text-muted-foreground">No documents attached.</p>}
+                </section>
+                {detailRow.response && (
+                  <section className="space-y-1.5 rounded-xl border border-success/40 bg-success/10 p-3">
+                    <h4 className="font-mono text-[10px] uppercase tracking-wider text-success">Response</h4>
+                    <p className="whitespace-pre-wrap text-sm">{detailRow.response}</p>
+                  </section>
+                )}
+                {showRespond && (
+                  <section className="space-y-2 rounded-xl border border-dashed border-primary/40 bg-surface-sunken/30 p-3">
+                    <h4 className="font-mono text-[10px] uppercase tracking-wider text-primary">Send response</h4>
+                    <Textarea
+                      value={responses[detailRow.id] ?? ''}
+                      onChange={(e) => setResponses((p) => ({ ...p, [detailRow.id]: e.target.value }))}
+                      placeholder="Write a response..."
+                      rows={3}
+                    />
+                    <Button size="sm" disabled={!responses[detailRow.id]?.trim() || respond.isPending} onClick={() => respond.mutate({ id: detailRow.id, text: responses[detailRow.id] })}>
+                      Send response
+                    </Button>
+                  </section>
+                )}
+              </div>
+              <div className="flex justify-end border-t border-border/70 pt-4">
+                <Button variant="outline" size="sm" onClick={() => setDetailId(null)}>Close</Button>
+              </div>
+            </>
+          )
+        })()}
+      </DialogContent>
+    </Dialog>
+    </>
   )
 }
 

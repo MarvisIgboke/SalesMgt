@@ -178,7 +178,8 @@ class StaffEngagementTest extends TestCase
 
     public function test_tasks_can_be_filtered_by_staff_and_date_range(): void
     {
-        [$admin, $headers, $staff] = $this->boot();
+        [$admin, $headers] = $this->boot();
+        $staff = User::query()->where('email', 'cashier@demo.local')->firstOrFail();
         $today = \Illuminate\Support\Carbon::now()->toDateString();
 
         $this->actingAs($admin, 'sanctum')->withHeaders($headers)
@@ -209,6 +210,50 @@ class StaffEngagementTest extends TestCase
         $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->getJson('/api/v1/staff/engagement/tasks?status=completed')
             ->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_queries_and_comments_can_be_filtered(): void
+    {
+        [$admin, $headers] = $this->boot();
+        $staff = User::query()->where('email', 'cashier@demo.local')->firstOrFail();
+        $today = \Illuminate\Support\Carbon::now()->toDateString();
+        $future = \Illuminate\Support\Carbon::now()->addMonth()->toDateString();
+
+        $queryId = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/staff/engagement/queries', [
+                'staff_id' => $staff->id, 'title' => 'Till variance', 'message' => 'Please explain.',
+            ])->assertOk()->json('data.id');
+
+        $commentId = $this->actingAs($staff, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/staff/engagement/comments', [
+                'type' => 'complaint', 'body' => 'Need more float.',
+            ])->assertOk()->json('data.id');
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/staff/engagement/queries?user_id={$staff->id}&status=open&from={$today}&to={$today}")
+            ->assertOk()->assertJsonCount(1, 'data');
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/staff/engagement/queries?from={$future}")
+            ->assertOk()->assertJsonCount(0, 'data');
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/staff/engagement/queries/{$queryId}/respond", ['response' => 'Resolved.'])
+            ->assertOk()->assertJsonPath('data.status', 'resolved');
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/staff/engagement/queries?status=resolved')
+            ->assertOk()->assertJsonCount(1, 'data');
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson("/api/v1/staff/engagement/comments?user_id={$staff->id}&status=open&type=complaint&from={$today}&to={$today}")
+            ->assertOk()->assertJsonCount(1, 'data');
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/staff/engagement/comments?type=suggestion')
+            ->assertOk()->assertJsonCount(0, 'data');
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson("/api/v1/staff/engagement/comments/{$commentId}/respond", ['response' => 'Noted.'])
+            ->assertOk()->assertJsonPath('data.status', 'acknowledged');
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/staff/engagement/comments?status=acknowledged')
+            ->assertOk()->assertJsonCount(1, 'data');
     }
 
     public function test_staff_details_and_documents_can_be_saved(): void
