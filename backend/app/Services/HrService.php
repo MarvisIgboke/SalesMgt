@@ -27,6 +27,7 @@ class HrService
     public function __construct(
         private readonly JournalService $journal,
         private readonly BranchGeofenceService $geofence,
+        private readonly AttendanceTimePlanService $timePlans,
     ) {
     }
 
@@ -110,15 +111,23 @@ class HrService
             throw new ApiException('ALREADY_CHECKED_IN', 'Already checked in for this date.', 422);
         }
 
+        $checkIn = Carbon::parse($data['time'] ?? now());
+        $evaluation = $this->timePlans->evaluatePunch($target, $checkIn, 'in');
+        /** @var \App\Models\AttendanceTimePlan $plan */
+        $plan = $evaluation['plan'];
         $geo = $this->geofence->verify($target, $this->coordinate($data['latitude'] ?? null), $this->coordinate($data['longitude'] ?? null));
-        $checkIn = $data['time'] ?? now();
-        $late = Carbon::parse($checkIn)->format('H:i') > '08:00';
         $fields = [
             'branch_id' => $geo['branch']->id ?? null,
             'gps_source' => $geo['source'] ?? null,
             'gps_distance_m' => $geo['distance_m'] ?? null,
             'check_in' => $checkIn,
-            'is_late' => $late,
+            'is_late' => (bool) $evaluation['is_late'],
+            'late_minutes' => (int) $evaluation['late_minutes'],
+            'is_early_out' => false,
+            'early_out_minutes' => 0,
+            'time_plan_id' => (int) $plan->id,
+            'time_plan_name' => $plan->name,
+            'expected_hours' => (float) $plan->duty_hours,
             'note' => $data['note'] ?? null,
             'check_in_lat' => $this->coordinate($data['latitude'] ?? null),
             'check_in_lng' => $this->coordinate($data['longitude'] ?? null),
@@ -150,12 +159,21 @@ class HrService
             throw new ApiException('ALREADY_CHECKED_OUT', 'Already checked out for this date.', 422);
         }
 
+        $checkOut = Carbon::parse($data['time'] ?? now());
+        $evaluation = $this->timePlans->evaluatePunch($target, $checkOut, 'out');
+        /** @var \App\Models\AttendanceTimePlan $plan */
+        $plan = $evaluation['plan'];
         $geo = $this->geofence->verify($target, $this->coordinate($data['latitude'] ?? null), $this->coordinate($data['longitude'] ?? null));
-        $checkOut = $data['time'] ?? now();
         $hours = round(Carbon::parse($record->check_in)->diffInMinutes($checkOut) / 60, 2);
         $record->forceFill([
             'check_out' => $checkOut,
             'hours' => $hours,
+            'expected_hours' => (float) $plan->duty_hours,
+            'hours_variance' => round($hours - (float) $plan->duty_hours, 2),
+            'is_early_out' => (bool) $evaluation['is_early_out'],
+            'early_out_minutes' => (int) $evaluation['early_out_minutes'],
+            'time_plan_id' => (int) $plan->id,
+            'time_plan_name' => $plan->name,
             'note' => $data['note'] ?? $record->note,
             'check_out_lat' => $this->coordinate($data['latitude'] ?? null),
             'check_out_lng' => $this->coordinate($data['longitude'] ?? null),

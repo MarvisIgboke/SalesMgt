@@ -65,6 +65,13 @@ export interface HrAttendance {
   check_out: string | null
   hours: number
   is_late: boolean
+  is_early_out?: boolean
+  late_minutes?: number
+  early_out_minutes?: number
+  time_plan_id?: number | null
+  time_plan_name?: string | null
+  expected_hours?: number | null
+  hours_variance?: number | null
   note?: string | null
   check_in_location?: { lat: number; lng: number } | null
   check_out_location?: { lat: number; lng: number } | null

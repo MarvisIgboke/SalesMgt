@@ -145,6 +145,14 @@ Route::delete('/hr/documents/{document}', [HrController::class, 'deleteDocument'
 Route::get('/hr/attendance', [HrController::class, 'attendance']);
 Route::post('/hr/attendance/check-in', [HrController::class, 'checkIn']);
 Route::post('/hr/attendance/check-out', [HrController::class, 'checkOut']);
+Route::get('/attendance/time-plans', [App\Http\Controllers\AttendanceTimePlanController::class, 'index']);
+Route::get('/attendance/time-plans/mine', [App\Http\Controllers\AttendanceTimePlanController::class, 'myPlan']);
+Route::post('/attendance/time-plans', [App\Http\Controllers\AttendanceTimePlanController::class, 'store']);
+Route::put('/attendance/time-plans/{plan}', [App\Http\Controllers\AttendanceTimePlanController::class, 'update'])->whereNumber('plan');
+Route::post('/attendance/time-plans/{plan}/toggle', [App\Http\Controllers\AttendanceTimePlanController::class, 'toggle'])->whereNumber('plan');
+Route::post('/attendance/time-plans/{plan}/default', [App\Http\Controllers\AttendanceTimePlanController::class, 'setDefault'])->whereNumber('plan');
+Route::post('/attendance/time-plans/assign', [App\Http\Controllers\AttendanceTimePlanController::class, 'assign']);
+Route::get('/attendance/time-plans/history', [App\Http\Controllers\AttendanceTimePlanController::class, 'history']);
 Route::get('/hr/leave-types', [HrController::class, 'leaveTypes']);
 Route::post('/hr/leave/seed-balances', [HrController::class, 'seedBalances']);
 Route::get('/hr/leave-requests', [HrController::class, 'leaveRequests']);

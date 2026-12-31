@@ -10,6 +10,8 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Separator } from '@/components/ui/separator'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { AttendanceTimePlanSection } from '@/features/attendance/attendance-time-plan-section'
+import { usePermissions } from '@/lib/use-permissions'
 import { cn, initials } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
 import type { LucideIcon } from 'lucide-react'
@@ -26,6 +28,7 @@ export function SettingsPage() {
   const miniMode = useAppStore((s) => s.context?.mini_mode ?? false)
   const session = useAuthStore((s) => s.session)
   const user = session?.user
+  const { can } = usePermissions()
 
   const updateMode = useMutation({
     mutationFn: (enabled: boolean) => storeModeApi.update(enabled),
@@ -75,6 +78,8 @@ export function SettingsPage() {
           </CardContent>
         </Card>
       )}
+
+      {can('staff.edit') && <AttendanceTimePlanSection />}
 
       <Card>
         <CardHeader>

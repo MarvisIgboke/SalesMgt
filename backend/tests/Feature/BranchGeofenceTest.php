@@ -51,7 +51,7 @@ class BranchGeofenceTest extends TestCase
 
         // No GPS configured yet -> no geofence.
         $this->actingAs($rep, 'sanctum')->withHeaders($headers)
-            ->postJson('/api/v1/hr/attendance/check-in', ['note' => 'No GPS branch'])
+            ->postJson('/api/v1/hr/attendance/check-in', ['time' => now()->setTime(8, 0)->toIso8601String(), 'note' => 'No GPS branch'])
             ->assertOk();
         HrAttendance::query()->delete();
 
@@ -62,25 +62,25 @@ class BranchGeofenceTest extends TestCase
 
         // Missing auto GPS -> blocked.
         $this->actingAs($rep, 'sanctum')->withHeaders($headers)
-            ->postJson('/api/v1/hr/attendance/check-in', ['note' => 'No GPS'])
+            ->postJson('/api/v1/hr/attendance/check-in', ['time' => now()->setTime(8, 0)->toIso8601String(), 'note' => 'No GPS'])
             ->assertStatus(403)->assertJsonPath('code', 'GPS_REQUIRED');
 
         // Far away (~11km) -> blocked.
         $far = ['latitude' => 6.62, 'longitude' => 3.38];
         $this->actingAs($rep, 'sanctum')->withHeaders($headers)
-            ->postJson('/api/v1/hr/attendance/check-in', $far + ['note' => 'Far'])
+            ->postJson('/api/v1/hr/attendance/check-in', $far + ['time' => now()->setTime(8, 0)->toIso8601String(), 'note' => 'Far'])
             ->assertStatus(403)->assertJsonPath('code', 'OUTSIDE_BRANCH_RADIUS');
 
         // Business Admin is exempt.
         $this->actingAs($admin, 'sanctum')->withHeaders($headers)
-            ->postJson('/api/v1/hr/attendance/check-in', ['note' => 'Admin remote'])
+            ->postJson('/api/v1/hr/attendance/check-in', ['time' => now()->setTime(8, 0)->toIso8601String(), 'note' => 'Admin remote'])
             ->assertOk();
         HrAttendance::query()->delete();
 
         // Nearby (~50m) -> allowed, records auto GPS.
         $near = ['latitude' => 6.5248, 'longitude' => 3.3792];
         $this->actingAs($rep, 'sanctum')->withHeaders($headers)
-            ->postJson('/api/v1/hr/attendance/check-in', $near + ['note' => 'On site'])
+            ->postJson('/api/v1/hr/attendance/check-in', $near + ['time' => now()->setTime(8, 0)->toIso8601String(), 'note' => 'On site'])
             ->assertOk();
         $attendance = HrAttendance::query()->where('user_id', $rep->id)->firstOrFail();
         $this->assertSame('auto', $attendance->gps_source);

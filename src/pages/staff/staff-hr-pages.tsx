@@ -9,6 +9,7 @@ import { StaffPageShell } from '@/features/staff/staff-page-shell'
 import { StaffDataPanel } from '@/features/staff/staff-data-panel'
 import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
 import { hrApi, type HrPayrollLine } from '@/lib/api/endpoints/hr'
+import { attendanceTimePlanApi } from '@/lib/api/endpoints/attendance-time-plans'
 import { captureGps } from '@/lib/gps'
 import { downloadPayslipImage, downloadPayslipPdf } from '@/features/hr/payslip-document'
 import { ApiError } from '@/lib/api/errors'
@@ -20,6 +21,11 @@ export function AttendanceManagementPage() {
   const analytics = useStaffAnalytics()
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null)
   const attendance = useQuery({ queryKey: ['hr', 'attendance', 'all'], queryFn: () => hrApi.attendance({ per_page: 100 }) })
+  const myPlan = useQuery({ queryKey: ['attendance', 'time-plans', 'mine'], queryFn: () => attendanceTimePlanApi.myPlan() })
+  const plan = myPlan.data?.data.plan ?? null
+  const todayIso = new Date().getDay() || 7
+  const isOffDay = plan !== null && !plan.workdays.includes(todayIso)
+  const dayNames = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
   const clockIn = useMutation({
     mutationFn: async () => {
@@ -46,36 +52,78 @@ export function AttendanceManagementPage() {
       actions={
         <div className="flex flex-wrap items-center gap-2">
           {coords && <span className="inline-flex items-center gap-1 font-mono text-[10px] text-success"><MapPin className="h-3 w-3" /> {coords.latitude.toFixed(4)}, {coords.longitude.toFixed(4)}</span>}
-          <Button size="sm" disabled={clockIn.isPending} onClick={() => clockIn.mutate()}><LogIn className="h-3.5 w-3.5" /> Clock in</Button>
-          <Button size="sm" variant="outline" disabled={clockOut.isPending} onClick={() => clockOut.mutate()}><LogOut className="h-3.5 w-3.5" /> Clock out</Button>
+          {plan && (
+            <span className="font-mono text-[10px] text-muted-foreground">
+              IN {plan.clock_in_from}–{plan.clock_in_to} · OUT {plan.clock_out_from}–{plan.clock_out_to}
+            </span>
+          )}
+          <Button size="sm" disabled={clockIn.isPending || isOffDay} title={plan ? `Allowed ${plan.clock_in_from}–${plan.clock_in_to}` : undefined} onClick={() => clockIn.mutate()}><LogIn className="h-3.5 w-3.5" /> Clock in</Button>
+          <Button size="sm" variant="outline" disabled={clockOut.isPending || isOffDay} title={plan ? `Allowed ${plan.clock_out_from}–${plan.clock_out_to}` : undefined} onClick={() => clockOut.mutate()}><LogOut className="h-3.5 w-3.5" /> Clock out</Button>
         </div>
       }
     >
       {({ viewMode, setViewMode }) => (
-        <StaffDataPanel
-          title="Attendance Records"
-          subtitle={`${formatNumber(rows.length)} records · total ${formatNumber(rows.reduce((s, r) => s + Number(r.hours ?? 0), 0))} hours`}
-          rows={rows}
-          columns={[
-            { key: 'staff', label: 'Staff', render: (r) => r.user_name ?? '—' },
-            { key: 'date', label: 'Date', render: (r) => formatDate(r.date) },
-            { key: 'in', label: 'Check in', render: (r) => r.check_in ?? '—' },
-            { key: 'out', label: 'Check out', render: (r) => r.check_out ?? '—' },
-            { key: 'hours', label: 'Hours', align: 'right', render: (r) => `${formatNumber(r.hours)}h` },
-            { key: 'status', label: 'Status', render: (r) => (r.is_late ? <Badge variant="destructive">Late</Badge> : <Badge variant="success">On time</Badge>) },
-            { key: 'gps', label: 'GPS', render: (r) => r.check_in_location ? `${Number(r.check_in_location.lat).toFixed(4)}, ${Number(r.check_in_location.lng).toFixed(4)}` : '—' },
-          ]}
-          cardTitle={(r) => r.user_name ?? 'Staff'}
-          cardSubtitle={(r) => formatDate(r.date)}
-          cardMeta={(r) => <span className="font-mono text-sm font-bold">{formatNumber(r.hours)}h</span>}
-          cardFields={(r) => [
-            { label: 'Check in', value: r.check_in ?? '—' },
-            { label: 'Check out', value: r.check_out ?? '—' },
-            { label: 'Status', value: r.is_late ? 'Late' : 'On time' },
-          ]}
-          viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
-          loading={attendance.isLoading}
-        />
+        <>
+          {plan && (
+            <div className="rounded-2xl border border-border/70 bg-surface-elevated px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Your active Time Plan</span>
+                  <p className="mt-0.5 text-sm font-semibold">
+                    {plan.name}
+                    {!myPlan.data?.data.is_assigned && <Badge variant="outline" className="ml-2">Business default</Badge>}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2 font-mono text-[10px] text-muted-foreground">
+                  <span>Duty {formatNumber(plan.duty_hours)}h</span>
+                  <span>· {plan.workdays.map((d) => dayNames[d] ?? d).join(' ')}</span>
+                  <span>· Late after {plan.late_after}</span>
+                  <span>· Early out before {plan.early_out_before}</span>
+                </div>
+              </div>
+              {isOffDay && <p className="mt-2 text-xs text-warning">Today is an off day under this duty cycle; clock-in and clock-out are disabled.</p>}
+            </div>
+          )}
+          <StaffDataPanel
+            title="Attendance Records"
+            subtitle={`${formatNumber(rows.length)} records · total ${formatNumber(rows.reduce((s, r) => s + Number(r.hours ?? 0), 0))} hours`}
+            rows={rows}
+            columns={[
+              { key: 'staff', label: 'Staff', render: (r) => r.user_name ?? '—' },
+              { key: 'date', label: 'Date', render: (r) => formatDate(r.date) },
+              { key: 'plan', label: 'Time Plan', render: (r) => r.time_plan_name ?? '—' },
+              { key: 'in', label: 'Check in', render: (r) => r.check_in ?? '—' },
+              { key: 'out', label: 'Check out', render: (r) => r.check_out ?? '—' },
+              { key: 'hours', label: 'Hours', align: 'right', render: (r) => `${formatNumber(r.hours)}h` },
+              { key: 'expected', label: 'Expected / Variance', align: 'right', render: (r) => r.expected_hours == null ? '—' : (
+                <span className="font-mono text-xs">
+                  {formatNumber(r.expected_hours)}h
+                  {r.hours_variance != null && <span className={r.hours_variance < 0 ? 'ml-1 text-warning' : 'ml-1 text-muted-foreground'}>({r.hours_variance > 0 ? '+' : ''}{formatNumber(r.hours_variance)})</span>}
+                </span>
+              ) },
+              { key: 'status', label: 'Status', render: (r) => (
+                <div className="flex flex-wrap gap-1">
+                  {r.is_late && <Badge variant="destructive">Late{r.late_minutes ? ` ${r.late_minutes}m` : ''}</Badge>}
+                  {r.is_early_out && <Badge variant="warning">Early out{r.early_out_minutes ? ` ${r.early_out_minutes}m` : ''}</Badge>}
+                  {!r.is_late && !r.is_early_out && <Badge variant="success">On time</Badge>}
+                </div>
+              ) },
+              { key: 'gps', label: 'GPS', render: (r) => r.check_in_location ? `${Number(r.check_in_location.lat).toFixed(4)}, ${Number(r.check_in_location.lng).toFixed(4)}` : '—' },
+            ]}
+            cardTitle={(r) => r.user_name ?? 'Staff'}
+            cardSubtitle={(r) => `${formatDate(r.date)}${r.time_plan_name ? ` · ${r.time_plan_name}` : ''}`}
+            cardMeta={(r) => <span className="font-mono text-sm font-bold">{formatNumber(r.hours)}h</span>}
+            cardFields={(r) => [
+              { label: 'Check in', value: r.check_in ?? '—' },
+              { label: 'Check out', value: r.check_out ?? '—' },
+              { label: 'Expected hours', value: r.expected_hours == null ? '—' : `${formatNumber(r.expected_hours)}h` },
+              { label: 'Variance', value: r.hours_variance == null ? '—' : `${r.hours_variance > 0 ? '+' : ''}${formatNumber(r.hours_variance)}h` },
+              { label: 'Status', value: [r.is_late ? `Late ${r.late_minutes ?? 0}m` : '', r.is_early_out ? `Early out ${r.early_out_minutes ?? 0}m` : ''].filter(Boolean).join(' · ') || 'On time' },
+            ]}
+            viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
+            loading={attendance.isLoading}
+          />
+        </>
       )}
     </StaffPageShell>
   )

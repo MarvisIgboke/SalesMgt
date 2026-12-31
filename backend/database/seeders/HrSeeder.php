@@ -2,7 +2,9 @@
 
 namespace Database\Seeders;
 
+use App\Models\AttendanceTimePlan;
 use App\Models\HrLeaveType;
+use App\Services\AttendanceTimePlanService;
 use Illuminate\Database\Seeder;
 
 class HrSeeder extends Seeder
@@ -19,5 +21,10 @@ class HrSeeder extends Seeder
                 $type + ['is_active' => true],
             );
         }
+
+        AttendanceTimePlan::query()->firstOrCreate(
+            ['business_id' => 1, 'name' => AttendanceTimePlanService::DEFAULT_PLAN['name']],
+            array_merge(AttendanceTimePlanService::DEFAULT_PLAN, ['business_id' => 1]),
+        );
     }
 }
