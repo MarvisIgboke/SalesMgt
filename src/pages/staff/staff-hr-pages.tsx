@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, ClipboardCheck, Clock4, Download, FileImage, LogIn, LogOut, MapPin, Plus } from 'lucide-react'
+import { AlertTriangle, ClipboardCheck, Clock4, Download, FileImage, FileSpreadsheet, FileText, LogIn, LogOut, MapPin, Plus, Printer } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -11,6 +11,7 @@ import { StaffDataPanel } from '@/features/staff/staff-data-panel'
 import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
 import { hrApi, type HrPayrollLine } from '@/lib/api/endpoints/hr'
 import { attendanceTimePlanApi } from '@/lib/api/endpoints/attendance-time-plans'
+import { exportAttendanceExcel, exportAttendancePdf, printAttendanceRecords } from '@/features/attendance/attendance-export'
 import { staffApi } from '@/lib/api/endpoints/staff'
 import { usePermissions } from '@/lib/use-permissions'
 import { captureGps } from '@/lib/gps'
@@ -75,6 +76,17 @@ export function AttendanceManagementPage() {
     onError: (err) => toast.error(err instanceof ApiError || err instanceof Error ? err.message : 'Could not clock out'),
   })
   const rows = attendance.data?.data ?? []
+  const exportFilters = {
+    from,
+    to,
+    staffName: staffFilter ? (directory.data?.data.find((m) => String(m.id) === staffFilter)?.name ?? 'Selected staff') : 'All staff',
+  }
+  const exportSummary = {
+    total_records: stats?.total_records ?? rows.length,
+    total_duty_hours: stats?.total_duty_hours ?? 0,
+    total_late_clock_in: stats?.total_late_clock_in ?? 0,
+    total_early_clock_out: stats?.total_early_clock_out ?? 0,
+  }
   return (
     <StaffPageShell
       title="Attendance Management"
@@ -106,6 +118,9 @@ export function AttendanceManagementPage() {
           )}
           <Button size="sm" disabled={clockIn.isPending || isOffDay} title={plan ? `Allowed ${plan.clock_in_from}–${plan.clock_in_to}` : undefined} onClick={() => clockIn.mutate()}><LogIn className="h-3.5 w-3.5" /> Clock in</Button>
           <Button size="sm" variant="outline" disabled={clockOut.isPending || isOffDay} title={plan ? `Allowed ${plan.clock_out_from}–${plan.clock_out_to}` : undefined} onClick={() => clockOut.mutate()}><LogOut className="h-3.5 w-3.5" /> Clock out</Button>
+          <Button size="sm" variant="outline" onClick={() => printAttendanceRecords(rows, exportSummary, exportFilters)}><Printer className="h-3.5 w-3.5" /> Print</Button>
+          <Button size="sm" variant="outline" onClick={() => exportAttendancePdf(rows, exportSummary, exportFilters)}><FileText className="h-3.5 w-3.5" /> PDF</Button>
+          <Button size="sm" variant="outline" onClick={() => void exportAttendanceExcel(rows, exportSummary, exportFilters)}><FileSpreadsheet className="h-3.5 w-3.5" /> Excel</Button>
         </div>
       }
     >
