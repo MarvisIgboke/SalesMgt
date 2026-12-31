@@ -63,7 +63,7 @@ import { usePermissions } from '@/lib/use-permissions'
 import { useAuthStore } from '@/stores/auth'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
-import { formatCurrency, formatDateTime, formatNumber } from '@/lib/utils'
+import { formatCurrency, formatDate, formatDateTime, formatNumber } from '@/lib/utils'
 
 const EMPTY_STAFF: StaffInput = {
   name: '', email: '', password: '', phone: '', sex: '', salary: 0, roles: [], department_id: null,
@@ -104,6 +104,7 @@ export function StaffHubPage() {
   const [newDeptForStaff, setNewDeptForStaff] = useState('')
   const [engagementOpen, setEngagementOpen] = useState(false)
   const [engagementTab, setEngagementTab] = useState<'announcements' | 'queries' | 'tasks' | 'comments'>('announcements')
+  const [taskDetailsId, setTaskDetailsId] = useState<number | null>(null)
   const [announcement, setAnnouncement] = useState({ title: '', body: '', audience: 'all', branch_id: '', department_id: '' })
   const [queryForm, setQueryForm] = useState({ staff_id: '', title: '', message: '' })
   const [taskForm, setTaskForm] = useState({ staff_id: '', title: '', description: '', due_date: '' })
@@ -123,13 +124,24 @@ export function StaffHubPage() {
   const [to, setTo] = useState(() => localDate(new Date()))
   const [params] = useSearchParams()
   const initialTab = params.get('tab')
-  const [listTab, setListTab] = useState<'staff' | 'departments' | 'engagement'>(
-    initialTab === 'departments' || initialTab === 'engagement' ? initialTab : 'staff',
+  const [listTab, setListTab] = useState<'staff' | 'departments' | 'engagement' | 'tasks'>(
+    initialTab === 'departments' || initialTab === 'engagement' || initialTab === 'tasks' ? initialTab : 'staff',
   )
 
   const reload = () => {
     void queryClient.invalidateQueries({ queryKey: ['staff-hub'] })
     void queryClient.invalidateQueries({ queryKey: ['staff'] })
+  }
+  const openTaskDetails = (id: number) => {
+    setEngagementOpen(false)
+    setTaskReport('')
+    setTaskFiles([])
+    setTaskDetailsId(id)
+  }
+  const closeTaskDetails = () => {
+    setTaskDetailsId(null)
+    setTaskReport('')
+    setTaskFiles([])
   }
 
   const dashboard = useQuery({
@@ -154,7 +166,7 @@ export function StaffHubPage() {
     queryFn: () => departmentsApi.list({ with_counts: true }),
   })
   const roles = useQuery({ queryKey: ['staff-hub', 'roles'], queryFn: () => staffApi.roles() })
-  const engagementEnabled = engagementOpen || listTab === 'engagement'
+  const engagementEnabled = engagementOpen || taskDetailsId !== null || listTab === 'engagement' || listTab === 'tasks'
   const announcements = useQuery({
     queryKey: ['staff-hub', 'announcements'],
     queryFn: () => staffApi.announcements(),
@@ -303,6 +315,7 @@ export function StaffHubPage() {
   const data = dashboard.data?.data
   const staffRows = staff.data?.data ?? []
   const deptRows = departments.data?.data ?? []
+  const taskRows = tasks.data?.data ?? []
   const mixData: ChartDatum[] = (data?.department_mix ?? []).map((item) => ({ label: item.label, value: item.value }))
   const salesData: ChartDatum[] = (data?.sales_by_staff ?? []).map((item) => ({ label: item.label, value: item.value }))
   const trendData: ChartDatum[] = (data?.sales_trend ?? []).map((item) => ({ label: item.month, value: item.value }))
@@ -310,19 +323,19 @@ export function StaffHubPage() {
   const engagementItems = [
     ...(announcements.data?.data ?? []).map((item) => ({
       id: `announcement-${item.id}`, kind: 'Announcement', title: item.title ?? 'Announcement',
-      body: item.body ?? '', who: item.audience ?? '', status: '', date: item.created_at ?? '', documents: item.documents,
+      body: item.body ?? '', who: item.audience ?? '', status: '', date: item.created_at ?? '', documents: item.documents, taskId: null as number | null,
     })),
     ...(queries.data?.data ?? []).map((item) => ({
       id: `query-${item.id}`, kind: 'Query', title: item.title ?? 'Query',
-      body: item.message ?? '', who: item.staff_name ?? '', status: item.status ?? 'open', date: item.created_at ?? '', documents: item.documents,
+      body: item.message ?? '', who: item.staff_name ?? '', status: item.status ?? 'open', date: item.created_at ?? '', documents: item.documents, taskId: null as number | null,
     })),
     ...(tasks.data?.data ?? []).map((item) => ({
       id: `task-${item.id}`, kind: 'Task', title: item.title ?? 'Task',
-      body: [item.description, item.report ? `Report: ${item.report}` : null].filter(Boolean).join(' · '), who: item.staff_name ?? '', status: item.status ?? 'assigned', date: item.created_at ?? '', documents: item.documents,
+      body: [item.description, item.report ? `Report: ${item.report}` : null].filter(Boolean).join(' · '), who: item.staff_name ?? '', status: item.status ?? 'assigned', date: item.created_at ?? '', documents: item.documents, taskId: item.id as number | null,
     })),
     ...(comments.data?.data ?? []).map((item) => ({
       id: `comment-${item.id}`, kind: 'Comment', title: item.title ?? item.body ?? 'Comment',
-      body: item.body ?? '', who: item.staff_name ?? '', status: item.response ?? '', date: item.created_at ?? '', documents: item.documents,
+      body: item.body ?? '', who: item.staff_name ?? '', status: item.response ?? '', date: item.created_at ?? '', documents: item.documents, taskId: null as number | null,
     })),
   ]
 
@@ -341,6 +354,14 @@ export function StaffHubPage() {
         lines: ['STAFF ENGAGEMENT', ...engagementItems.map((i) => `${i.kind} | ${i.title} | ${i.who} | ${i.body} | ${i.status}`)],
         header: 'type,title,staff,body,status,date',
         rows: engagementItems.map((i) => [i.kind, i.title, i.who, i.body, i.status, i.date]),
+      }
+    }
+    if (listTab === 'tasks') {
+      return {
+        name: 'staff-tasks',
+        lines: ['STAFF TASKS', ...taskRows.map((t) => `${t.title} | ${t.staff_name ?? ''} | ${t.status ?? ''} | ${t.report ?? ''}`)],
+        header: 'title,staff,status,report,due,submitted',
+        rows: taskRows.map((t) => [t.title ?? '', t.staff_name ?? '', t.status ?? '', t.report ?? '', t.due_date ?? '', t.submitted_at ?? '']),
       }
     }
     return {
@@ -501,7 +522,7 @@ export function StaffHubPage() {
       {/* Shared toolbar for Staff list, Departments and Engagement sections */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-surface-elevated px-4 py-2.5">
         <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-          {listTab === 'departments' ? `${deptRows.length} departments` : listTab === 'engagement' ? `${engagementItems.length} engagement records` : `${staffRows.length} staff`}
+          {listTab === 'departments' ? `${deptRows.length} departments` : listTab === 'engagement' ? `${engagementItems.length} engagement records` : listTab === 'tasks' ? `${taskRows.length} tasks` : `${staffRows.length} staff`}
         </span>
         <div className="flex flex-wrap items-center gap-2">
           <ViewSwitch value={viewMode} onChange={setViewMode} />
@@ -517,6 +538,7 @@ export function StaffHubPage() {
           <TabsTrigger value="staff">Staff list</TabsTrigger>
           <TabsTrigger value="departments">Departments</TabsTrigger>
           <TabsTrigger value="engagement">Engagement</TabsTrigger>
+          <TabsTrigger value="tasks"><ClipboardCheck className="h-3.5 w-3.5" /> Tasks</TabsTrigger>
         </TabsList>
 
         <TabsContent value="staff" className="space-y-3">
@@ -712,13 +734,21 @@ export function StaffHubPage() {
             rows={engagementItems}
             columns={[
               { key: 'kind', label: 'Type', render: (i) => <Badge variant="outline">{i.kind}</Badge> },
-              { key: 'title', label: 'Title', render: (i) => <span className="font-semibold">{i.title}</span> },
+              { key: 'title', label: 'Title', render: (i) => i.taskId != null ? (
+                <button type="button" onClick={() => openTaskDetails(i.taskId!)} className="text-left font-semibold text-primary hover:underline">
+                  {i.title}
+                </button>
+              ) : <span className="font-semibold">{i.title}</span> },
               { key: 'who', label: 'Staff / Audience', render: (i) => i.who || '—' },
               { key: 'body', label: 'Details', render: (i) => <span className="max-w-56 truncate text-xs text-muted-foreground">{i.body || '—'}</span> },
               { key: 'status', label: 'Status', render: (i) => i.status ? <StatusBadge status={i.status} /> : '—' },
               { key: 'date', label: 'Date', render: (i) => i.date ? formatDateTime(i.date) : '—' },
             ]}
-            cardTitle={(i) => <span className="font-semibold">{i.title}</span>}
+            cardTitle={(i) => i.taskId != null ? (
+              <button type="button" onClick={() => openTaskDetails(i.taskId!)} className="text-left font-semibold text-primary hover:underline">
+                {i.title}
+              </button>
+            ) : <span className="font-semibold">{i.title}</span>}
             cardSubtitle={(i) => `${i.kind}${i.who ? ` · ${i.who}` : ''}${i.date ? ` · ${formatDateTime(i.date)}` : ''}`}
             cardMeta={(i) => (i.status ? <StatusBadge status={i.status} /> : <Badge variant="outline">{i.kind}</Badge>)}
             cardFields={(i) => [
@@ -731,6 +761,50 @@ export function StaffHubPage() {
             emptyDescription="Create an announcement, query, task or comment to see it here."
             headerExtra={<Button size="sm" onClick={() => setEngagementOpen(true)}><Plus className="h-4 w-4" /> New</Button>}
           />
+          </div>
+        </TabsContent>
+
+        <TabsContent value="tasks" className="space-y-3">
+          <div className="staff-print">
+            <StaffDataPanel
+              title="Staff Tasks"
+              subtitle="Select a task to view its report, evidence and review status"
+              rows={taskRows}
+              columns={[
+                { key: 'title', label: 'Task', render: (t) => (
+                  <button type="button" onClick={() => openTaskDetails(t.id)} className="text-left font-semibold text-primary hover:underline">
+                    {t.title ?? 'Task'}
+                  </button>
+                ) },
+                { key: 'staff', label: 'Staff', render: (t) => t.staff_name ?? '—' },
+                { key: 'due', label: 'Due', render: (t) => t.due_date ? formatDate(t.due_date) : '—' },
+                { key: 'status', label: 'Status', render: (t) => <StatusBadge status={t.status ?? 'assigned'} /> },
+                { key: 'report', label: 'Report', render: (t) => <span className="max-w-56 truncate text-xs text-muted-foreground">{t.report ?? '—'}</span> },
+                { key: 'documents', label: 'Evidence', render: (t) => t.documents?.length ? `${t.documents.length} file${t.documents.length > 1 ? 's' : ''}` : '—' },
+              ]}
+              cardTitle={(t) => (
+                <button type="button" onClick={() => openTaskDetails(t.id)} className="text-left font-semibold text-primary hover:underline">
+                  {t.title ?? 'Task'}
+                </button>
+              )}
+              cardSubtitle={(t) => `${t.staff_name ?? 'Unassigned'}${t.due_date ? ` · due ${formatDate(t.due_date)}` : ''}`}
+              cardMeta={(t) => <StatusBadge status={t.status ?? 'assigned'} />}
+              cardFields={(t) => [
+                { label: 'Description', value: t.description ?? '—' },
+                { label: 'Submitted report', value: t.report ?? '—' },
+                ...(t.documents?.length ? [{ label: 'Documents & evidence', value: <EngagementDocumentList documents={t.documents} /> }] : []),
+                ...(t.review_notes ? [{ label: 'Review note', value: t.review_notes }] : []),
+              ]}
+              viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
+              loading={tasks.isLoading}
+              emptyTitle="No tasks assigned"
+              emptyDescription="Assign a task to see it here."
+              headerExtra={canAssignTask ? (
+                <Button size="sm" onClick={() => { setEngagementTab('tasks'); setEngagementOpen(true) }}>
+                  <Plus className="h-4 w-4" /> Assign task
+                </Button>
+              ) : undefined}
+            />
           </div>
         </TabsContent>
       </Tabs>
@@ -1017,41 +1091,21 @@ export function StaffHubPage() {
               )}
               {(tasks.data?.data ?? []).map((item) => {
                 const status = item.status ?? 'assigned'
-                const showSubmit = item.staff_id === currentUserId && ['assigned', 'returned'].includes(status)
-                const showReview = canComplete && status === 'submitted'
                 return (
-                  <div key={item.id} className="space-y-2 rounded-lg border p-2 text-sm">
-                    <div className="flex justify-between"><strong>{item.title}</strong><StatusBadge status={status} /></div>
-                    <p className="text-muted-foreground">{item.staff_name} · {item.description}</p>
-                    {item.report && (
-                      <div className="rounded-lg bg-surface-sunken/50 px-2.5 py-2">
-                        <span className="font-mono text-[9px] uppercase text-muted-foreground">Submitted report</span>
-                        <p className="mt-0.5 text-xs">{item.report}</p>
-                      </div>
-                    )}
-                    {item.documents?.length ? (
-                      <div className="grid gap-1.5">
-                        <span className="font-mono text-[9px] uppercase text-muted-foreground">Evidence documents</span>
-                        <EngagementDocumentList documents={item.documents} />
-                      </div>
-                    ) : null}
-                    {item.review_notes && <p className="text-xs text-warning">Review note: {item.review_notes}</p>}
-                    {showSubmit && (
-                      <div className="grid gap-2 rounded-lg border border-dashed p-2">
-                        <Textarea value={taskReport} onChange={(event) => setTaskReport(event.target.value)} placeholder="Completion report" rows={2} />
-                        <EngagementDocumentPicker files={taskFiles} onChange={setTaskFiles} />
-                        <Button size="sm" disabled={!taskReport.trim() || taskFiles.length === 0} loading={submitTask.isPending} onClick={() => submitTask.mutate(item.id)}>
-                          Submit report & evidence
-                        </Button>
-                      </div>
-                    )}
-                    {showReview && (
-                      <div className="flex flex-wrap gap-2">
-                        <Input value={reviewNotes[item.id] ?? ''} onChange={(event) => setReviewNotes((p) => ({ ...p, [item.id]: event.target.value }))} placeholder="Review note" className="h-8 flex-1" />
-                        <Button size="sm" loading={reviewTask.isPending} onClick={() => reviewTask.mutate({ id: item.id, decision: 'completed', notes: reviewNotes[item.id] })}>Mark completed</Button>
-                        <Button size="sm" variant="destructive" loading={reviewTask.isPending} onClick={() => reviewTask.mutate({ id: item.id, decision: 'returned', notes: reviewNotes[item.id] })}>Return</Button>
-                      </div>
-                    )}
+                  <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-surface-elevated px-3 py-2.5 text-sm transition-colors hover:border-primary/40">
+                    <button type="button" onClick={() => openTaskDetails(item.id)} className="min-w-0 flex-1 text-left">
+                      <span className="block truncate font-semibold text-foreground">{item.title}</span>
+                      <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                        {item.staff_name ?? 'Unassigned'}{item.due_date ? ` · due ${formatDate(item.due_date)}` : ''}
+                        {item.report ? ` · ${item.report}` : ''}
+                      </span>
+                    </button>
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={status} />
+                      <Button size="sm" variant="outline" onClick={() => openTaskDetails(item.id)}>
+                        <Eye className="h-3.5 w-3.5" /> View details
+                      </Button>
+                    </div>
                   </div>
                 )
               })}
@@ -1076,6 +1130,123 @@ export function StaffHubPage() {
             </TabsContent>
           </Tabs>
           <DialogFooter><Button variant="outline" onClick={() => setEngagementOpen(false)}>Close</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={taskDetailsId !== null} onOpenChange={(open) => { if (!open) closeTaskDetails() }}>
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+          {(() => {
+            const item = (tasks.data?.data ?? []).find((t) => t.id === taskDetailsId)
+            if (!item) return null
+            const status = item.status ?? 'assigned'
+            const showSubmit = item.staff_id === currentUserId && ['assigned', 'returned'].includes(status)
+            const showReview = canComplete && status === 'submitted'
+            const timeline = [
+              { label: 'Assigned to', value: item.staff_name ?? '—' },
+              { label: 'Due date', value: item.due_date ? formatDate(item.due_date) : '—' },
+              { label: 'Submitted', value: item.submitted_at ? formatDateTime(item.submitted_at) : '—' },
+              { label: 'Reviewed', value: item.reviewed_at ? formatDateTime(item.reviewed_at) : '—' },
+            ]
+            return (
+              <>
+                <DialogHeader className="space-y-2 border-b border-border/70 pb-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3 pr-6">
+                    <div className="min-w-0">
+                      <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Task details</span>
+                      <DialogTitle className="mt-1 text-lg leading-tight">{item.title ?? 'Task'}</DialogTitle>
+                      <DialogDescription>Task #{item.id} · {item.staff_name ?? 'Unassigned'}</DialogDescription>
+                    </div>
+                    <StatusBadge status={status} />
+                  </div>
+                </DialogHeader>
+
+                <div className="grid gap-4">
+                  <div className="grid grid-cols-2 gap-3 rounded-xl border border-border/70 bg-surface-sunken/40 p-3 sm:grid-cols-4">
+                    {timeline.map((entry) => (
+                      <div key={entry.label} className="min-w-0">
+                        <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{entry.label}</p>
+                        <p className="mt-1 truncate text-xs font-medium text-foreground" title={entry.value}>{entry.value}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <section className="space-y-1.5">
+                    <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Description</h4>
+                    <p className="whitespace-pre-wrap text-sm text-foreground">{item.description || 'No description provided.'}</p>
+                  </section>
+
+                  <section className="space-y-1.5 rounded-xl border border-border/70 bg-surface-elevated p-3">
+                    <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Submitted report</h4>
+                    {item.report ? (
+                      <p className="whitespace-pre-wrap text-sm text-foreground">{item.report}</p>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">No report has been submitted yet.</p>
+                    )}
+                  </section>
+
+                  <section className="space-y-2">
+                    <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Documents & evidence</h4>
+                    {item.documents?.length ? (
+                      <div className="space-y-2">
+                        <EngagementDocumentList documents={item.documents} />
+                        <p className="font-mono text-[9px] text-muted-foreground">Click a document to preview or open it.</p>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">No documents attached.</p>
+                    )}
+                  </section>
+
+                  {item.review_notes && (
+                    <section className="space-y-1.5 rounded-xl border border-warning/40 bg-warning/10 p-3">
+                      <h4 className="font-mono text-[10px] uppercase tracking-wider text-warning">Review note</h4>
+                      <p className="whitespace-pre-wrap text-sm">{item.review_notes}</p>
+                    </section>
+                  )}
+
+                  {showSubmit && (
+                    <section className="space-y-2 rounded-xl border border-dashed border-primary/40 bg-surface-sunken/30 p-3">
+                      <h4 className="font-mono text-[10px] uppercase tracking-wider text-primary">Submit completion evidence</h4>
+                      {item.documents?.length ? <EngagementDocumentList documents={item.documents} /> : null}
+                      <Textarea value={taskReport} onChange={(event) => setTaskReport(event.target.value)} placeholder="Describe how the task was completed..." rows={3} />
+                      <EngagementDocumentPicker files={taskFiles} onChange={setTaskFiles} />
+                      <Button
+                        size="sm"
+                        disabled={!taskReport.trim() || taskFiles.length === 0}
+                        loading={submitTask.isPending}
+                        onClick={() => submitTask.mutate(item.id)}
+                      >
+                        Submit report & evidence
+                      </Button>
+                    </section>
+                  )}
+
+                  {showReview && (
+                    <section className="space-y-2 rounded-xl border border-border/70 bg-surface-sunken/30 p-3">
+                      <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Admin review</h4>
+                      <p className="text-xs text-muted-foreground">Review the submitted report and evidence documents above before deciding.</p>
+                      <Input
+                        value={reviewNotes[item.id] ?? ''}
+                        onChange={(event) => setReviewNotes((p) => ({ ...p, [item.id]: event.target.value }))}
+                        placeholder="Review note (optional)"
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <Button size="sm" loading={reviewTask.isPending} onClick={() => reviewTask.mutate({ id: item.id, decision: 'completed', notes: reviewNotes[item.id] })}>
+                          Mark completed
+                        </Button>
+                        <Button size="sm" variant="destructive" loading={reviewTask.isPending} onClick={() => reviewTask.mutate({ id: item.id, decision: 'returned', notes: reviewNotes[item.id] })}>
+                          Return
+                        </Button>
+                      </div>
+                    </section>
+                  )}
+                </div>
+
+                <DialogFooter className="border-t border-border/70 pt-4">
+                  <Button variant="outline" onClick={closeTaskDetails}>Close</Button>
+                </DialogFooter>
+              </>
+            )
+          })()}
         </DialogContent>
       </Dialog>
 
