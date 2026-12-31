@@ -6,6 +6,7 @@ use App\Support\BelongsToBusiness;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\URL;
 
 class StaffEngagementDocument extends Model
 {
@@ -31,6 +32,10 @@ class StaffEngagementDocument extends Model
         return [
             'id' => (int) $this->id,
             'path' => $this->path,
+            'url' => URL::temporarySignedRoute('v1.engagement-document.preview', now()->addHours(2), [
+                'document' => (int) $this->id,
+                'business_id' => (int) $this->business_id,
+            ]),
             'original_name' => $this->original_name,
             'mime' => $this->mime,
             'size' => (int) $this->size,

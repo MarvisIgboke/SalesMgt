@@ -72,6 +72,7 @@ export interface StaffDocument {
 export interface EngagementDocument {
   id: number
   path: string
+  url?: string
   original_name: string
   mime: string | null
   size: number
@@ -97,7 +98,7 @@ export interface StaffEngagementItem {
   submitted_at?: string | null
   reviewed_at?: string | null
   created_at?: string | null
-  evidences?: Array<{ id: number; path: string; original_name?: string | null }>
+  evidences?: Array<{ id: number; path: string; url?: string; original_name?: string | null }>
   audience?: string
   staff_count?: number
 }

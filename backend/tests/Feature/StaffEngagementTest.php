@@ -81,6 +81,14 @@ class StaffEngagementTest extends TestCase
         $this->assertCount(2, $data['documents']);
         $this->assertSame('memo.pdf', $data['documents'][0]['original_name']);
         $this->assertStringStartsWith('/storage/staff-engagement/', $data['documents'][0]['path']);
+        $this->assertStringContainsString('/api/v1/engagement-documents/', $data['documents'][0]['url']);
+
+        // Signed preview URL opens without an Authorization header (new browser tab).
+        \Illuminate\Support\Facades\Auth::forgetGuards();
+        $this->get($data['documents'][0]['url'])
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->get($data['documents'][0]['url'].'&tampered=1')->assertForbidden();
 
         $listed = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
             ->getJson('/api/v1/staff/engagement/announcements')
@@ -129,14 +137,20 @@ class StaffEngagementTest extends TestCase
             ->post("/api/v1/staff/engagement/tasks/{$taskId}/submit", [])
             ->assertStatus(422);
 
-        $this->actingAs($staff, 'sanctum')->withHeaders($headers)
+        $submitted = $this->actingAs($staff, 'sanctum')->withHeaders($headers)
             ->post("/api/v1/staff/engagement/tasks/{$taskId}/submit", [
                 'report' => 'Counted 120 units.',
                 'documents' => [UploadedFile::fake()->image('count.png')],
+                'evidences' => [UploadedFile::fake()->image('legacy.png')],
             ])->assertOk()
             ->assertJsonPath('data.status', 'submitted')
             ->assertJsonPath('data.report', 'Counted 120 units.')
-            ->assertJsonCount(1, 'data.documents');
+            ->assertJsonCount(1, 'data.documents')
+            ->json('data');
+
+        \Illuminate\Support\Facades\Auth::forgetGuards();
+        $this->get($submitted['documents'][0]['url'])->assertOk()->assertHeader('Content-Type', 'image/png');
+        $this->get($submitted['evidences'][0]['url'])->assertOk()->assertHeader('Content-Type', 'image/png');
 
         // Admin sees the submitted report and evidence before deciding.
         $tasks = $this->actingAs($admin, 'sanctum')->withHeaders($headers)

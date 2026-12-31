@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class StaffEngagementController extends Controller
 {
@@ -310,5 +311,41 @@ class StaffEngagementController extends Controller
         ])->save();
 
         return ApiResponse::success($record->present(), 'Response recorded.');
+    }
+
+    /** Stream an engagement document via a short-lived signed URL (works in a new browser tab). */
+    public function previewDocument(Request $request, int $document)
+    {
+        TenantContext::setBusinessId((int) $request->query('business_id'));
+        $record = StaffEngagementDocument::query()->findOrFail($document);
+
+        return $this->serveStoredFile($record->path, $record->original_name, $record->mime);
+    }
+
+    /** Stream a legacy task evidence image via a short-lived signed URL. */
+    public function previewEvidence(Request $request, int $evidence)
+    {
+        TenantContext::setBusinessId((int) $request->query('business_id'));
+        $record = StaffTaskEvidence::query()->findOrFail($evidence);
+
+        return $this->serveStoredFile($record->path, $record->original_name ?? 'evidence', null);
+    }
+
+    private function serveStoredFile(string $path, string $name, ?string $mime)
+    {
+        $relative = ltrim(preg_replace('#^/storage/#', '', $path) ?? '', '/');
+        abort_if($relative === '' || str_contains($relative, '..') || str_contains($relative, '\\'), 404);
+        $disk = Storage::disk('public');
+        abort_unless($disk->exists($relative), 404);
+        $full = $disk->path($relative);
+        $headers = [
+            'Content-Disposition' => 'inline; filename="'.str_replace(['"', "\r", "\n"], '', $name).'"',
+            'Cache-Control' => 'private, max-age=3600',
+        ];
+        if ($mime !== null && $mime !== '') {
+            $headers['Content-Type'] = $mime;
+        }
+
+        return response()->file($full, $headers);
     }
 }

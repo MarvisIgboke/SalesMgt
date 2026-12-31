@@ -126,7 +126,7 @@ export function EngagementDocumentList({ documents, className }: { documents?: E
       {documents.map((doc) => (
         <a
           key={doc.id}
-          href={doc.path}
+          href={doc.url ?? doc.path}
           target="_blank"
           rel="noreferrer"
           title={`Open ${doc.original_name}`}
