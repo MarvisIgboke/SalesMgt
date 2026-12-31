@@ -2,15 +2,20 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\HrDocument;
 use App\Models\HrLeaveRequest;
+use App\Models\HrLeaveType;
 use App\Models\HrPayrollLine;
 use App\Models\HrPayrollRun;
 use App\Models\HrProfile;
+use App\Models\StaffEngagementDocument;
 use App\Models\User;
 use App\Services\HrService;
 use App\Support\ApiResponse;
+use App\Support\TenantContext;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 
 class HrController extends Controller
 {
@@ -190,7 +195,59 @@ class HrController extends Controller
     {
         $this->authorize($request, 'hr.view');
 
-        return ApiResponse::success($this->hr->leaveTypes()->map(fn ($type) => $type->present())->all());
+        return ApiResponse::success(
+            $this->hr->leaveTypes($request->boolean('all'))->map(fn ($type) => $type->present())->all()
+        );
+    }
+
+    public function storeLeaveType(Request $request)
+    {
+        $this->authorize($request, 'hr.manage');
+        $data = $request->validate($this->leaveTypeRules());
+        $type = $this->hr->createLeaveType($data);
+        AuditLog::record('hr.leave_type_created', 'hr_leave_type', (int) $type->id, ['name' => $type->name]);
+
+        return ApiResponse::success($type->present(), 'Leave type created.');
+    }
+
+    public function updateLeaveType(Request $request, int $type)
+    {
+        $this->authorize($request, 'hr.manage');
+        $record = HrLeaveType::query()->findOrFail($type);
+        $data = $request->validate($this->leaveTypeRules($record));
+        $updated = $this->hr->updateLeaveType($record, $data);
+        AuditLog::record('hr.leave_type_updated', 'hr_leave_type', (int) $updated->id, ['name' => $updated->name]);
+
+        return ApiResponse::success($updated->present(), 'Leave type updated.');
+    }
+
+    public function deleteLeaveType(Request $request, int $type)
+    {
+        $this->authorize($request, 'hr.manage');
+        $record = HrLeaveType::query()->findOrFail($type);
+        $this->hr->deleteLeaveType($record);
+        AuditLog::record('hr.leave_type_deleted', 'hr_leave_type', $type, ['name' => $record->name]);
+
+        return ApiResponse::success(null, 'Leave type deleted.');
+    }
+
+    /** @return array<string, array<int, string>> */
+    private function leaveTypeRules(?HrLeaveType $type = null): array
+    {
+        $uniqueName = \Illuminate\Validation\Rule::unique('hr_leave_types', 'name')->where('business_id', TenantContext::businessId());
+        $uniqueCode = \Illuminate\Validation\Rule::unique('hr_leave_types', 'code')->where('business_id', TenantContext::businessId());
+        if ($type !== null) {
+            $uniqueName->ignore($type->id);
+            $uniqueCode->ignore($type->id);
+        }
+
+        return [
+            'name' => ['required', 'string', 'max:120', $uniqueName],
+            'code' => ['required', 'string', 'max:30', $uniqueCode],
+            'annual_days' => ['required', 'numeric', 'min:0', 'max:365'],
+            'is_paid' => ['boolean'],
+            'is_active' => ['boolean'],
+        ];
     }
 
     public function seedBalances(Request $request)
@@ -215,6 +272,13 @@ class HrController extends Controller
         );
     }
 
+    public function leaveSummary(Request $request)
+    {
+        $this->authorize($request, 'hr.view');
+
+        return ApiResponse::success($this->hr->leaveSummary($request->only(['user_id', 'from', 'to'])));
+    }
+
     public function requestLeave(Request $request)
     {
         $this->authorize($request, 'hr.leave.request');
@@ -224,9 +288,30 @@ class HrController extends Controller
             'from_date' => ['required', 'date'],
             'to_date' => ['required', 'date'],
             'reason' => ['nullable', 'string', 'max:500'],
+            'documents' => ['nullable', 'array', 'max:5'],
+            'documents.*' => ['file', 'mimes:jpg,jpeg,png,webp,gif,pdf,xls,xlsx,csv', 'max:10240'],
         ]);
 
-        return ApiResponse::success($this->hr->requestLeave($request->user(), $data)->present(), 'Leave request submitted.');
+        $record = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $data) {
+            $created = $this->hr->requestLeave($request->user(), $data);
+            foreach ($request->file('documents', []) as $file) {
+                /** @var UploadedFile $file */
+                StaffEngagementDocument::create([
+                    'business_id' => TenantContext::businessId(),
+                    'attachable_type' => $created->getMorphClass(),
+                    'attachable_id' => (int) $created->id,
+                    'path' => '/storage/'.$file->store('staff-engagement', 'public'),
+                    'original_name' => $file->getClientOriginalName(),
+                    'mime' => $file->getMimeType(),
+                    'size' => $file->getSize(),
+                    'uploaded_by' => $request->user()->id,
+                ]);
+            }
+
+            return $created->load('documents');
+        });
+
+        return ApiResponse::success($record->present(), 'Leave request submitted.');
     }
 
     public function approveLeave(Request $request, int $leave)

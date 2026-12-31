@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Support\BelongsToBusiness;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 class HrLeaveRequest extends Model
 {
@@ -35,6 +36,11 @@ class HrLeaveRequest extends Model
         return $this->belongsTo(User::class, 'approved_by');
     }
 
+    public function documents(): MorphMany
+    {
+        return $this->morphMany(StaffEngagementDocument::class, 'attachable');
+    }
+
     public function present(): array
     {
         return [
@@ -48,6 +54,7 @@ class HrLeaveRequest extends Model
             'to_date' => $this->to_date?->toDateString(),
             'days' => (float) $this->days,
             'reason' => $this->reason,
+            'documents' => $this->documents->map(fn (StaffEngagementDocument $d) => $d->present())->all(),
             'status' => $this->status,
             'approved_by_name' => $this->approver?->name,
             'decided_at' => $this->decided_at?->toIso8601String(),

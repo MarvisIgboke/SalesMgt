@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, ClipboardCheck, Clock4, Download, FileImage, FileSpreadsheet, FileText, LogIn, LogOut, MapPin, Plus, Printer } from 'lucide-react'
+import { AlertTriangle, CalendarCheck2, CheckCircle2, ClipboardCheck, Clock3, Clock4, Download, FileImage, FileSpreadsheet, FileText, LogIn, LogOut, MapPin, Plus, Printer, X, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CardActions } from '@/components/common/card-actions'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { StatusBadge } from '@/components/common/status-badge'
 import { StaffPageShell } from '@/features/staff/staff-page-shell'
 import { StaffDataPanel } from '@/features/staff/staff-data-panel'
@@ -13,6 +14,7 @@ import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
 import { hrApi, type HrPayrollLine } from '@/lib/api/endpoints/hr'
 import { attendanceTimePlanApi } from '@/lib/api/endpoints/attendance-time-plans'
 import { exportAttendanceExcel, exportAttendancePdf, printAttendanceRecords } from '@/features/attendance/attendance-export'
+import { EngagementDocumentList, EngagementDocumentPicker } from '@/features/staff/engagement-document-picker'
 import { staffApi } from '@/lib/api/endpoints/staff'
 import { usePermissions } from '@/lib/use-permissions'
 import { captureGps } from '@/lib/gps'
@@ -223,17 +225,47 @@ export function LeaveManagementPage() {
   const queryClient = useQueryClient()
   const analytics = useStaffAnalytics()
   const navigate = useNavigate()
+  const { can } = usePermissions()
+  const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const [from, setFrom] = useState(() => localDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)))
+  const [to, setTo] = useState(() => localDate(new Date()))
+  const [staffFilter, setStaffFilter] = useState('')
+  const [modalOpen, setModalOpen] = useState(false)
   const [typeId, setTypeId] = useState('')
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
+  const [reqFrom, setReqFrom] = useState('')
+  const [reqTo, setReqTo] = useState('')
   const [reason, setReason] = useState('')
+  const [docs, setDocs] = useState<File[]>([])
 
-  const requests = useQuery({ queryKey: ['hr', 'leave-requests'], queryFn: () => hrApi.leaveRequests({ per_page: 100 }) })
+  const params = { from: from || undefined, to: to || undefined, user_id: staffFilter ? Number(staffFilter) : undefined }
+  const requests = useQuery({
+    queryKey: ['hr', 'leave-requests', 'all', from, to, staffFilter],
+    queryFn: () => hrApi.leaveRequests({ ...params, per_page: 100 }),
+    placeholderData: (prev) => prev,
+  })
+  const summary = useQuery({
+    queryKey: ['hr', 'leave-requests', 'summary', from, to, staffFilter],
+    queryFn: () => hrApi.leaveSummary(params),
+    placeholderData: (prev) => prev,
+  })
   const types = useQuery({ queryKey: ['hr', 'leave-types'], queryFn: () => hrApi.leaveTypes() })
+  const directory = useQuery({
+    queryKey: ['staff', 'directory'],
+    queryFn: () => staffApi.list({ per_page: 100 }),
+    enabled: can('staff.view'),
+  })
 
+  const resetForm = () => { setTypeId(''); setReqFrom(''); setReqTo(''); setReason(''); setDocs([]) }
   const requestLeave = useMutation({
-    mutationFn: () => hrApi.requestLeave({ hr_leave_type_id: Number(typeId), from_date: from, to_date: to, reason: reason || undefined }),
-    onSuccess: () => { toast.success('Leave request submitted'); setTypeId(''); setFrom(''); setTo(''); setReason(''); void queryClient.invalidateQueries({ queryKey: ['hr'] }) },
+    mutationFn: () => hrApi.requestLeave({
+      hr_leave_type_id: Number(typeId), from_date: reqFrom, to_date: reqTo,
+      reason: reason || undefined, documents: docs,
+    }),
+    onSuccess: () => {
+      toast.success('Leave request submitted')
+      setModalOpen(false); resetForm()
+      void queryClient.invalidateQueries({ queryKey: ['hr'] })
+    },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not submit leave'),
   })
   const approve = useMutation({
@@ -246,40 +278,81 @@ export function LeaveManagementPage() {
     onSuccess: () => { toast.success('Leave rejected'); void queryClient.invalidateQueries({ queryKey: ['hr'] }) },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not reject leave'),
   })
+
+  const stats = summary.data?.data
+  const leaveRibbon = [
+    { label: 'Total Active Leave', value: formatNumber(stats?.total_active_leave ?? 0), hint: 'Current ongoing leave', icon: CalendarCheck2, tone: 'text-info' },
+    { label: 'Total Pending Leave Requests', value: formatNumber(stats?.total_pending_leave_requests ?? 0), hint: 'Awaiting approval', icon: Clock3, tone: 'text-warning' },
+    { label: 'Total Approved Leave', value: formatNumber(stats?.total_approved_leave ?? 0), hint: 'Approved in selected range', icon: CheckCircle2, tone: 'text-success' },
+    { label: 'Total Rejected Leave Request', value: formatNumber(stats?.total_rejected_leave_request ?? 0), hint: 'Rejected in selected range', icon: XCircle, tone: 'text-destructive' },
+  ]
   const rows = requests.data?.data ?? []
+
   return (
+    <>
     <StaffPageShell
       title="Leave Management"
       description="Leave requests, balances and approvals."
       ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
+      ribbonOverride={
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          {leaveRibbon.map((card) => (
+            <div key={card.label} className="rounded-2xl border border-border bg-surface-elevated p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{card.label}</span>
+                <card.icon className={cn('h-4 w-4', card.tone)} />
+              </div>
+              <p className={cn('mt-2 truncate font-mono text-xl font-bold', card.tone)}>
+                {summary.isLoading ? '—' : card.value}
+              </p>
+              <p className="mt-1 truncate font-mono text-[9px] text-muted-foreground">{card.hint}</p>
+            </div>
+          ))}
+        </div>
+      }
+      actions={<Button size="sm" onClick={() => { resetForm(); setModalOpen(true) }}><Plus className="h-3.5 w-3.5" /> New leave request</Button>}
     >
       {({ viewMode, setViewMode }) => (
         <>
           <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-border/70 bg-surface-elevated p-4">
             <div className="grid gap-1">
-              <span className="font-mono text-[9px] uppercase text-muted-foreground">Leave type</span>
-              <select value={typeId} onChange={(e) => setTypeId(e.target.value)} className="h-9 w-40 rounded-lg border border-input bg-background px-2 text-xs">
-                <option value="">Select type</option>
-                {(types.data?.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </select>
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">From</span>
+              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-40 text-xs" />
             </div>
-            <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">From</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-xs" /></div>
-            <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">To</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-xs" /></div>
-            <div className="grid flex-1 gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Reason</span><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Optional reason" className="h-9 rounded-lg border border-input bg-background px-3 text-xs" /></div>
-            <Button size="sm" disabled={!typeId || !from || !to || requestLeave.isPending} onClick={() => requestLeave.mutate()}><Plus className="h-3.5 w-3.5" /> Request leave</Button>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">To</span>
+              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-40 text-xs" />
+            </div>
+            {can('staff.view') && (
+              <div className="grid min-w-52 flex-1 gap-1">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Staff</span>
+                <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-xs">
+                  <option value="">All staff</option>
+                  {(directory.data?.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+              </div>
+            )}
+            <Button variant="outline" size="sm" onClick={() => {
+              const d = new Date()
+              setFrom(localDate(new Date(d.getFullYear(), d.getMonth(), 1)))
+              setTo(localDate(d))
+              setStaffFilter('')
+            }}>This month</Button>
           </div>
 
           <StaffDataPanel
             title="Leave Requests"
-            subtitle={`${formatNumber(rows.length)} requests · ${formatNumber(rows.filter((r) => r.status === 'pending').length)} pending`}
+            subtitle={`${formatNumber(stats?.total_approved_leave ?? rows.length)} approved · ${formatNumber(stats?.total_pending_leave_requests ?? 0)} pending in range`}
             rows={rows}
             columns={[
               { key: 'staff', label: 'Staff', render: (r) => r.user_name ?? '—' },
               { key: 'type', label: 'Type', render: (r) => r.leave_type ?? '—' },
               { key: 'period', label: 'Period', render: (r) => `${formatDate(r.from_date)} → ${formatDate(r.to_date)}` },
               { key: 'days', label: 'Days', align: 'right', render: (r) => formatNumber(r.days) },
+              { key: 'reason', label: 'Reason', render: (r) => <span className="block w-56 truncate text-xs text-muted-foreground" title={r.reason ?? ''}>{r.reason || '—'}</span> },
+              { key: 'documents', label: 'Documents', render: (r) => <EngagementDocumentList documents={r.documents} /> },
               { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
-              { key: 'actions', label: 'Actions', align: 'right', render: (r) => r.status === 'pending' ? (
+              { key: 'actions', label: 'Actions', align: 'right', render: (r) => r.status === 'pending' && can('hr.leave.approve') ? (
                 <div className="flex justify-end gap-1">
                   <Button variant="ghost" size="sm" disabled={approve.isPending} onClick={() => approve.mutate(r.id)}>Approve</Button>
                   <Button variant="ghost" size="sm" disabled={reject.isPending} onClick={() => reject.mutate(r.id)}>Reject</Button>
@@ -289,14 +362,76 @@ export function LeaveManagementPage() {
             cardTitle={(r) => r.user_name ?? 'Staff'}
             cardSubtitle={(r) => `${r.leave_type ?? 'Leave'} · ${formatDate(r.from_date)} → ${formatDate(r.to_date)}`}
             cardMeta={(r) => <StatusBadge status={r.status} />}
-            cardFields={(r) => [{ label: 'Days', value: formatNumber(r.days) }, { label: 'Reason', value: r.reason ?? '—' }]}
-            cardActions={(r) => <Button variant="ghost" size="sm" onClick={() => navigate(`/staff/${r.user_id}`)}>Profile</Button>}
+            cardFields={(r) => [
+              { label: 'Days', value: formatNumber(r.days) },
+              { label: 'Reason', value: r.reason ?? '—' },
+              ...(r.documents?.length ? [{ label: 'Documents', value: <EngagementDocumentList documents={r.documents} /> }] : []),
+            ]}
+            cardActions={(r) => (
+              <div className="flex items-center gap-1">
+                {r.status === 'pending' && can('hr.leave.approve') && (
+                  <>
+                    <Button variant="ghost" size="sm" disabled={approve.isPending} onClick={() => approve.mutate(r.id)}>Approve</Button>
+                    <Button variant="ghost" size="sm" disabled={reject.isPending} onClick={() => reject.mutate(r.id)}>Reject</Button>
+                  </>
+                )}
+                <Button variant="ghost" size="sm" onClick={() => navigate(`/staff/${r.user_id}`)}>Profile</Button>
+              </div>
+            )}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={requests.isLoading}
           />
         </>
       )}
     </StaffPageShell>
+
+      <Dialog open={modalOpen} onOpenChange={(open) => { if (!open) { setModalOpen(false); resetForm() } }}>
+        <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+          <DialogHeader className="flex-row items-center justify-between">
+            <div>
+              <DialogTitle>New leave request</DialogTitle>
+              <DialogDescription>Submit a leave request with optional supporting documents.</DialogDescription>
+            </div>
+            <button type="button" aria-label="Close" onClick={() => { setModalOpen(false); resetForm() }} className="text-muted-foreground hover:text-foreground">
+              <X className="h-4 w-4" />
+            </button>
+          </DialogHeader>
+          <div className="grid gap-3 py-2">
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase text-muted-foreground">Leave type</span>
+              <select value={typeId} onChange={(e) => setTypeId(e.target.value)} className="h-10 rounded-lg border border-input bg-background px-3 text-sm">
+                <option value="">Select type</option>
+                {(types.data?.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name} ({formatNumber(t.annual_days)} days)</option>)}
+              </select>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-1">
+                <span className="font-mono text-[9px] uppercase text-muted-foreground">From</span>
+                <Input type="date" value={reqFrom} onChange={(e) => setReqFrom(e.target.value)} />
+              </div>
+              <div className="grid gap-1">
+                <span className="font-mono text-[9px] uppercase text-muted-foreground">To</span>
+                <Input type="date" value={reqTo} onChange={(e) => setReqTo(e.target.value)} />
+              </div>
+            </div>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase text-muted-foreground">Reason</span>
+              <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Optional reason" />
+            </div>
+            <div className="grid gap-1.5">
+              <span className="font-mono text-[9px] uppercase text-muted-foreground">Supporting documents</span>
+              <EngagementDocumentPicker files={docs} onChange={setDocs} />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" size="sm" onClick={() => { setModalOpen(false); resetForm() }}>Cancel</Button>
+              <Button size="sm" disabled={!typeId || !reqFrom || !reqTo || requestLeave.isPending} onClick={() => requestLeave.mutate()}>
+                <Plus className="h-3.5 w-3.5" /> Request leave
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
 

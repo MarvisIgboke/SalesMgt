@@ -1,5 +1,6 @@
 import { http } from '../client'
 import type { ApiEnvelope, Paginated } from '../types'
+import type { EngagementDocument } from './staff'
 
 export interface HrEmployee {
   id: number
@@ -87,6 +88,16 @@ export interface HrLeaveType {
   annual_days: number
   is_paid: boolean
   is_active: boolean
+  requests_count?: number | null
+}
+
+export type HrLeaveTypeInput = Pick<HrLeaveType, 'name' | 'code' | 'annual_days' | 'is_paid' | 'is_active'>
+
+export interface HrLeaveSummary {
+  total_active_leave: number
+  total_pending_leave_requests: number
+  total_approved_leave: number
+  total_rejected_leave_request: number
 }
 
 export interface HrLeaveRequest {
@@ -100,6 +111,7 @@ export interface HrLeaveRequest {
   to_date: string
   days: number
   reason?: string | null
+  documents?: EngagementDocument[]
   status: string
   approved_by_name?: string | null
   decided_at?: string | null
@@ -226,15 +238,29 @@ export const hrApi = {
   checkOut: (input?: AttendanceInput) =>
     http.post<ApiEnvelope<HrAttendance>>('/hr/attendance/check-out', toAttendanceBody(input)),
 
-  leaveTypes: () => http.get<ApiEnvelope<HrLeaveType[]>>('/hr/leave-types'),
+  leaveTypes: (params?: { all?: boolean }) => http.get<ApiEnvelope<HrLeaveType[]>>('/hr/leave-types', { params }),
+
+  createLeaveType: (input: HrLeaveTypeInput) => http.post<ApiEnvelope<HrLeaveType>>('/hr/leave-types', input),
+  updateLeaveType: (id: number, input: HrLeaveTypeInput) => http.put<ApiEnvelope<HrLeaveType>>(`/hr/leave-types/${id}`, input),
+  deleteLeaveType: (id: number) => http.delete<ApiEnvelope<null>>(`/hr/leave-types/${id}`),
 
   seedBalances: (year?: number) => http.post<ApiEnvelope<{ seeded: number }>>('/hr/leave/seed-balances', {}, { params: { year } }),
 
   leaveRequests: (params?: { user_id?: number; status?: string; from?: string; to?: string; page?: number; per_page?: number }) =>
     http.get<Paginated<HrLeaveRequest>>('/hr/leave-requests', { params }),
 
-  requestLeave: (input: { hr_leave_type_id: number; from_date: string; to_date: string; reason?: string }) =>
-    http.post<ApiEnvelope<HrLeaveRequest>>('/hr/leave-requests', input),
+  leaveSummary: (params?: { user_id?: number; from?: string; to?: string }) =>
+    http.get<ApiEnvelope<HrLeaveSummary>>('/hr/leave-requests/summary', { params }),
+
+  requestLeave: (input: { hr_leave_type_id: number; from_date: string; to_date: string; reason?: string; documents?: File[] }) => {
+    const form = new FormData()
+    form.append('hr_leave_type_id', String(input.hr_leave_type_id))
+    form.append('from_date', input.from_date)
+    form.append('to_date', input.to_date)
+    if (input.reason) form.append('reason', input.reason)
+    input.documents?.forEach((file) => form.append('documents[]', file))
+    return http.post<ApiEnvelope<HrLeaveRequest>>('/hr/leave-requests', form)
+  },
 
   approveLeave: (id: number, note?: string) => http.post<ApiEnvelope<HrLeaveRequest>>(`/hr/leave-requests/${id}/approve`, { note }),
 

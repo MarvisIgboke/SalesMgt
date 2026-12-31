@@ -155,8 +155,12 @@ Route::post('/attendance/time-plans/{plan}/default', [App\Http\Controllers\Atten
 Route::post('/attendance/time-plans/assign', [App\Http\Controllers\AttendanceTimePlanController::class, 'assign']);
 Route::get('/attendance/time-plans/history', [App\Http\Controllers\AttendanceTimePlanController::class, 'history']);
 Route::get('/hr/leave-types', [HrController::class, 'leaveTypes']);
+Route::post('/hr/leave-types', [HrController::class, 'storeLeaveType']);
+Route::put('/hr/leave-types/{type}', [HrController::class, 'updateLeaveType'])->whereNumber('type');
+Route::delete('/hr/leave-types/{type}', [HrController::class, 'deleteLeaveType'])->whereNumber('type');
 Route::post('/hr/leave/seed-balances', [HrController::class, 'seedBalances']);
 Route::get('/hr/leave-requests', [HrController::class, 'leaveRequests']);
+Route::get('/hr/leave-requests/summary', [HrController::class, 'leaveSummary']);
 Route::post('/hr/leave-requests', [HrController::class, 'requestLeave']);
 Route::post('/hr/leave-requests/{leave}/approve', [HrController::class, 'approveLeave'])->whereNumber('leave');
 Route::post('/hr/leave-requests/{leave}/reject', [HrController::class, 'rejectLeave'])->whereNumber('leave');

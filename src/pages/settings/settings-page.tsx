@@ -11,6 +11,7 @@ import { Switch } from '@/components/ui/switch'
 import { Separator } from '@/components/ui/separator'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { AttendanceTimePlanSection } from '@/features/attendance/attendance-time-plan-section'
+import { LeaveTypesSection } from '@/features/leave/leave-types-section'
 import { usePermissions } from '@/lib/use-permissions'
 import { cn, initials } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
@@ -80,6 +81,7 @@ export function SettingsPage() {
       )}
 
       {can('staff.edit') && <AttendanceTimePlanSection />}
+      {can('hr.manage') && <LeaveTypesSection />}
 
       <Card>
         <CardHeader>

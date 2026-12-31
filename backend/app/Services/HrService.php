@@ -244,9 +244,33 @@ class HrService
 
     // ---------------------------------------------------------------- leave
 
-    public function leaveTypes(): \Illuminate\Support\Collection
+    public function leaveTypes(bool $includeInactive = false): \Illuminate\Support\Collection
     {
-        return HrLeaveType::query()->where('is_active', true)->orderBy('name')->get();
+        return HrLeaveType::query()
+            ->when(! $includeInactive, fn ($q) => $q->where('is_active', true))
+            ->withCount('requests')
+            ->orderBy('name')
+            ->get();
+    }
+
+    /** @param array<string, mixed> $data */
+    public function createLeaveType(array $data): HrLeaveType
+    {
+        return HrLeaveType::create(array_merge($data, ['business_id' => TenantContext::businessId()]));
+    }
+
+    /** @param array<string, mixed> $data */
+    public function updateLeaveType(HrLeaveType $type, array $data): HrLeaveType
+    {
+        $type->forceFill($data)->save();
+
+        return $type->fresh();
+    }
+
+    public function deleteLeaveType(HrLeaveType $type): void
+    {
+        abort_unless($type->requests()->count() === 0, 422, 'This leave type has leave requests. Deactivate it instead of deleting.');
+        $type->delete();
     }
 
     public function requestLeave(User $user, array $data): HrLeaveRequest
@@ -358,16 +382,42 @@ class HrService
         return $count;
     }
 
-    public function leaveRequests(array $filters, int $perPage = 15): LengthAwarePaginator
+    /** @param array<string, mixed> $filters */
+    private function leaveScope(array $filters): \Illuminate\Database\Eloquent\Builder
     {
         return HrLeaveRequest::query()
-            ->with(['user', 'type'])
             ->when(! empty($filters['user_id']), fn ($q) => $q->where('user_id', (int) $filters['user_id']))
             ->when(! empty($filters['status']), fn ($q) => $q->where('status', $filters['status']))
             ->when(! empty($filters['from']), fn ($q) => $q->whereDate('from_date', '>=', $filters['from']))
-            ->when(! empty($filters['to']), fn ($q) => $q->whereDate('from_date', '<=', $filters['to']))
+            ->when(! empty($filters['to']), fn ($q) => $q->whereDate('from_date', '<=', $filters['to']));
+    }
+
+    public function leaveRequests(array $filters, int $perPage = 15): LengthAwarePaginator
+    {
+        return $this->leaveScope($filters)
+            ->with(['user', 'type', 'documents'])
             ->orderByDesc('id')
             ->paginate($perPage);
+    }
+
+    /** @param array<string, mixed> $filters
+     *  @return array<string, int>
+     */
+    public function leaveSummary(array $filters): array
+    {
+        $scope = $this->leaveScope($filters);
+        $today = now()->toDateString();
+        $active = (clone $scope)->where('status', 'approved')
+            ->whereDate('from_date', '<=', $today)
+            ->whereDate('to_date', '>=', $today)
+            ->count();
+
+        return [
+            'total_active_leave' => (int) $active,
+            'total_pending_leave_requests' => (int) (clone $scope)->where('status', 'pending')->count(),
+            'total_approved_leave' => (int) (clone $scope)->where('status', 'approved')->count(),
+            'total_rejected_leave_request' => (int) (clone $scope)->where('status', 'rejected')->count(),
+        ];
     }
 
     // -------------------------------------------------------------- payroll
