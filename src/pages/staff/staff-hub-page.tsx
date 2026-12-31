@@ -721,7 +721,9 @@ export function StaffHubPage() {
             ] satisfies CardAction[]} />}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={departments.isLoading}
-            headerExtra={<Button size="sm" onClick={() => setEngagementOpen(true)}><Plus className="h-4 w-4" /> New</Button>}
+            headerExtra={canManageDept ? (
+              <Button size="sm" onClick={() => { setDeptForm(EMPTY_DEPT); setDeptOpen(true) }}><Plus className="h-4 w-4" /> New department</Button>
+            ) : undefined}
           />
           </div>
         </TabsContent>
