@@ -143,6 +143,7 @@ Route::put('/hr/employees/{user}/profile', [HrController::class, 'updateProfile'
 Route::post('/hr/employees/{user}/documents', [HrController::class, 'uploadDocument'])->whereNumber('user');
 Route::delete('/hr/documents/{document}', [HrController::class, 'deleteDocument'])->whereNumber('document');
 Route::get('/hr/attendance', [HrController::class, 'attendance']);
+Route::get('/hr/attendance/summary', [HrController::class, 'attendanceSummary']);
 Route::post('/hr/attendance/check-in', [HrController::class, 'checkIn']);
 Route::post('/hr/attendance/check-out', [HrController::class, 'checkOut']);
 Route::get('/attendance/time-plans', [App\Http\Controllers\AttendanceTimePlanController::class, 'index']);

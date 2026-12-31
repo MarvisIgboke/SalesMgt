@@ -219,4 +219,44 @@ class AttendanceTimePlanTest extends TestCase
                 'date' => now()->toDateString(), 'time' => now()->setTime(8, 0)->toIso8601String(),
             ])->assertStatus(422)->assertJsonPath('code', 'NO_ACTIVE_TIME_PLAN');
     }
+
+    public function test_attendance_summary_respects_date_range_and_staff_filters(): void
+    {
+        [$admin, $headers, $staff, $outsider] = $this->boot();
+        $planId = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/attendance/time-plans', $this->planPayload())
+            ->assertOk()->json('data.id');
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/attendance/time-plans/assign', ['user_id' => $staff->id, 'time_plan_id' => $planId])
+            ->assertOk();
+
+        $monday = Carbon::now()->startOfWeek()->setTime(8, 15);
+        $this->actingAs($staff, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/hr/attendance/check-in', [
+                'date' => $monday->toDateString(), 'time' => $monday->toIso8601String(),
+            ])->assertOk();
+        $this->actingAs($staff, 'sanctum')->withHeaders($headers)
+            ->postJson('/api/v1/hr/attendance/check-out', [
+                'date' => $monday->toDateString(), 'time' => $monday->copy()->setTime(16, 30)->toIso8601String(),
+            ])->assertOk();
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/hr/attendance/summary')->assertOk()
+            ->assertJsonPath('data.total_records', 1)
+            ->assertJsonPath('data.total_duty_hours', 8.25)
+            ->assertJsonPath('data.total_late_clock_in', 1)
+            ->assertJsonPath('data.total_early_clock_out', 1);
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/hr/attendance/summary?from='.$monday->copy()->addDay()->toDateString())
+            ->assertOk()
+            ->assertJsonPath('data.total_records', 0)
+            ->assertJsonPath('data.total_duty_hours', 0)
+            ->assertJsonPath('data.total_late_clock_in', 0)
+            ->assertJsonPath('data.total_early_clock_out', 0);
+
+        $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+            ->getJson('/api/v1/hr/attendance/summary?user_id='.$outsider->id)
+            ->assertOk()->assertJsonPath('data.total_records', 0);
+    }
 }

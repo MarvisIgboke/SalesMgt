@@ -209,16 +209,37 @@ class HrService
         return round((float) $value, 7);
     }
 
-    public function attendance(array $filters, int $perPage = 15): LengthAwarePaginator
+    /** @param array<string, mixed> $filters */
+    private function attendanceScope(array $filters): \Illuminate\Database\Eloquent\Builder
     {
         return HrAttendance::query()
-            ->with('user')
             ->when(! empty($filters['user_id']), fn ($q) => $q->where('user_id', (int) $filters['user_id']))
             ->when(! empty($filters['from']), fn ($q) => $q->whereDate('date', '>=', $filters['from']))
-            ->when(! empty($filters['to']), fn ($q) => $q->whereDate('date', '<=', $filters['to']))
+            ->when(! empty($filters['to']), fn ($q) => $q->whereDate('date', '<=', $filters['to']));
+    }
+
+    public function attendance(array $filters, int $perPage = 15): LengthAwarePaginator
+    {
+        return $this->attendanceScope($filters)
+            ->with('user')
             ->orderByDesc('date')
             ->orderByDesc('id')
             ->paginate($perPage);
+    }
+
+    /** @param array<string, mixed> $filters
+     *  @return array<string, float|int>
+     */
+    public function attendanceSummary(array $filters): array
+    {
+        $scope = $this->attendanceScope($filters);
+
+        return [
+            'total_records' => (int) $scope->count(),
+            'total_duty_hours' => round((float) (clone $scope)->sum('hours'), 2),
+            'total_late_clock_in' => (int) (clone $scope)->where('is_late', true)->count(),
+            'total_early_clock_out' => (int) (clone $scope)->where('is_early_out', true)->count(),
+        ];
     }
 
     // ---------------------------------------------------------------- leave

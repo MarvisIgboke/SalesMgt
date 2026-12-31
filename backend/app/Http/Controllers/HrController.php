@@ -179,6 +179,13 @@ class HrController extends Controller
         );
     }
 
+    public function attendanceSummary(Request $request)
+    {
+        $this->authorize($request, 'hr.view');
+
+        return ApiResponse::success($this->hr->attendanceSummary($request->only(['user_id', 'from', 'to'])));
+    }
+
     public function leaveTypes(Request $request)
     {
         $this->authorize($request, 'hr.view');

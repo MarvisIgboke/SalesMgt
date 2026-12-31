@@ -1,31 +1,62 @@
 import { useState } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { Download, FileImage, LogIn, LogOut, MapPin, Plus } from 'lucide-react'
+import { AlertTriangle, ClipboardCheck, Clock4, Download, FileImage, LogIn, LogOut, MapPin, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
 import { StatusBadge } from '@/components/common/status-badge'
 import { StaffPageShell } from '@/features/staff/staff-page-shell'
 import { StaffDataPanel } from '@/features/staff/staff-data-panel'
 import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
 import { hrApi, type HrPayrollLine } from '@/lib/api/endpoints/hr'
 import { attendanceTimePlanApi } from '@/lib/api/endpoints/attendance-time-plans'
+import { staffApi } from '@/lib/api/endpoints/staff'
+import { usePermissions } from '@/lib/use-permissions'
 import { captureGps } from '@/lib/gps'
 import { downloadPayslipImage, downloadPayslipPdf } from '@/features/hr/payslip-document'
 import { ApiError } from '@/lib/api/errors'
-import { formatCurrency, formatDate, formatNumber } from '@/lib/utils'
+import { cn, formatCurrency, formatDate, formatNumber } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
 
 export function AttendanceManagementPage() {
   const queryClient = useQueryClient()
   const analytics = useStaffAnalytics()
+  const { can } = usePermissions()
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null)
-  const attendance = useQuery({ queryKey: ['hr', 'attendance', 'all'], queryFn: () => hrApi.attendance({ per_page: 100 }) })
+  const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const [from, setFrom] = useState(() => localDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)))
+  const [to, setTo] = useState(() => localDate(new Date()))
+  const [staffFilter, setStaffFilter] = useState('')
+  const params = { from: from || undefined, to: to || undefined, user_id: staffFilter ? Number(staffFilter) : undefined }
+  const attendance = useQuery({
+    queryKey: ['hr', 'attendance', 'all', from, to, staffFilter],
+    queryFn: () => hrApi.attendance({ ...params, per_page: 100 }),
+    placeholderData: (prev) => prev,
+  })
+  const summary = useQuery({
+    queryKey: ['hr', 'attendance', 'summary', from, to, staffFilter],
+    queryFn: () => hrApi.attendanceSummary(params),
+    placeholderData: (prev) => prev,
+  })
+  const directory = useQuery({
+    queryKey: ['staff', 'directory'],
+    queryFn: () => staffApi.list({ per_page: 100 }),
+    enabled: can('staff.view'),
+  })
   const myPlan = useQuery({ queryKey: ['attendance', 'time-plans', 'mine'], queryFn: () => attendanceTimePlanApi.myPlan() })
   const plan = myPlan.data?.data.plan ?? null
   const todayIso = new Date().getDay() || 7
   const isOffDay = plan !== null && !plan.workdays.includes(todayIso)
   const dayNames = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+
+  const stats = summary.data?.data
+  const attendanceRibbon = [
+    { label: 'Total Attendance Record', value: formatNumber(stats?.total_records ?? 0), hint: 'Records in selected range', icon: ClipboardCheck, tone: 'text-primary' },
+    { label: 'Total Duty Hours', value: `${formatNumber(stats?.total_duty_hours ?? 0)}h`, hint: 'Hours logged in range', icon: Clock4, tone: 'text-info' },
+    { label: 'Total Late Clock-IN', value: formatNumber(stats?.total_late_clock_in ?? 0), hint: 'Past late threshold', icon: AlertTriangle, tone: 'text-warning' },
+    { label: 'Total Early Clock-OUT', value: formatNumber(stats?.total_early_clock_out ?? 0), hint: 'Before early-out threshold', icon: LogOut, tone: 'text-destructive' },
+  ]
 
   const clockIn = useMutation({
     mutationFn: async () => {
@@ -49,6 +80,22 @@ export function AttendanceManagementPage() {
       title="Attendance Management"
       description="GPS-verified clock-in / clock-out records pinned to each staff member's branch coordinates."
       ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
+      ribbonOverride={
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          {attendanceRibbon.map((card) => (
+            <div key={card.label} className="rounded-2xl border border-border bg-surface-elevated p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{card.label}</span>
+                <card.icon className={cn('h-4 w-4', card.tone)} />
+              </div>
+              <p className={cn('mt-2 truncate font-mono text-xl font-bold', card.tone)}>
+                {summary.isLoading ? '—' : card.value}
+              </p>
+              <p className="mt-1 truncate font-mono text-[9px] text-muted-foreground">{card.hint}</p>
+            </div>
+          ))}
+        </div>
+      }
       actions={
         <div className="flex flex-wrap items-center gap-2">
           {coords && <span className="inline-flex items-center gap-1 font-mono text-[10px] text-success"><MapPin className="h-3 w-3" /> {coords.latitude.toFixed(4)}, {coords.longitude.toFixed(4)}</span>}
@@ -64,6 +111,31 @@ export function AttendanceManagementPage() {
     >
       {({ viewMode, setViewMode }) => (
         <>
+          <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-border/70 bg-surface-elevated p-4">
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">From</span>
+              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-40 text-xs" />
+            </div>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">To</span>
+              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-40 text-xs" />
+            </div>
+            {can('staff.view') && (
+              <div className="grid min-w-52 flex-1 gap-1">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Staff</span>
+                <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-xs">
+                  <option value="">All staff</option>
+                  {(directory.data?.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+              </div>
+            )}
+            <Button variant="outline" size="sm" onClick={() => {
+              const d = new Date()
+              setFrom(localDate(new Date(d.getFullYear(), d.getMonth(), 1)))
+              setTo(localDate(d))
+              setStaffFilter('')
+            }}>This month</Button>
+          </div>
           {plan && (
             <div className="rounded-2xl border border-border/70 bg-surface-elevated px-4 py-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -86,7 +158,7 @@ export function AttendanceManagementPage() {
           )}
           <StaffDataPanel
             title="Attendance Records"
-            subtitle={`${formatNumber(rows.length)} records · total ${formatNumber(rows.reduce((s, r) => s + Number(r.hours ?? 0), 0))} hours`}
+            subtitle={`${formatNumber(stats?.total_records ?? rows.length)} records · total ${formatNumber(stats?.total_duty_hours ?? 0)} hours`}
             rows={rows}
             columns={[
               { key: 'staff', label: 'Staff', render: (r) => r.user_name ?? '—' },

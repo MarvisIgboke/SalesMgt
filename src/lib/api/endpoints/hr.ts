@@ -212,6 +212,14 @@ export const hrApi = {
   attendance: (params?: { user_id?: number; from?: string; to?: string; page?: number; per_page?: number }) =>
     http.get<Paginated<HrAttendance>>('/hr/attendance', { params }),
 
+  attendanceSummary: (params?: { user_id?: number; from?: string; to?: string }) =>
+    http.get<ApiEnvelope<{
+      total_records: number
+      total_duty_hours: number
+      total_late_clock_in: number
+      total_early_clock_out: number
+    }>>('/hr/attendance/summary', { params }),
+
   checkIn: (input?: AttendanceInput) =>
     http.post<ApiEnvelope<HrAttendance>>('/hr/attendance/check-in', toAttendanceBody(input)),
 
