@@ -51,6 +51,32 @@ class PowerService
         return $source->fresh();
     }
 
+    public function deleteSource(PowerSource $source): void
+    {
+        $running = PowerLog::query()
+            ->where('power_source_id', $source->id)
+            ->where('status', 'running')
+            ->exists();
+
+        if ($running) {
+            throw new ApiException('SOURCE_RUNNING', 'Cannot delete a power source that is currently switched ON.', 422);
+        }
+
+        if (PowerLog::query()->where('power_source_id', $source->id)->exists()) {
+            throw new ApiException(
+                'SOURCE_HAS_LOGS',
+                'This power source has historical logs. Disable it instead to preserve audit history.',
+                422,
+            );
+        }
+
+        $id = $source->id;
+        $name = $source->name;
+        $source->delete();
+
+        AuditLog::record('power.source_deleted', 'power_source', $id, ['name' => $name]);
+    }
+
     public function start(User $user, array $data): PowerLog
     {
         $source = PowerSource::query()->findOrFail((int) $data['power_source_id']);

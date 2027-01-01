@@ -87,6 +87,9 @@ export const powerApi = {
   updateSource: (id: number, input: Partial<PowerSource>) =>
     http.put<ApiEnvelope<PowerSource>>(`/power/sources/${id}`, input),
 
+  deleteSource: (id: number) =>
+    http.delete<ApiEnvelope<null>>(`/power/sources/${id}`),
+
   start: (input: { power_source_id: number; started_at?: string; start_note?: string }) =>
     http.post<ApiEnvelope<PowerLog>>('/power/logs/start', input),
 

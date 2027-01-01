@@ -1,4 +1,4 @@
-﻿import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -225,11 +225,11 @@ export function ShiftHistoryPage() {
     const win = window.open('', '_blank', 'width=640,height=880')
     if (!win) return
     const lines = [
-      `Z-REPORT â€¢ ${terminalFor(shift)}`,
-      `Shift #${shift.id} â€¢ ${shift.branch_name}`,
+      `Z-REPORT • ${terminalFor(shift)}`,
+      `Shift #${shift.id} • ${shift.branch_name}`,
       `Operator: ${shift.user_name} (${shift.user_role ?? 'Staff'})`,
       `Opened: ${formatDateTime(shift.opened_at)}`,
-      'â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€',
+      '────────────────────────────',
       'RECONCILIATION',
       `  Opening float      ${formatCurrency(shift.opening_cash)}`,
       `  Net cash sales     ${formatCurrency(s?.cash_sales ?? 0)}`,
@@ -240,7 +240,7 @@ export function ShiftHistoryPage() {
       `  Expected drawer    ${formatCurrency(s?.expected_cash ?? shift.expected_cash)}`,
       `  Counted            ${formatCurrency(s?.actual_cash ?? 0)}`,
       `  Variance           ${formatCurrency(s?.variance ?? 0)}`,
-      shift.closed_at ? `Closed: ${formatDateTime(shift.closed_at)}` : 'Closed: â€”',
+      shift.closed_at ? `Closed: ${formatDateTime(shift.closed_at)}` : 'Closed: —',
     ]
     const body = lines
       .map((line) => {
@@ -259,7 +259,7 @@ export function ShiftHistoryPage() {
     return (
       <div className="animate-fade-in space-y-3 pb-24">
         <PageHeader
-          eyebrow="Operations Â· Shifts"
+          eyebrow="Operations · Shifts"
           title="Shift History & Audits"
           description="Till sessions, reconciliation and signed Z-tape audit trail."
         />
@@ -289,9 +289,9 @@ export function ShiftHistoryPage() {
           <span className="truncate font-mono text-[10px] font-semibold uppercase tracking-wider text-primary">
             Z-Ledger Audit Terminal
           </span>
-          <span className="hidden text-muted-foreground sm:inline">â€¢</span>
+          <span className="hidden text-muted-foreground sm:inline">•</span>
           <span className="hidden truncate font-mono text-[10px] uppercase tracking-wider text-muted-foreground sm:inline">
-            All shifts Â· cash + POS
+            All shifts · cash + POS
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -315,7 +315,7 @@ export function ShiftHistoryPage() {
       </div>
 
       <PageHeader
-        eyebrow="Operations Â· Shifts"
+        eyebrow="Operations · Shifts"
         title="Shift History & Audits"
         description="Every till session, reconciliation result and signed Z-tape fingerprint."
       >
@@ -413,8 +413,8 @@ export function ShiftHistoryPage() {
                 {pageItems.map((shift) => (
                   <TableRow key={shift.id} className="hover:bg-surface-sunken/40">
                     <TableCell className="font-mono text-xs font-bold text-primary">{shift.reference ?? `SHF-${shift.id}`}</TableCell>
-                    <TableCell>{shift.user_name ?? 'â€”'}</TableCell>
-                    <TableCell>{shift.branch_name ?? 'â€”'}</TableCell>
+                    <TableCell>{shift.user_name ?? '—'}</TableCell>
+                    <TableCell>{shift.branch_name ?? '—'}</TableCell>
                     <TableCell className="font-mono text-[10px]">{formatDateTime(shift.opened_at)}</TableCell>
                     <TableCell className="text-right font-mono">{formatCurrency(shift.expected_cash)}</TableCell>
                     <TableCell><StatusBadge status={shift.status} /></TableCell>
@@ -551,7 +551,7 @@ function FilterBar({
       <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
         <span className="inline-flex items-center gap-1">
           <Landmark className="h-3 w-3 text-success" />
-          NGN (â‚¦) Z-Ledger
+          NGN (₦) Z-Ledger
         </span>
         <span className="inline-flex items-center gap-1 rounded bg-surface-sunken px-2 py-0.5">
           <Fingerprint className="h-3 w-3 text-primary" />
@@ -584,7 +584,7 @@ function BandSummary({
       <KpiTile
         label="Closed Shifts"
         value={String(totals.closed_count)}
-        meta={`${totals.open_count} still open Â· ${totals.total_count} total`}
+        meta={`${totals.open_count} still open · ${totals.total_count} total`}
         icon={<CheckCircle2 className="h-3.5 w-3.5" />}
         tone="text-primary"
         chip="bg-primary/10 text-primary"
@@ -592,7 +592,7 @@ function BandSummary({
       <KpiTile
         label="Cash Reconciled"
         value={formatCurrency(totals.cash_reconciled)}
-        meta={`${totals.sales_count} transactions Â· ${formatCurrency(totals.cash_sales)} cash`}
+        meta={`${totals.sales_count} transactions · ${formatCurrency(totals.cash_sales)} cash`}
         icon={<Banknote className="h-3.5 w-3.5" />}
         tone="text-success"
         chip="bg-success/10 text-success"
@@ -780,7 +780,7 @@ function ShiftAuditCard({
               </span>
             </div>
             <p className="mt-0.5 truncate font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-              {shift.branch_name} â€¢ {terminalFor(shift)} â€¢ {formatDateTime(shift.opened_at)}
+              {shift.branch_name} • {terminalFor(shift)} • {formatDateTime(shift.opened_at)}
             </p>
           </div>
         </div>
@@ -825,7 +825,7 @@ function ShiftAuditCard({
                 Physical Counted
               </p>
               <p className="truncate font-mono text-sm font-bold tabular-nums text-foreground">
-                {counted === null || counted === undefined ? 'â€”' : formatCurrency(counted)}
+                {counted === null || counted === undefined ? '—' : formatCurrency(counted)}
               </p>
             </div>
             <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-info/15 text-info">
@@ -845,7 +845,7 @@ function ShiftAuditCard({
                 <span className="rounded bg-surface-sunken px-1.5 py-0.5 text-foreground">
                   {s.sales_count} txns
                 </span>
-                <span className="text-[9px]">â–¼</span>
+                <span className="text-[9px]">▼</span>
               </span>
             </summary>
             <div className="flex flex-col gap-1.5 border-t border-border/70 p-3">
@@ -855,7 +855,7 @@ function ShiftAuditCard({
                     {row.method}
                   </span>
                   <span className="font-mono text-[10px] text-muted-foreground">
-                    {row.count} Ã—
+                    {row.count} ×
                   </span>
                   <span className="font-mono text-xs font-bold tabular-nums text-foreground">
                     {formatCurrency(row.amount)}
@@ -875,7 +875,7 @@ function ShiftAuditCard({
           <div className="min-w-0">
             <p className="truncate text-xs font-semibold text-foreground">{shift.user_name}</p>
             <p className="truncate font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
-              Staff #{shift.user_id} â€¢ {shift.user_role ?? 'Staff'}
+              Staff #{shift.user_id} • {shift.user_role ?? 'Staff'}
             </p>
           </div>
         </div>

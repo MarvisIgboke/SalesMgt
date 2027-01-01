@@ -18,6 +18,7 @@ import {
 import { PageHeader } from '@/components/common/page-header'
 import { SearchInput } from '@/components/common/search-input'
 import { Pagination } from '@/components/common/pagination'
+import { ViewSwitch } from '@/components/common/view-switch'
 import { LIST_PAGE_SIZE } from '@/components/common/card-list'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
@@ -181,6 +182,7 @@ export function SalesHistoryPage() {
   const [status, setStatus] = useState('all')
   const [selected, setSelected] = useState<number | null>(null)
   const [view, setView] = useState<'sales' | 'payments'>('sales')
+  const [layout, setLayout] = useState<'cards' | 'table'>('cards')
 
   const { data, isFetching, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['sales', { page, search, from, to, repId, method, productId, departmentId, status }],
@@ -287,12 +289,15 @@ export function SalesHistoryPage() {
         </Button>
       </PageHeader>
 
-      <Tabs value={view} onValueChange={(value) => setView(value as 'sales' | 'payments')}>
-        <TabsList>
-          <TabsTrigger value="sales">Sales</TabsTrigger>
-          <TabsTrigger value="payments">Payments</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Tabs value={view} onValueChange={(value) => setView(value as 'sales' | 'payments')}>
+          <TabsList>
+            <TabsTrigger value="sales">Sales</TabsTrigger>
+            <TabsTrigger value="payments">Payments</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        {view === 'sales' && <ViewSwitch value={layout} onChange={setLayout} />}
+      </div>
 
       {view === 'payments' ? (
         <SalePaymentsPanel onViewSale={setSelected} />
@@ -557,29 +562,86 @@ export function SalesHistoryPage() {
 
       {!isLoading && !isError && rows.length > 0 && (
         <div className="flex flex-col gap-4">
-          {groups.map(([key, groupRows]) => {
-            const groupTotal = groupRows.reduce((sum, sale) => sum + sale.total, 0)
-            return (
-              <section key={key} className="flex flex-col gap-2.5">
-                <div className="flex items-center justify-between gap-2 rounded-lg bg-surface px-3 py-1.5">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Clock className="h-4 w-4 shrink-0 text-muted-foreground" />
-                    <span className="truncate font-mono text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                      {dayLabel(key)}
+          {layout === 'cards' ? (
+            groups.map(([key, groupRows]) => {
+              const groupTotal = groupRows.reduce((sum, sale) => sum + sale.total, 0)
+              return (
+                <section key={key} className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between gap-2 rounded-lg bg-surface px-3 py-1.5">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Clock className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <span className="truncate font-mono text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                        {dayLabel(key)}
+                      </span>
+                    </div>
+                    <span className="shrink-0 font-mono text-[10px] font-bold text-success">
+                      {groupRows.length} {groupRows.length === 1 ? 'tape' : 'tapes'} •{' '}
+                      {formatCurrency(groupTotal, currency)}
                     </span>
                   </div>
-                  <span className="shrink-0 font-mono text-[10px] font-bold text-success">
-                    {groupRows.length} {groupRows.length === 1 ? 'tape' : 'tapes'} •{' '}
-                    {formatCurrency(groupTotal, currency)}
-                  </span>
-                </div>
 
-                {groupRows.map((sale) => (
-                  <SaleCard key={sale.id} sale={sale} currency={currency} onView={setSelected} />
-                ))}
-              </section>
-            )
-          })}
+                  {groupRows.map((sale) => (
+                    <SaleCard key={sale.id} sale={sale} currency={currency} onView={setSelected} />
+                  ))}
+                </section>
+              )
+            })
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-border/70 bg-card/90 shadow-[0_10px_30px_-24px_rgba(0,0,0,0.45)]">
+              <table className="w-full min-w-[1080px] text-sm">
+                <thead className="bg-surface-sunken/70">
+                  <tr className="border-b border-border/70 text-left">
+                    <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Date</th>
+                    <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Reference</th>
+                    <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Customer</th>
+                    <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Sales Rep</th>
+                    <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Branch</th>
+                    <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Items</th>
+                    <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Tenders</th>
+                    <th className="px-3 py-3 text-right font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Total</th>
+                    <th className="px-3 py-3 text-right font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Refunded</th>
+                    <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Status</th>
+                    <th className="px-3 py-3 text-right font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((sale) => (
+                    <tr key={sale.id} className="border-b border-border/50 hover:bg-muted/20">
+                      <td className="whitespace-nowrap px-3 py-3 font-mono text-[11px] text-muted-foreground">{formatDateTime(sale.created_at)}</td>
+                      <td className="px-3 py-3 font-mono text-xs font-semibold text-primary">{sale.reference}</td>
+                      <td className="px-3 py-3 text-xs font-medium text-foreground">{sale.customer_name ?? 'Walk-in Guest'}</td>
+                      <td className="px-3 py-3 text-xs text-muted-foreground">{sale.sales_rep}</td>
+                      <td className="px-3 py-3 text-xs text-muted-foreground">{sale.branch_name ?? '—'}</td>
+                      <td className="px-3 py-3 text-center font-mono text-xs text-foreground">{sale.item_count}</td>
+                      <td className="px-3 py-3">
+                        <div className="flex flex-wrap gap-1">
+                          {(sale.payment_methods ?? []).map((m) => (
+                            <Badge key={m} variant="outline" className="font-mono text-[9px] capitalize">{m.replace(/_/g, ' ')}</Badge>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right font-mono text-xs font-bold text-foreground">{formatCurrency(sale.total, currency)}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right font-mono text-xs text-destructive">
+                        {sale.refunded_total > 0 ? `-${formatCurrency(sale.refunded_total, currency)}` : '—'}
+                      </td>
+                      <td className="px-3 py-3">
+                        <StatusBadge status={sale.status} label={sale.status.replace(/_/g, ' ')} className="font-mono text-[9px] uppercase tracking-wider" />
+                      </td>
+                      <td className="px-3 py-3">
+                        <div className="flex items-center justify-end gap-2">
+                          <ReceiptReprintButtons saleReference={sale.reference} />
+                          <Button variant="outline" size="sm" className="font-mono text-[10px]" onClick={() => setSelected(sale.id)}>
+                            <Eye className="h-3.5 w-3.5" />
+                            Inspect
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           <Pagination
             page={meta?.current_page ?? page}

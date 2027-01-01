@@ -39,7 +39,7 @@ class ShiftService
     }
 
     /**
-     * All sales rung up on a shift â€” regardless of which sales representative
+     * All sales rung up on a shift — regardless of which sales representative
      * (or the manager) took them. The shift total is the sum of every rep's
      * sales, so grouping is by shift_id rather than the shift opener's user_id.
      *

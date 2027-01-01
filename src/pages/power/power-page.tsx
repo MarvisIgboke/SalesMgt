@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, Download, Plus, Power, Zap } from 'lucide-react'
+import { Activity, Download, Pencil, Plus, Power, PowerOff, Trash2, Zap } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { Pagination } from '@/components/common/pagination'
 import { CardList, ListCard, LIST_PAGE_SIZE } from '@/components/common/card-list'
@@ -21,7 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { powerApi, type PowerLog, type PowerToday } from '@/lib/api/endpoints/power'
+import { powerApi, type PowerLog, type PowerSource, type PowerToday } from '@/lib/api/endpoints/power'
 import { usePermissions } from '@/lib/use-permissions'
 import { useAuthStore } from '@/stores/auth'
 import { toast } from '@/components/ui/sonner'
@@ -130,6 +130,9 @@ export function PowerPage() {
   const [sourceName, setSourceName] = useState('')
   const [sourceType, setSourceType] = useState('generator')
   const [sourceCost, setSourceCost] = useState('')
+  const [editSource, setEditSource] = useState<PowerSource | null>(null)
+  const [sourceForm, setSourceForm] = useState({ name: '', code: '', type: 'generator', description: '', hourly_cost: '' })
+  const [deleteSource, setDeleteSource] = useState<PowerSource | null>(null)
 
   const [dailyFrom, setDailyFrom] = useState('')
   const [dailyTo, setDailyTo] = useState(todayInput())
@@ -195,6 +198,54 @@ export function PowerPage() {
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not create source'),
   })
+
+  const updateSource = useMutation({
+    mutationFn: () =>
+      powerApi.updateSource(editSource!.id, {
+        name: sourceForm.name.trim(),
+        code: sourceForm.code.trim() || null,
+        type: sourceForm.type,
+        description: sourceForm.description.trim() || null,
+        hourly_cost: Number(sourceForm.hourly_cost) || 0,
+      }),
+    onSuccess: () => {
+      toast.success('Power source updated')
+      setEditSource(null)
+      reload()
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not update source'),
+  })
+
+  const toggleSource = useMutation({
+    mutationFn: (source: PowerSource) =>
+      powerApi.updateSource(source.id, { is_active: !source.is_active }),
+    onSuccess: (_data, source) => {
+      toast.success(source.is_active ? 'Power source disabled' : 'Power source enabled')
+      reload()
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not update status'),
+  })
+
+  const destroySource = useMutation({
+    mutationFn: (id: number) => powerApi.deleteSource(id),
+    onSuccess: () => {
+      toast.success('Power source deleted')
+      setDeleteSource(null)
+      reload()
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not delete source'),
+  })
+
+  const openEditSource = (source: PowerSource) => {
+    setEditSource(source)
+    setSourceForm({
+      name: source.name,
+      code: source.code ?? '',
+      type: source.type,
+      description: source.description ?? '',
+      hourly_cost: String(source.hourly_cost ?? 0),
+    })
+  }
 
   const start = useMutation({
     mutationFn: (id: number) => powerApi.start({ power_source_id: id }),
@@ -333,20 +384,56 @@ export function PowerPage() {
               <Plus className="h-4 w-4" /> Add source
             </Button>
           )}
-          <CardList>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {sources.map((source) => (
-              <ListCard
-                key={source.id}
-                title={source.name}
-                subtitle={source.code ?? '—'}
-                meta={<StatusBadge status={source.is_active ? 'active' : 'closed'} />}
-                fields={[
-                  { label: 'Type', value: source.type, tone: 'capitalize' },
-                  { label: 'Hourly cost', value: formatCurrency(source.hourly_cost), mono: true },
-                ]}
-              />
+              <Card key={source.id} className={cn('overflow-hidden', !source.is_active && 'opacity-75')}>
+                <CardContent className="space-y-3 pt-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-mono text-[10px] uppercase tracking-wider text-primary">{source.code || source.type}</p>
+                      <h3 className="truncate text-sm font-semibold text-foreground">{source.name}</h3>
+                      {source.description && <p className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">{source.description}</p>}
+                    </div>
+                    <Badge variant={source.is_active ? 'success' : 'secondary'}>{source.is_active ? 'Active' : 'Disabled'}</Badge>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="rounded-xl border border-border/60 bg-surface-sunken/50 px-3 py-2">
+                      <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Type</p>
+                      <p className="mt-1 font-semibold capitalize text-foreground">{source.type}</p>
+                    </div>
+                    <div className="rounded-xl border border-border/60 bg-surface-sunken/50 px-3 py-2">
+                      <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Hourly cost</p>
+                      <p className="mt-1 font-mono font-semibold text-foreground">{formatCurrency(source.hourly_cost)}</p>
+                    </div>
+                  </div>
+                  {canManage && (
+                    <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-3">
+                      <Button size="sm" variant="outline" onClick={() => openEditSource(source)}>
+                        <Pencil className="h-3.5 w-3.5" /> Edit
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        loading={toggleSource.isPending && toggleSource.variables?.id === source.id}
+                        onClick={() => toggleSource.mutate(source)}
+                      >
+                        {source.is_active ? <PowerOff className="h-3.5 w-3.5" /> : <Power className="h-3.5 w-3.5" />}
+                        {source.is_active ? 'Disable' : 'Enable'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="ml-auto text-destructive"
+                        onClick={() => setDeleteSource(source)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Delete
+                      </Button>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
             ))}
-          </CardList>
+          </div>
         </TabsContent>
 
         <TabsContent value="daily" className="space-y-3">
@@ -492,6 +579,73 @@ export function PowerPage() {
               onClick={() => createSource.mutate()}
             >
               Create source
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={editSource !== null} onOpenChange={(open) => !open && setEditSource(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit power source</DialogTitle>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label>Name</Label>
+              <Input value={sourceForm.name} onChange={(e) => setSourceForm((p) => ({ ...p, name: e.target.value }))} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Code</Label>
+              <Input value={sourceForm.code} onChange={(e) => setSourceForm((p) => ({ ...p, code: e.target.value }))} placeholder="Optional code" />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Type</Label>
+              <select
+                value={sourceForm.type}
+                onChange={(e) => setSourceForm((p) => ({ ...p, type: e.target.value }))}
+                className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+              >
+                <option value="mains">Mains</option>
+                <option value="generator">Generator</option>
+                <option value="inverter">Inverter</option>
+                <option value="solar">Solar</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Description</Label>
+              <Input value={sourceForm.description} onChange={(e) => setSourceForm((p) => ({ ...p, description: e.target.value }))} placeholder="Optional description" />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Hourly cost</Label>
+              <Input type="number" min={0} step="0.01" value={sourceForm.hourly_cost} onChange={(e) => setSourceForm((p) => ({ ...p, hourly_cost: e.target.value }))} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditSource(null)}>Cancel</Button>
+            <Button loading={updateSource.isPending} disabled={!sourceForm.name.trim()} onClick={() => updateSource.mutate()}>
+              Save changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={deleteSource !== null} onOpenChange={(open) => !open && setDeleteSource(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete power source</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Delete <span className="font-semibold text-foreground">{deleteSource?.name}</span>? Sources with historical logs cannot be deleted — disable them instead to preserve audit history.
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteSource(null)}>Cancel</Button>
+            <Button
+              variant="destructive"
+              loading={destroySource.isPending}
+              onClick={() => deleteSource && destroySource.mutate(deleteSource.id)}
+            >
+              Delete source
             </Button>
           </DialogFooter>
         </DialogContent>

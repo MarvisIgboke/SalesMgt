@@ -69,6 +69,16 @@ class PowerController extends Controller
         return ApiResponse::success($this->power->updateSource($model, $data)->present(), 'Power source updated.');
     }
 
+    public function destroySource(Request $request, int $source)
+    {
+        abort_unless($request->user()->can('power.manage'), 403);
+
+        $model = PowerSource::query()->findOrFail($source);
+        $this->power->deleteSource($model);
+
+        return ApiResponse::success(null, 'Power source deleted.');
+    }
+
     public function start(Request $request)
     {
         abort_unless($request->user()->can('power.record'), 403);

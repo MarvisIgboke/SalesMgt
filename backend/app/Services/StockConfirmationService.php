@@ -292,10 +292,10 @@ class StockConfirmationService
 
             foreach ($discrepancies as $line) {
                 $reason = sprintf(
-                    'Stock count variance â€” %s (%s)%s',
+                    'Stock count variance — %s (%s)%s',
                     $count->reference,
                     $count->phase,
-                    $line->note ? ' â€” '.$line->note : '',
+                    $line->note ? ' — '.$line->note : '',
                 );
 
                 $adjustment = $this->inventory->adjust(

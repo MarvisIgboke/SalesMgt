@@ -12,7 +12,7 @@ class FinancialAudit extends Model
     use BelongsToBusiness;
 
     protected $fillable = [
-        'business_id', 'branch_id', 'reference', 'title', 'period_from', 'period_to',
+        'business_id', 'branch_id', 'reference', 'title', 'categories', 'period_from', 'period_to',
         'auditor_id', 'status', 'summary', 'submitted_at', 'finalized_by', 'finalized_at',
         'cancel_reason', 'notes',
     ];
@@ -22,6 +22,7 @@ class FinancialAudit extends Model
         return [
             'period_from' => 'date',
             'period_to' => 'date',
+            'categories' => 'array',
             'summary' => 'array',
             'submitted_at' => 'datetime',
             'finalized_at' => 'datetime',
@@ -49,6 +50,7 @@ class FinancialAudit extends Model
             'id' => (int) $this->id,
             'reference' => $this->reference,
             'title' => $this->title,
+            'categories' => $this->categories ?? [],
             'branch_id' => $this->branch_id === null ? null : (int) $this->branch_id,
             'period_from' => $this->period_from?->toDateString(),
             'period_to' => $this->period_to?->toDateString(),

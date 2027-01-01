@@ -67,6 +67,7 @@ export const navSections: NavSection[] = [
     id: 'sales',
     title: 'Sales Mgt',
     items: [
+      { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, section: 'sales', permissions: ['dashboard.view'] },
       { label: 'POS / Sales', path: '/sales/pos', icon: ShoppingCart, section: 'sales', permissions: ['sales.create'] },
       { label: 'Sales History', path: '/sales/history', icon: ReceiptText, section: 'sales', permissions: ['sales.view'] },
       { label: 'Shifts', path: '/sales/shifts', icon: Clock4, section: 'sales', permissions: ['shifts.view', 'shifts.operate'] },
@@ -88,7 +89,6 @@ export const navSections: NavSection[] = [
       { label: 'Adjust Audit Trail', path: '/stock/adjustments', icon: ClipboardList, section: 'stock', permissions: ['inventory.view'], badge: { key: 'pendingInventory', variant: 'primary' } },
       { label: 'Auditor Reports', path: '/stock/audits', icon: ClipboardCheck, section: 'stock', permissions: ['audit.view'] },
       { label: 'Expiry Manager', path: '/stock/expiry', icon: CalendarClock, section: 'stock', permissions: ['inventory.view'], badge: { key: 'expiring', variant: 'destructive' } },
-      { label: 'Printers', path: '/stock/printers', icon: Printer, section: 'stock', permissions: ['printers.view'] },
     ],
   },
   {
@@ -113,11 +113,9 @@ export const navSections: NavSection[] = [
       { label: 'Announcements', path: '/staff/announcements', icon: Megaphone, section: 'staff', permissions: ['staff.view', 'hr.view'] },
       { label: 'Query Mgt', path: '/staff/queries', icon: Shield, section: 'staff', permissions: ['staff.view', 'hr.view'] },
       { label: 'Comments Mgt', path: '/staff/comments', icon: MessageSquare, section: 'staff', permissions: ['staff.view', 'hr.view'] },
-      { label: 'Notifications', path: '/staff/notifications', icon: Bell, section: 'staff', permissions: ['staff.view', 'hr.view', 'notifications.view'] },
       { label: 'Staff Sales/Shifts', path: '/staff/sales-shifts', icon: ReceiptText, section: 'staff', permissions: ['staff.view', 'shifts.view'] },
       { label: 'Staff Documents', path: '/staff/documents', icon: FolderOpen, section: 'staff', permissions: ['staff.view', 'hr.view'] },
       { label: 'EOD/Reports', path: '/staff/eod', icon: ClipboardCheck, section: 'staff', permissions: ['staff_eod.view', 'staff.view'] },
-      { label: 'Branches', path: '/staff/branches', icon: Building2, section: 'staff', permissions: ['staff.edit'] },
       { label: 'Departments', path: '/staff/departments', icon: Layers, section: 'staff', permissions: ['departments.view'] },
     ],
   },
@@ -163,8 +161,9 @@ export const navSections: NavSection[] = [
     id: 'system',
     title: 'System',
     items: [
-      { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, section: 'system', permissions: ['dashboard.view'] },
       { label: 'Notifications', path: '/notifications', icon: Bell, section: 'system', permissions: ['notifications.view'] },
+      { label: 'Branches', path: '/staff/branches', icon: Building2, section: 'system', permissions: ['staff.edit'] },
+      { label: 'Printers', path: '/stock/printers', icon: Printer, section: 'system', permissions: ['printers.view'] },
       { label: 'Subscription', path: '/subscription', icon: CreditCard, section: 'system', permissions: ['subscription.view'] },
       { label: 'Resource Allocation', path: '/subscription/allocation', icon: Layers, section: 'system', permissions: ['subscription.manage'] },
       { label: 'Receipt Settings', path: '/settings/receipt', icon: ReceiptText, section: 'system', permissions: ['settings.receipt'] },

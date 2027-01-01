@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, Download, FileCheck2, Plus, Send } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { CheckCircle2, Download, Eye, FileCheck2, Plus, Send } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { Pagination } from '@/components/common/pagination'
 import { CardList, ListCard, LIST_PAGE_SIZE } from '@/components/common/card-list'
@@ -30,8 +31,10 @@ import {
 } from '@/components/ui/select'
 import { useAppStore } from '@/stores/app'
 import {
+  FINANCIAL_AUDIT_CATEGORIES,
   financialAuditsApi,
   type FinancialAudit,
+  type FinancialAuditCategory,
   type ReviewStatus,
 } from '@/lib/api/endpoints/financial-audits'
 import { usePermissions } from '@/lib/use-permissions'
@@ -40,6 +43,7 @@ import { ApiError } from '@/lib/api/errors'
 import { saveBlob, cn, formatCurrency, formatDate, formatDateTime, formatNumber } from '@/lib/utils'
 
 const REVIEW_STATUSES: Array<{ value: ReviewStatus; label: string; tone: string }> = [
+  { value: 'seen', label: 'Seen on bank statement', tone: 'bg-success/15 text-success' },
   { value: 'confirmed', label: 'Confirmed', tone: 'bg-success/15 text-success' },
   { value: 'mismatch', label: 'Mismatch', tone: 'bg-destructive/15 text-destructive' },
   { value: 'missing_evidence', label: 'Missing evidence', tone: 'bg-warning/15 text-warning' },
@@ -64,6 +68,7 @@ export function FinancialAuditsPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [newAudit, setNewAudit] = useState({
     title: '',
+    categories: FINANCIAL_AUDIT_CATEGORIES.map((c) => c.key) as FinancialAuditCategory[],
     period_from: new Date().toISOString().slice(0, 10),
     period_to: new Date().toISOString().slice(0, 10),
   })
@@ -149,6 +154,20 @@ export function FinancialAuditsPage() {
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not save review'),
   })
 
+  const markSeen = useMutation({
+    mutationFn: (target: { id: number; lineId: number; bank_amount?: number }) =>
+      financialAuditsApi.review(target.id, target.lineId, {
+        review_status: 'seen',
+        bank_amount: target.bank_amount,
+      }),
+    onSuccess: () => {
+      toast.success('Transaction marked seen')
+      void queryClient.invalidateQueries({ queryKey: ['financial-audits', 'detail', selected] })
+      if (lineIndex < (audit?.lines?.length ?? 0) - 1) setLineIndex(lineIndex + 1)
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not mark seen'),
+  })
+
   const submit = useMutation({
     mutationFn: (id: number) => financialAuditsApi.submit(id),
     ...action('Audit submitted for finalization'),
@@ -177,7 +196,7 @@ export function FinancialAuditsPage() {
     <div className="animate-fade-in space-y-4">
       <PageHeader
         title="Financial Audits"
-        description="Review every sale payment against bank records and record findings."
+        description="Mark every financial dealing seen against the bank statement and post the resulting variance report."
       >
         {canRecord && (
           <Button size="sm" onClick={() => setCreateOpen(true)}>
@@ -231,7 +250,7 @@ export function FinancialAuditsPage() {
       {listQuery.isLoading && <LoadingState rows={4} />}
       {listQuery.isError && <ErrorState error={listQuery.error} onRetry={() => void listQuery.refetch()} />}
       {!listQuery.isLoading && audits.length === 0 && (
-        <EmptyState title="No financial audits" description="Create an audit to begin reviewing sale payments." />
+        <EmptyState title="No financial audits" description="Create an audit to begin reviewing financial dealings against the bank statement." />
       )}
 
       {audits.length > 0 && (
@@ -248,10 +267,11 @@ export function FinancialAuditsPage() {
                     label: 'Period',
                     value: `${formatDate(item.period_from)} – ${formatDate(item.period_to)}`,
                   },
-                  { label: 'Auditor', value: item.auditor_name ?? '—' },
+                  { label: 'Categories', value: `${item.categories?.length ?? 0} selected` },
+                  { label: 'Seen', value: `${item.summary?.seen ?? 0}/${item.summary?.lines ?? 0}` },
                   {
-                    label: 'Reviewed',
-                    value: `${item.summary?.reviewed ?? 0}/${item.summary?.lines ?? 0}`,
+                    label: 'Variance posted',
+                    value: item.status === 'finalized' ? `${item.summary?.variance_rows_posted ?? 0} rows` : '—',
                   },
                 ]}
                 actions={
@@ -291,30 +311,79 @@ export function FinancialAuditsPage() {
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
           <DialogHeader>
             <DialogTitle>New financial audit</DialogTitle>
-            <DialogDescription>Sale payments in the selected period will be snapshotted for review.</DialogDescription>
+            <DialogDescription>Pick the financial dealings to snapshot for the selected period.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
             <div className="grid gap-1.5">
               <Label>Title</Label>
-              <Input value={newAudit.title} onChange={(e) => setNewAudit({ ...newAudit, title: e.target.value })} placeholder="e.g. December sales" />
+              <Input value={newAudit.title} onChange={(e) => setNewAudit({ ...newAudit, title: e.target.value })} placeholder="e.g. December financial dealings" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-1.5">
+                <Label>From</Label>
+                <Input type="date" value={newAudit.period_from} onChange={(e) => setNewAudit({ ...newAudit, period_from: e.target.value })} />
+              </div>
+              <div className="grid gap-1.5">
+                <Label>To</Label>
+                <Input type="date" value={newAudit.period_to} onChange={(e) => setNewAudit({ ...newAudit, period_to: e.target.value })} />
+              </div>
             </div>
             <div className="grid gap-1.5">
-              <Label>From</Label>
-              <Input type="date" value={newAudit.period_from} onChange={(e) => setNewAudit({ ...newAudit, period_from: e.target.value })} />
-            </div>
-            <div className="grid gap-1.5">
-              <Label>To</Label>
-              <Input type="date" value={newAudit.period_to} onChange={(e) => setNewAudit({ ...newAudit, period_to: e.target.value })} />
+              <div className="flex items-center justify-between">
+                <Label>What to audit</Label>
+                <button
+                  type="button"
+                  className="text-[11px] font-medium text-primary hover:underline"
+                  onClick={() => setNewAudit((p) => ({
+                    ...p,
+                    categories: p.categories.length === FINANCIAL_AUDIT_CATEGORIES.length
+                      ? []
+                      : FINANCIAL_AUDIT_CATEGORIES.map((c) => c.key),
+                  }))}
+                >
+                  {newAudit.categories.length === FINANCIAL_AUDIT_CATEGORIES.length ? 'Clear all' : 'Select all'}
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-1.5 rounded-xl border border-border/70 bg-surface-sunken/40 p-2.5 sm:grid-cols-2">
+                {FINANCIAL_AUDIT_CATEGORIES.map((category) => {
+                  const checked = newAudit.categories.includes(category.key)
+                  return (
+                    <label
+                      key={category.key}
+                      className={cn(
+                        'flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs transition-colors',
+                        checked ? 'bg-primary/10 text-foreground' : 'text-muted-foreground hover:bg-muted/30',
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => setNewAudit((p) => ({
+                          ...p,
+                          categories: checked
+                            ? p.categories.filter((c) => c !== category.key)
+                            : [...p.categories, category.key],
+                        }))}
+                        className="h-3.5 w-3.5 rounded accent-primary"
+                      />
+                      <span>{category.label}</span>
+                    </label>
+                  )
+                })}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                {newAudit.categories.length} category{newAudit.categories.length === 1 ? '' : 'ies'} selected.
+              </p>
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
             <Button
               loading={create.isPending}
-              disabled={!newAudit.title.trim()}
+              disabled={!newAudit.title.trim() || newAudit.categories.length === 0}
               onClick={() =>
                 create.mutate(undefined, {
                   onSuccess: (response) => {
@@ -352,27 +421,57 @@ export function FinancialAuditsPage() {
           {audit && (
             <>
               <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-                <Kpi label="Reviewed" value={`${audit.summary.reviewed}/${audit.summary.lines}`} />
+                <Kpi label="Seen / Reviewed" value={`${audit.summary.seen ?? 0} / ${audit.summary.reviewed ?? 0} of ${audit.summary.lines}`} />
+                <Kpi label="Bank variance" value={formatCurrency(audit.summary.bank_variance ?? 0)} tone="text-warning" />
                 <Kpi label="Mismatches" value={formatNumber(audit.summary.by_status?.mismatch ?? 0)} tone="text-destructive" />
-                <Kpi label="Disputed" value={formatNumber(audit.summary.by_status?.disputed ?? 0)} tone="text-warning" />
                 <Kpi label="Evidence coverage" value={`${audit.summary.evidence_pct ?? 0}%`} />
               </div>
 
               {line && (
                 <div className="space-y-3 rounded-xl border border-border bg-surface-sunken p-3">
                   <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="font-mono text-xs font-bold text-primary">{line.sale_reference}</p>
-                      <p className="text-sm font-semibold text-foreground">{line.customer_name ?? 'Walk-in'}</p>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="secondary" className="capitalize">{FINANCIAL_AUDIT_CATEGORIES.find((c) => c.key === line.source_type)?.label ?? line.source_type}</Badge>
+                        {line.direction && <Badge variant="outline" className={cn('capitalize', line.direction === 'inflow' ? 'text-success' : 'text-destructive')}>{line.direction}</Badge>}
+                        {line.seen_at && <Badge variant="success" className="gap-1"><Eye className="h-3 w-3" /> Seen</Badge>}
+                      </div>
+                      <p className="mt-1.5 font-mono text-xs font-bold text-primary">{line.sale_reference}</p>
+                      <p className="text-sm font-semibold text-foreground">{line.counterparty ?? line.customer_name ?? 'Walk-in'}</p>
+                      {line.description && <p className="text-xs text-muted-foreground">{line.description}</p>}
                       <p className="font-mono text-[10px] text-muted-foreground">
                         {formatDate(line.sale_date)} · {line.sales_rep ?? '—'} · {line.branch ?? '—'} · {line.payment_method ?? '—'}
                       </p>
                     </div>
                     <div className="text-right">
                       <p className="font-mono text-lg font-bold text-foreground">{formatCurrency(line.amount)}</p>
+                      {line.bank_variance !== null && line.bank_variance !== undefined && (
+                        <p className={cn('font-mono text-xs font-semibold', Math.abs(line.bank_variance) > 0.005 ? 'text-destructive' : 'text-success')}>
+                          Variance {line.bank_variance > 0 ? '+' : ''}{formatCurrency(line.bank_variance)}
+                        </p>
+                      )}
                       <Badge variant="outline">{line.review_status.replace(/_/g, ' ')}</Badge>
                     </div>
                   </div>
+
+                  {canRecord && audit.status === 'draft' && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-background/70 px-3 py-2">
+                      <span className="text-[11px] text-muted-foreground">Found on bank statement?</span>
+                      <Button
+                        size="sm"
+                        variant="success"
+                        loading={markSeen.isPending}
+                        onClick={() => markSeen.mutate({
+                          id: audit.id,
+                          lineId: line.id,
+                          bank_amount: review.bank_amount === '' ? undefined : Number(review.bank_amount),
+                        })}
+                      >
+                        <Eye className="h-3.5 w-3.5" /> Mark Seen
+                      </Button>
+                      <span className="text-[11px] text-muted-foreground">or record bank details / mismatch below</span>
+                    </div>
+                  )}
 
                   {canRecord && audit.status === 'draft' ? (
                     <div className="grid gap-3 sm:grid-cols-2">
@@ -427,7 +526,7 @@ export function FinancialAuditsPage() {
 
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[10px] text-muted-foreground">
-                      Sale {lineIndex + 1} of {audit.lines?.length ?? 0}
+                      Transaction {lineIndex + 1} of {audit.lines?.length ?? 0}
                     </span>
                     <div className="flex gap-2">
                       <Button variant="outline" size="sm" disabled={lineIndex === 0} onClick={() => setLineIndex(lineIndex - 1)}>
@@ -461,7 +560,7 @@ export function FinancialAuditsPage() {
                     >
                       <ListCard
                         title={<span className="font-mono">{row.sale_reference}</span>}
-                        subtitle={row.customer_name ?? 'Walk-in'}
+                        subtitle={`${FINANCIAL_AUDIT_CATEGORIES.find((c) => c.key === row.source_type)?.label ?? row.source_type} · ${row.counterparty ?? row.customer_name ?? '—'}`}
                         meta={
                           <span
                             className={cn(
@@ -475,6 +574,9 @@ export function FinancialAuditsPage() {
                         fields={[
                           { label: 'Date', value: formatDate(row.sale_date) },
                           { label: 'Amount', value: formatCurrency(row.amount), mono: true },
+                          ...(row.bank_variance !== null && row.bank_variance !== undefined
+                            ? [{ label: 'Variance', value: formatCurrency(row.bank_variance), mono: true }]
+                            : []),
                         ]}
                         className={cn(index === lineIndex && 'border-primary/40 bg-primary/5')}
                       />
@@ -505,9 +607,14 @@ export function FinancialAuditsPage() {
               </Button>
             )}
             {audit?.status === 'finalized' && (
-              <Badge variant="success" className="gap-1">
-                <CheckCircle2 className="h-3 w-3" /> Signed off
-              </Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="success" className="gap-1">
+                  <CheckCircle2 className="h-3 w-3" /> Signed off · {audit.summary?.variance_rows_posted ?? 0} variance rows posted
+                </Badge>
+                <Button asChild variant="outline" size="sm">
+                  <Link to="/sales/variance-report">View Variance Report</Link>
+                </Button>
+              </div>
             )}
           </DialogFooter>
         </DialogContent>

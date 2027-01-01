@@ -84,7 +84,7 @@ const STATUS_TABS: { value: string; label: string }[] = [
 ]
 
 function humanize(value?: string | null): string {
-  if (!value) return 'â€”'
+  if (!value) return '—'
   return value
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (char) => char.toUpperCase())
@@ -174,7 +174,7 @@ function DeskHeader({ branchName }: { branchName?: string | null }) {
           Finance Authorization Desk
         </h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          Ledger &amp; Finance control â€” two-factor clearance, payment authorization and
+          Ledger &amp; Finance control — two-factor clearance, payment authorization and
           reconciliation of store operations.
         </p>
       </div>
@@ -186,7 +186,7 @@ function DeskHeader({ branchName }: { branchName?: string | null }) {
         <p className="font-mono text-sm font-semibold text-foreground">
           {branchName ?? 'All branches'}
         </p>
-        <p className="text-[11px] text-muted-foreground">Ledger &amp; Finance Â· Terminal 04</p>
+        <p className="text-[11px] text-muted-foreground">Ledger &amp; Finance · Terminal 04</p>
       </div>
     </div>
   )
@@ -679,7 +679,7 @@ function ApprovalDetailDialog({
                 <StatusBadge status={item.status} />
               </DialogTitle>
               <DialogDescription>
-                <span className="font-mono text-xs">{item.sale_reference}</span> Â· #AP-{item.id}
+                <span className="font-mono text-xs">{item.sale_reference}</span> · #AP-{item.id}
               </DialogDescription>
             </DialogHeader>
 
@@ -1250,7 +1250,7 @@ function ProductPriceRequestsDesk() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-foreground">{productName}</p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">SKU: {String(r.subject?.reference ?? r.new_values?.sku ?? 'â€”')} Â· Requested by {r.requested_by_name ?? 'â€”'}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">SKU: {String(r.subject?.reference ?? r.new_values?.sku ?? '—')} · Requested by {r.requested_by_name ?? '—'}</p>
                       </div>
                       <Badge variant={r.status === 'approved' ? 'success' : r.status === 'rejected' ? 'destructive' : 'warning'}>{r.status}</Badge>
                     </div>
@@ -1259,13 +1259,13 @@ function ProductPriceRequestsDesk() {
                         <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Current</p>
                         <p className="mt-1">Cost: <span className="font-semibold">{formatCurrency(oldCost)}</span></p>
                         <p>Price: <span className="font-semibold">{formatCurrency(oldPrice)}</span></p>
-                        <p>Margin: <span className="font-semibold">{oldMargin == null ? 'â€”' : `${oldMargin.toFixed(1)}%`}</span></p>
+                        <p>Margin: <span className="font-semibold">{oldMargin == null ? '—' : `${oldMargin.toFixed(1)}%`}</span></p>
                       </div>
                       <div className="rounded-xl border border-primary/20 bg-primary/5 px-3 py-2">
                         <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Requested</p>
                         <p className="mt-1">Cost: <span className="font-semibold">{formatCurrency(newCost)}</span></p>
                         <p>Price: <span className="font-semibold">{formatCurrency(newPrice)}</span></p>
-                        <p>Margin: <span className="font-semibold">{newMargin == null ? 'â€”' : `${newMargin.toFixed(1)}%`}</span></p>
+                        <p>Margin: <span className="font-semibold">{newMargin == null ? '—' : `${newMargin.toFixed(1)}%`}</span></p>
                       </div>
                     </div>
                     {r.reason ? <p className="mt-2 text-[11px] text-muted-foreground">Reason: {r.reason}</p> : null}

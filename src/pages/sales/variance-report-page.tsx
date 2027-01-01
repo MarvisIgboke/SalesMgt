@@ -16,6 +16,7 @@ import { auditsApi, type Audit } from '@/lib/api/endpoints/audits'
 import { bankReconciliationApi, type BankReconciliationRecord } from '@/lib/api/endpoints/bank-reconciliation'
 import { pettyCashApi, type PettyCashReconciliation } from '@/lib/api/endpoints/petty-cash'
 import { saleSessionApi, shiftApi, type SaleSessionSummary, type Shift } from '@/lib/api/endpoints/shifts'
+import { financialAuditsApi, type FinancialAuditVariance } from '@/lib/api/endpoints/financial-audits'
 import { PageHeader } from '@/components/common/page-header'
 import { Pagination } from '@/components/common/pagination'
 import { LoadingState } from '@/components/common/loading-state'
@@ -34,6 +35,7 @@ type VarianceSource =
   | 'audit'
   | 'petty_cash'
   | 'bank'
+  | 'financial_audit'
   | 'manual'
 
 interface VarianceRow {
@@ -74,6 +76,7 @@ const SOURCE_LABELS: Record<VarianceSource, string> = {
   audit: 'Audit',
   petty_cash: 'Petty Cash',
   bank: 'Bank Reconciliation',
+  financial_audit: 'Financial Audit',
   manual: 'Manual Entry',
 }
 
@@ -128,6 +131,7 @@ function sourceBadge(source: VarianceSource) {
     audit: 'outline',
     petty_cash: 'secondary',
     bank: 'outline',
+    financial_audit: 'destructive',
     manual: 'default',
   }
   return <Badge variant={map[source]}>{SOURCE_LABELS[source]}</Badge>
@@ -157,6 +161,7 @@ export function VarianceReportPage() {
   const auditsQ = useQuery({ queryKey: ['variance', 'audits'], queryFn: () => auditsApi.list({ per_page: 100 }) })
   const pettyQ = useQuery({ queryKey: ['variance', 'petty-reconciliations'], queryFn: () => pettyCashApi.reconciliations({ per_page: 100 }) })
   const bankQ = useQuery({ queryKey: ['variance', 'bank-reconciliations'], queryFn: () => bankReconciliationApi.reconciliations({ per_page: 100 }) })
+  const auditVarQ = useQuery({ queryKey: ['variance', 'financial-audits'], queryFn: () => financialAuditsApi.variances({ per_page: 100 }) })
 
   const rows = useMemo<VarianceRow[]>(() => {
     const out: VarianceRow[] = []
@@ -287,6 +292,21 @@ export function VarianceReportPage() {
       })
     }
 
+    for (const v of (auditVarQ.data?.data ?? []) as FinancialAuditVariance[]) {
+      out.push({
+        id: `fa-var-${v.id}`,
+        date: v.transaction_date ?? v.created_at ?? null,
+        source: 'financial_audit',
+        sourceLabel: `${SOURCE_LABELS.financial_audit} · ${v.category}`,
+        reference: v.reference,
+        description: `${v.audit_reference ? `${v.audit_reference} · ` : ''}${v.description || v.category}${v.review_status ? ` · ${v.review_status.replace(/_/g, ' ')}` : ''}`,
+        expected: num(v.system_amount),
+        actual: num(v.bank_amount),
+        variance: num(v.variance),
+        note: v.comment ?? null,
+      })
+    }
+
     for (const m of manual) {
       out.push({
         id: `manual-${m.id}`,
@@ -303,7 +323,7 @@ export function VarianceReportPage() {
     }
 
     return out.sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')))
-  }, [sessionsQ.data, shiftsQ.data, auditsQ.data, pettyQ.data, bankQ.data, manual])
+  }, [sessionsQ.data, shiftsQ.data, auditsQ.data, pettyQ.data, bankQ.data, auditVarQ.data, manual])
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase()
@@ -342,8 +362,8 @@ export function VarianceReportPage() {
     { label: 'Audit Variance', value: formatCurrency(stats.audit), hint: `${formatNumber(stats.manualCount)} manual entries`, icon: ClipboardCheck, tone: varianceTone(stats.audit) },
   ]
 
-  const isLoading = sessionsQ.isLoading || shiftsQ.isLoading || auditsQ.isLoading || pettyQ.isLoading || bankQ.isLoading
-  const hasError = sessionsQ.isError || shiftsQ.isError || auditsQ.isError || pettyQ.isError || bankQ.isError
+  const isLoading = sessionsQ.isLoading || shiftsQ.isLoading || auditsQ.isLoading || pettyQ.isLoading || bankQ.isLoading || auditVarQ.isLoading
+  const hasError = sessionsQ.isError || shiftsQ.isError || auditsQ.isError || pettyQ.isError || bankQ.isError || auditVarQ.isError
 
   function addManualEntry() {
     const expected = draft.expected === '' ? null : Number(draft.expected)
@@ -446,6 +466,7 @@ export function VarianceReportPage() {
                   <option value="audit">Audit report</option>
                   <option value="petty_cash">Petty cash</option>
                   <option value="bank">Bank reconciliation</option>
+                  <option value="financial_audit">Financial Audit (posted)</option>
                   <option value="manual">Manual entries</option>
                 </select>
               </div>

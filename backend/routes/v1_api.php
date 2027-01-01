@@ -472,6 +472,7 @@ Route::get('/finance/payables-summary', [FinanceController::class, 'payables']);
 Route::get('/power/sources', [PowerController::class, 'sources']);
 Route::post('/power/sources', [PowerController::class, 'storeSource']);
 Route::put('/power/sources/{source}', [PowerController::class, 'updateSource'])->whereNumber('source');
+Route::delete('/power/sources/{source}', [PowerController::class, 'destroySource'])->whereNumber('source');
 Route::post('/power/logs/start', [PowerController::class, 'start']);
 Route::post('/power/logs/{log}/stop', [PowerController::class, 'stop'])->whereNumber('log');
 Route::put('/power/logs/{log}', [PowerController::class, 'correct'])->whereNumber('log');
@@ -484,6 +485,7 @@ Route::get('/power/daily/export', [PowerController::class, 'export']);
 // Financial payment audits.
 Route::get('/financial-audits', [FinancialAuditController::class, 'index']);
 Route::post('/financial-audits', [FinancialAuditController::class, 'store'])->middleware('idempotent');
+Route::get('/financial-audits/variances', [FinancialAuditController::class, 'variances']);
 Route::get('/financial-audits/{audit}', [FinancialAuditController::class, 'show'])->whereNumber('audit');
 Route::put('/financial-audits/{audit}/lines/{line}', [FinancialAuditController::class, 'review'])->middleware('idempotent')->whereNumber('audit')->whereNumber('line');
 Route::post('/financial-audits/{audit}/submit', [FinancialAuditController::class, 'submit'])->whereNumber('audit');
