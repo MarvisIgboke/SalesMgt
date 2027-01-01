@@ -69,6 +69,8 @@ export const navSections: NavSection[] = [
     items: [
       { label: 'POS / Sales', path: '/sales/pos', icon: ShoppingCart, section: 'sales', permissions: ['sales.create'] },
       { label: 'Sales History', path: '/sales/history', icon: ReceiptText, section: 'sales', permissions: ['sales.view'] },
+      { label: 'Shifts', path: '/sales/shifts', icon: Clock4, section: 'sales', permissions: ['shifts.view', 'shifts.operate'] },
+      { label: 'Sale Sessions', path: '/sales/sale-sessions', icon: Layers, section: 'sales', permissions: ['shifts.view', 'shifts.operate', 'sales.view'] },
       { label: 'Product Profit Analysis', path: '/sales/profit-analysis', icon: TrendingUp, section: 'sales', permissions: ['sales.view', 'reports.view', 'accounting.view'] },
     ],
   },
@@ -112,7 +114,6 @@ export const navSections: NavSection[] = [
       { label: 'Staff Sales/Shifts', path: '/staff/sales-shifts', icon: ReceiptText, section: 'staff', permissions: ['staff.view', 'shifts.view'] },
       { label: 'Staff Documents', path: '/staff/documents', icon: FolderOpen, section: 'staff', permissions: ['staff.view', 'hr.view'] },
       { label: 'EOD/Reports', path: '/staff/eod', icon: ClipboardCheck, section: 'staff', permissions: ['staff_eod.view', 'staff.view'] },
-      { label: 'Shifts', path: '/staff/shifts', icon: Clock4, section: 'staff', permissions: ['shifts.view', 'shifts.operate'] },
       { label: 'Branches', path: '/staff/branches', icon: Building2, section: 'staff', permissions: ['staff.edit'] },
       { label: 'Departments', path: '/staff/departments', icon: Layers, section: 'staff', permissions: ['departments.view'] },
     ],

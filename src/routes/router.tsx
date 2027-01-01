@@ -94,6 +94,9 @@ const ShiftHistoryPage = lazy(() =>
 const SaleSessionPage = lazy(() =>
   import('@/pages/shifts/sale-session-page').then((m) => ({ default: m.SaleSessionPage })),
 )
+const SaleSessionsPage = lazy(() =>
+  import('@/pages/sales/sale-sessions-page').then((m) => ({ default: m.SaleSessionsPage })),
+)
 const ReportsPage = lazy(() =>
   import('@/pages/reports/reports-page').then((m) => ({ default: m.ReportsPage })),
 )
@@ -403,6 +406,38 @@ export const router = createBrowserRouter([
                 ),
               },
               {
+                path: '/sales/shifts',
+                element: (
+                  <Page variant="cards">
+                    <ShiftsPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/sales/shifts/history',
+                element: (
+                  <Page variant="cards">
+                    <ShiftHistoryPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/sales/shifts/:id',
+                element: (
+                  <Page variant="cards">
+                    <ShiftDetailPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/sales/sale-sessions',
+                element: (
+                  <Page variant="cards">
+                    <SaleSessionsPage />
+                  </Page>
+                ),
+              },
+              {
                 path: '/sales/history/:id',
                 element: (
                   <Page variant="cards">
@@ -596,30 +631,9 @@ export const router = createBrowserRouter([
                   </Page>
                 ),
               },
-              {
-                path: '/staff/shifts',
-                element: (
-                  <Page variant="cards">
-                    <ShiftsPage />
-                  </Page>
-                ),
-              },
-              {
-                path: '/staff/shifts/history',
-                element: (
-                  <Page variant="cards">
-                    <ShiftHistoryPage />
-                  </Page>
-                ),
-              },
-              {
-                path: '/staff/shifts/:id',
-                element: (
-                  <Page variant="cards">
-                    <ShiftDetailPage />
-                  </Page>
-                ),
-              },
+              { path: '/staff/shifts', element: <Navigate to="/sales/shifts" replace /> },
+              { path: '/staff/shifts/history', element: <Navigate to="/sales/shifts/history" replace /> },
+              { path: '/staff/shifts/:id', element: <LegacyRedirect to="/sales/shifts" /> },
               {
                 path: '/sales/sessions/:id',
                 element: (
@@ -927,9 +941,9 @@ export const router = createBrowserRouter([
               { path: '/hr', element: <Navigate to="/staff/hr" replace /> },
               { path: '/hr/employees/:id', element: <LegacyRedirect to="/staff/hr/employees" /> },
               { path: '/staff-eod', element: <Navigate to="/staff/eod" replace /> },
-              { path: '/shifts', element: <Navigate to="/staff/shifts" replace /> },
-              { path: '/shifts/history', element: <Navigate to="/staff/shifts/history" replace /> },
-              { path: '/shifts/:id', element: <LegacyRedirect to="/staff/shifts" /> },
+              { path: '/shifts', element: <Navigate to="/sales/shifts" replace /> },
+              { path: '/shifts/history', element: <Navigate to="/sales/shifts/history" replace /> },
+              { path: '/shifts/:id', element: <LegacyRedirect to="/sales/shifts" /> },
               { path: '/branches', element: <Navigate to="/staff/branches" replace /> },
               { path: '/departments', element: <Navigate to="/staff/departments" replace /> },
               { path: '/finance', element: <Navigate to="/accounting/finance" replace /> },

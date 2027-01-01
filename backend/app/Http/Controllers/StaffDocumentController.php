@@ -22,10 +22,20 @@ class StaffDocumentController extends Controller
             'search' => ['nullable', 'string', 'max:120'],
         ]);
 
+        $actor = $request->user();
+        $manager = $actor->canAny(['staff.edit', 'hr.view', 'store.manage']);
+        $userId = ! empty($filters['user_id']) ? (int) $filters['user_id'] : null;
+        if (! $manager) {
+            if ($userId !== null && $userId !== (int) $actor->id) {
+                abort(403, 'You may only view your own records.');
+            }
+            $userId = (int) $actor->id;
+        }
+
         return StaffDocument::query()
             ->with('staff')
             ->where('business_id', TenantContext::businessId())
-            ->when(! empty($filters['user_id']), fn ($q) => $q->where('staff_id', (int) $filters['user_id']))
+            ->when($userId !== null, fn ($q) => $q->where('staff_id', $userId))
             ->when(! empty($filters['from']), fn ($q) => $q->whereDate('created_at', '>=', $filters['from']))
             ->when(! empty($filters['to']), fn ($q) => $q->whereDate('created_at', '<=', $filters['to']))
             ->when(! empty($filters['search']), fn ($q) => $q->where(function ($inner) use ($filters) {
@@ -74,7 +84,13 @@ class StaffDocumentController extends Controller
 
     public function index(Request $request, int $staff)
     {
-        abort_unless($request->user()->canAny(['staff.view', 'staff.edit', 'hr.view']), 403);
+        $actor = $request->user();
+        $manager = $actor->canAny(['staff.edit', 'hr.view', 'store.manage']);
+        if (! $manager) {
+            abort_unless((int) $staff === (int) $actor->id && $actor->can('staff.view'), 403);
+        } else {
+            abort_unless($actor->canAny(['staff.view', 'staff.edit', 'hr.view']), 403);
+        }
         User::query()->findOrFail($staff);
 
         return ApiResponse::success(

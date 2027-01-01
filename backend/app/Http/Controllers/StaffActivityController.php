@@ -24,7 +24,7 @@ class StaffActivityController extends Controller
     }
 
     /** @return array{from: ?string, to: ?string, user_id: ?int} */
-    private function filters(Request $request): array
+    private function filters(Request $request, bool $manager = false): array
     {
         $data = $request->validate([
             'from' => ['nullable', 'date'],
@@ -32,11 +32,24 @@ class StaffActivityController extends Controller
             'user_id' => ['nullable', 'integer'],
         ]);
 
+        $userId = isset($data['user_id']) ? (int) $data['user_id'] : null;
+        if (! $manager) {
+            if ($userId !== null && $userId !== (int) $request->user()->id) {
+                abort(403, 'You may only view your own records.');
+            }
+            $userId = (int) $request->user()->id;
+        }
+
         return [
             'from' => $data['from'] ?? null,
             'to' => $data['to'] ?? null,
-            'user_id' => isset($data['user_id']) ? (int) $data['user_id'] : null,
+            'user_id' => $userId,
         ];
+    }
+
+    private function canViewAll(Request $request): bool
+    {
+        return $request->user()->canAny(['staff.view', 'store.manage']);
     }
 
     /** @param Builder<Sale> $query @param array{from: ?string, to: ?string, user_id: ?int} $filters */
@@ -71,16 +84,18 @@ class StaffActivityController extends Controller
 
     public function sales(Request $request)
     {
-        abort_unless($request->user()->canAny(['sales.view', 'staff.view']), 403);
-        $rows = $this->saleScope($this->filters($request))->orderByDesc('id')->get();
+        $manager = $this->canViewAll($request);
+        abort_unless($manager || $request->user()->canAny(['sales.view', 'sales.create', 'sales.session']), 403);
+        $rows = $this->saleScope($this->filters($request, $manager))->orderByDesc('id')->get();
 
         return ApiResponse::success($rows->map(fn (Sale $sale) => $this->sales->present($sale))->all());
     }
 
     public function shifts(Request $request)
     {
-        abort_unless($request->user()->canAny(['shifts.view', 'shifts.operate', 'staff.view']), 403);
-        $rows = $this->shiftScope($this->filters($request))->orderByDesc('id')->get();
+        $manager = $this->canViewAll($request);
+        abort_unless($manager || $request->user()->canAny(['shifts.view', 'shifts.operate']), 403);
+        $rows = $this->shiftScope($this->filters($request, $manager))->orderByDesc('id')->get();
         $summaries = $this->shifts->summariesFor($rows);
 
         return ApiResponse::success(
@@ -90,24 +105,27 @@ class StaffActivityController extends Controller
 
     public function sessions(Request $request)
     {
-        abort_unless($request->user()->canAny(['sales.session', 'sales.view', 'shifts.view', 'shifts.operate', 'staff.view']), 403);
-        $rows = $this->sessionScope($this->filters($request))->orderByDesc('id')->get();
+        $manager = $this->canViewAll($request);
+        abort_unless($manager || $request->user()->canAny(['sales.session', 'sales.view', 'shifts.view', 'shifts.operate']), 403);
+        $rows = $this->sessionScope($this->filters($request, $manager))->orderByDesc('id')->get();
 
         return ApiResponse::success($rows->map(fn (SaleSession $session) => $this->sessions->present($session))->all());
     }
 
     public function summary(Request $request)
     {
-        $filters = $this->filters($request);
+        $manager = $this->canViewAll($request);
+        abort_unless($manager || $request->user()->canAny(['sales.view', 'sales.create', 'sales.session', 'shifts.view', 'shifts.operate']), 403);
+        $filters = $this->filters($request, $manager);
         $user = $request->user();
 
-        $sales = $user->canAny(['sales.view', 'staff.view'])
+        $sales = ($manager || $user->canAny(['sales.view', 'sales.create', 'sales.session']))
             ? $this->saleScope($filters)->get()
             : collect();
-        $shifts = $user->canAny(['shifts.view', 'shifts.operate', 'staff.view'])
+        $shifts = ($manager || $user->canAny(['shifts.view', 'shifts.operate']))
             ? $this->shiftScope($filters)->get()
             : collect();
-        $sessions = $user->canAny(['sales.session', 'sales.view', 'shifts.view', 'shifts.operate', 'staff.view'])
+        $sessions = ($manager || $user->canAny(['sales.session', 'sales.view', 'shifts.view', 'shifts.operate']))
             ? $this->sessionScope($filters)->get()
             : collect();
 

@@ -128,6 +128,53 @@ class ProductController extends Controller
         );
     }
 
+    public function priceRequest(Request $request, int $product)
+    {
+        abort_unless($request->user()->canAny(['products.edit', 'products.create', 'inventory.adjust']), 403);
+
+        $model = $this->find($product);
+        $data = $request->validate([
+            'cost_price' => ['required', 'numeric', 'min:0'],
+            'selling_price' => ['required', 'numeric', 'min:0'],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $newCost = round((float) $data['cost_price'], 2);
+        $newPrice = round((float) $data['selling_price'], 2);
+
+        if ($newCost === round((float) $model->cost_price, 2) && $newPrice === round((float) $model->selling_price, 2)) {
+            throw new ApiException('validation_error', 'New cost/price must be different from the current values.', 422);
+        }
+
+        $approval = $this->finance->request(
+            $request->user(),
+            'product',
+            (int) $model->id,
+            FinanceApprovalService::PRICE_CHANGE,
+            [
+                'cost_price' => $newCost,
+                'selling_price' => $newPrice,
+                'product_name' => $model->name,
+                'sku' => $model->sku,
+            ],
+            [
+                'cost_price' => round((float) $model->cost_price, 2),
+                'selling_price' => round((float) $model->selling_price, 2),
+                'product_name' => $model->name,
+                'sku' => $model->sku,
+            ],
+            $data['reason'] ?? 'Product price adjustment request',
+        );
+
+        AuditLog::record('product.price_change_requested', 'product', (int) $model->id, [
+            'approval_id' => (int) $approval->id,
+            'old' => ['cost_price' => (float) $model->cost_price, 'selling_price' => (float) $model->selling_price],
+            'new' => ['cost_price' => $newCost, 'selling_price' => $newPrice],
+        ]);
+
+        return ApiResponse::success($approval->load(['requester', 'approver'])->present(), 'Price change request sent to finance for approval.', 201);
+    }
+
     public function update(Request $request, int $product)
     {
         abort_unless($request->user()->can('products.edit'), 403);

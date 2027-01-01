@@ -31,6 +31,8 @@ import { notificationsApi } from '@/lib/api/endpoints/notifications'
 import { staffEodApi } from '@/lib/api/endpoints/staff-eod'
 import { useAuthStore } from '@/stores/auth'
 import { usePermissions } from '@/lib/use-permissions'
+import { usePagedRows } from '@/features/staff/use-paged-rows'
+import { Pagination } from '@/components/common/pagination'
 import { formatCurrency, formatDate, formatDateTime, formatNumber, initials } from '@/lib/utils'
 import { businessApi } from '@/lib/api/endpoints/business'
 
@@ -69,7 +71,8 @@ export function StaffDetailsPage() {
   const comments = useQuery({ queryKey: ['staff', 'engagement', 'comments'], queryFn: () => staffApi.comments(), enabled })
   const queries = useQuery({ queryKey: ['staff', 'engagement', 'queries'], queryFn: () => staffApi.queries(), enabled })
   const announcements = useQuery({ queryKey: ['staff', 'engagement', 'announcements'], queryFn: () => staffApi.announcements(), enabled })
-  const notifications = useQuery({ queryKey: ['notifications', 'all'], queryFn: () => notificationsApi.list({ per_page: 100 }), enabled })
+  const isSelf = currentUserId === staffId
+  const notifications = useQuery({ queryKey: ['notifications', 'all'], queryFn: () => notificationsApi.list({ per_page: 100 }), enabled: enabled && isSelf })
   const activity = useQuery({ queryKey: ['staff', staffId, 'activity'], queryFn: () => staffApi.activity({ user_id: staffId, per_page: 100 }), enabled })
   const eod = useQuery({
     queryKey: ['staff', staffId, 'eod', eodDate],
@@ -121,9 +124,9 @@ export function StaffDetailsPage() {
   const queryRows = (queries.data?.data ?? []).filter((r: StaffEngagementItem) =>
     (r.staff_id === staffId || r.staff_name === member.name) && inRange(r.created_at),
   )
-  const notificationRows = (notifications.data?.data ?? []).filter((n) =>
-    (!('user_id' in n) || (n as unknown as { user_id?: number }).user_id === staffId) && inRange(n.created_at),
-  )
+  const notificationRows = isSelf
+    ? (notifications.data?.data ?? []).filter((n) => inRange(n.created_at))
+    : []
   const activityRows = (activity.data?.data ?? []).filter((r) => inRange(r.created_at))
   const perm = permissions.data?.data
 
@@ -133,6 +136,20 @@ export function StaffDetailsPage() {
     hours: attendanceRows.reduce((s, r) => s + Number(r.hours ?? 0), 0),
     payroll: payrollLines.reduce((s, r) => s + Number(r.net ?? 0), 0),
   }
+
+  const salePage = usePagedRows(saleRows)
+  const shiftPage = usePagedRows(shiftRows)
+  const sessionPage = usePagedRows(sessionRows)
+  const attendancePage = usePagedRows(attendanceRows)
+  const leavePage = usePagedRows(leaveRows)
+  const payrollPage = usePagedRows(payrollLines)
+  const taskPage = usePagedRows(taskRows)
+  const commentPage = usePagedRows(commentRows)
+  const queryPage = usePagedRows(queryRows)
+  const notificationPage = usePagedRows(notificationRows)
+  const activityPage = usePagedRows(activityRows)
+  const announcementRows = (announcements.data?.data ?? []).filter((a) => inRange(a.created_at))
+  const announcementPage = usePagedRows(announcementRows)
 
   return (
     <div className="animate-fade-in space-y-4 pb-20">
@@ -245,7 +262,7 @@ export function StaffDetailsPage() {
           <StaffDataPanel
             title="Sales"
             subtitle="Approved sales recorded by this staff member"
-            rows={saleRows}
+            rows={salePage.pagedRows}
             columns={[
               { key: 'ref', label: 'Reference', render: (r) => <span className="font-mono text-xs font-bold text-primary">{r.reference}</span> },
               { key: 'date', label: 'Date', render: (r) => formatDateTime(r.created_at) },
@@ -263,6 +280,7 @@ export function StaffDetailsPage() {
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={sales.isLoading}
           />
+          <Pagination page={salePage.page} lastPage={salePage.lastPage} total={saleRows.length} totalLabel="sales" onPageChange={salePage.onPageChange} />
 
           <StaffPaymentsPanel
             staffId={staffId}
@@ -276,7 +294,7 @@ export function StaffDetailsPage() {
           <StaffDataPanel
             title="Shifts"
             subtitle="Shifts opened or assigned to this staff member"
-            rows={shiftRows}
+            rows={shiftPage.pagedRows}
             columns={[
               { key: 'ref', label: 'Reference', render: (r) => <span className="font-mono text-xs font-bold text-primary">{r.reference}</span> },
               { key: 'branch', label: 'Branch', render: (r) => r.branch_name ?? '—' },
@@ -289,11 +307,12 @@ export function StaffDetailsPage() {
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={shifts.isLoading}
           />
+          <Pagination page={shiftPage.page} lastPage={shiftPage.lastPage} total={shiftRows.length} totalLabel="shifts" onPageChange={shiftPage.onPageChange} />
 
           <StaffDataPanel
             title="Sale Sessions"
             subtitle="POS sale sessions associated with this staff member"
-            rows={sessionRows}
+            rows={sessionPage.pagedRows}
             columns={[
               { key: 'ref', label: 'Reference', render: (r) => <span className="font-mono text-xs font-bold text-primary">{r.reference}</span> },
               { key: 'opened', label: 'Opened', render: (r) => formatDateTime(r.opened_at) },
@@ -307,6 +326,7 @@ export function StaffDetailsPage() {
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={saleSessions.isLoading}
           />
+          <Pagination page={sessionPage.page} lastPage={sessionPage.lastPage} total={sessionRows.length} totalLabel="sessions" onPageChange={sessionPage.onPageChange} />
         </TabsContent>
 
         {/* c) Attendance/Leave/Payroll/Deductions/Bonus/Tasks/Comments/Queries/Notifications */}
@@ -314,7 +334,7 @@ export function StaffDetailsPage() {
           <StaffDataPanel
             title="Attendance"
             subtitle="GPS-verified clock-in / clock-out records"
-            rows={attendanceRows}
+            rows={attendancePage.pagedRows}
             columns={[
               { key: 'date', label: 'Date', render: (r) => formatDate(r.date) },
               { key: 'in', label: 'Check in', render: (r) => r.check_in ?? '—' },
@@ -333,11 +353,12 @@ export function StaffDetailsPage() {
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={attendance.isLoading}
           />
+          <Pagination page={attendancePage.page} lastPage={attendancePage.lastPage} total={attendanceRows.length} totalLabel="records" onPageChange={attendancePage.onPageChange} />
 
           <StaffDataPanel
             title="Leave Requests"
             subtitle="Leave history and balances"
-            rows={leaveRows}
+            rows={leavePage.pagedRows}
             columns={[
               { key: 'type', label: 'Type', render: (r) => r.leave_type ?? '—' },
               { key: 'period', label: 'Period', render: (r) => `${formatDate(r.from_date)} → ${formatDate(r.to_date)}` },
@@ -351,11 +372,12 @@ export function StaffDetailsPage() {
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={leave.isLoading}
           />
+          <Pagination page={leavePage.page} lastPage={leavePage.lastPage} total={leaveRows.length} totalLabel="requests" onPageChange={leavePage.onPageChange} />
 
           <StaffDataPanel
             title="Payroll, Bonus & Deductions"
             subtitle="Payslip lines across payroll runs"
-            rows={payrollLines}
+            rows={payrollPage.pagedRows}
             columns={[
               { key: 'month', label: 'Month', render: (r) => r.month ?? '—' },
               { key: 'basic', label: 'Basic', align: 'right', render: (r) => formatCurrency(r.basic) },
@@ -378,7 +400,7 @@ export function StaffDetailsPage() {
           <StaffDataPanel
             title="Tasks"
             subtitle="Assigned tasks and submissions"
-            rows={taskRows}
+            rows={taskPage.pagedRows}
             columns={[
               { key: 'title', label: 'Task', render: (r) => r.title ?? '—' },
               { key: 'due', label: 'Due', render: (r) => r.due_date ? formatDate(r.due_date) : '—' },
@@ -391,11 +413,12 @@ export function StaffDetailsPage() {
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={tasks.isLoading}
           />
+          <Pagination page={taskPage.page} lastPage={taskPage.lastPage} total={taskRows.length} totalLabel="tasks" onPageChange={taskPage.onPageChange} />
 
           <StaffDataPanel
             title="Comments"
             subtitle="Staff comments and responses"
-            rows={commentRows}
+            rows={commentPage.pagedRows}
             columns={[
               { key: 'title', label: 'Title', render: (r) => r.title ?? r.body ?? '—' },
               { key: 'type', label: 'Type', render: (r) => r.type ?? '—' },
@@ -408,11 +431,12 @@ export function StaffDetailsPage() {
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={comments.isLoading}
           />
+          <Pagination page={commentPage.page} lastPage={commentPage.lastPage} total={commentRows.length} totalLabel="comments" onPageChange={commentPage.onPageChange} />
 
           <StaffDataPanel
             title="Queries"
             subtitle="Queries raised and responses"
-            rows={queryRows}
+            rows={queryPage.pagedRows}
             columns={[
               { key: 'title', label: 'Query', render: (r) => r.title ?? '—' },
               { key: 'message', label: 'Message', render: (r) => r.message ?? '—' },
@@ -426,27 +450,30 @@ export function StaffDetailsPage() {
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={queries.isLoading}
           />
+          <Pagination page={queryPage.page} lastPage={queryPage.lastPage} total={queryRows.length} totalLabel="queries" onPageChange={queryPage.onPageChange} />
 
-          <StaffDataPanel
-            title="Notifications & Announcements"
-            subtitle="Messages targeted to this staff member"
-            rows={notificationRows}
-            columns={[
-              { key: 'title', label: 'Title', render: (r) => r.title ?? '—' },
-              { key: 'body', label: 'Message', render: (r) => r.body ?? '—' },
-              { key: 'date', label: 'Date', render: (r) => r.created_at ? formatDateTime(r.created_at) : '—' },
-            ]}
-            cardTitle={(r) => r.title ?? 'Notification'}
-            cardSubtitle={(r) => r.body ?? ''}
-            viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
-            loading={notifications.isLoading}
-          />
+          {isSelf && (
+            <StaffDataPanel
+              title="My Notifications"
+              subtitle="Your personal notifications"
+              rows={notificationPage.pagedRows}
+              columns={[
+                { key: 'title', label: 'Title', render: (r) => r.title ?? '—' },
+                { key: 'body', label: 'Message', render: (r) => r.body ?? '—' },
+                { key: 'date', label: 'Date', render: (r) => r.created_at ? formatDateTime(r.created_at) : '—' },
+              ]}
+              cardTitle={(r) => r.title ?? 'Notification'}
+              cardSubtitle={(r) => r.body ?? ''}
+              viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
+              loading={notifications.isLoading}
+            />
+          )}
 
           {announcements.data?.data && announcements.data.data.length > 0 && (
             <StaffDataPanel
               title="Company Announcements"
               subtitle="Latest broadcasts"
-              rows={announcements.data.data.filter((a) => inRange(a.created_at))}
+              rows={announcementPage.pagedRows}
               columns={[
                 { key: 'title', label: 'Title', render: (r) => r.title ?? '—' },
                 { key: 'audience', label: 'Audience', render: (r) => r.audience ?? '—' },
@@ -465,7 +492,7 @@ export function StaffDetailsPage() {
           <StaffDataPanel
             title="Staff Activity Log"
             subtitle="Audit trail of actions performed by this staff member"
-            rows={activityRows}
+            rows={activityPage.pagedRows}
             columns={[
               { key: 'action', label: 'Action', render: (r) => <span className="font-mono text-xs font-semibold text-primary">{r.action}</span> },
               { key: 'description', label: 'Entity', render: (r) => r.description ?? '—' },

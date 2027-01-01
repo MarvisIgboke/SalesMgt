@@ -176,6 +176,9 @@ export const productsApi = {
 
   remove: (id: number) => http.delete<ApiEnvelope<null>>(`/products/${id}`),
 
+  requestPriceChange: (id: number, input: { cost_price: number; selling_price: number; reason?: string }) =>
+    http.post<ApiEnvelope<{ id: number; status: string }>>(`/products/${id}/price-request`, input),
+
   addBarcode: (id: number, barcode: string) =>
     http.post<ApiEnvelope<ProductBarcode>>(`/products/${id}/barcodes`, { barcode }),
 

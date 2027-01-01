@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
+  BadgeDollarSign,
   Barcode,
   Boxes,
   CheckCircle2,
@@ -246,6 +247,7 @@ export function ProductsPage() {
   const [unitsProduct, setUnitsProduct] = useState<Product | null>(null)
   const [traceProduct, setTraceProduct] = useState<Product | null>(null)
   const [adjustProduct, setAdjustProduct] = useState<Product | null>(null)
+  const [priceProduct, setPriceProduct] = useState<Product | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [importFile, setImportFile] = useState<File | null>(null)
   const [importDepartment, setImportDepartment] = useState('')
@@ -549,6 +551,7 @@ export function ProductsPage() {
                     onEdit={() => openEdit(product)}
                     onTrace={() => setTraceProduct(product)}
                     onAdjust={() => setAdjustProduct(product)}
+                    onAdjustPrice={() => setPriceProduct(product)}
                     onUnits={() => setUnitsProduct(product)}
                     onBarcodes={() => setBarcoding(product)}
                     onDelete={() => setDeleting(product)}
@@ -679,6 +682,13 @@ export function ProductsPage() {
           vaultBatches={vaultDashboard.data?.data.vault_lists}
           branchId={branchId}
           onClose={() => setAdjustProduct(null)}
+        />
+      )}
+
+      {priceProduct && (
+        <AdjustPriceDialog
+          product={priceProduct}
+          onClose={() => setPriceProduct(null)}
         />
       )}
 
@@ -1081,6 +1091,7 @@ function ProductCard({
   onEdit,
   onTrace,
   onAdjust,
+  onAdjustPrice,
   onUnits,
   onBarcodes,
   onDelete,
@@ -1095,6 +1106,7 @@ function ProductCard({
   onEdit: () => void
   onTrace: () => void
   onAdjust: () => void
+  onAdjustPrice: () => void
   onUnits: () => void
   onBarcodes: () => void
   onDelete: () => void
@@ -1272,6 +1284,12 @@ function ProductCard({
               <DropdownMenuItem onClick={onAdjust}>
                 <SlidersHorizontal className="h-4 w-4" />
                 Adjust product qty
+              </DropdownMenuItem>
+            )}
+            {canEdit && (
+              <DropdownMenuItem onClick={onAdjustPrice}>
+                <BadgeDollarSign className="h-4 w-4" />
+                Adjust price
               </DropdownMenuItem>
             )}
             {canEdit && (
@@ -1905,6 +1923,108 @@ function ProductQtyTraceDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Close</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function AdjustPriceDialog({
+  product,
+  onClose,
+}: {
+  product: Product
+  onClose: () => void
+}) {
+  const queryClient = useQueryClient()
+  const [costPrice, setCostPrice] = useState(String(product.cost_price ?? ''))
+  const [sellingPrice, setSellingPrice] = useState(String(product.selling_price ?? ''))
+  const [reason, setReason] = useState('')
+
+  const currentCost = Number(product.cost_price ?? 0)
+  const currentPrice = Number(product.selling_price ?? 0)
+  const currentMargin = currentPrice > 0 ? ((currentPrice - currentCost) / currentPrice) * 100 : null
+  const newCost = Number(costPrice || 0)
+  const newPrice = Number(sellingPrice || 0)
+  const newMargin = newPrice > 0 ? ((newPrice - newCost) / newPrice) * 100 : null
+
+  const submit = useMutation({
+    mutationFn: () =>
+      productsApi.requestPriceChange(product.id, {
+        cost_price: newCost,
+        selling_price: newPrice,
+        reason: reason.trim() || undefined,
+      }),
+    onSuccess: () => {
+      toast.success('Price change request sent to finance for approval')
+      void queryClient.invalidateQueries({ queryKey: ['products'] })
+      void queryClient.invalidateQueries({ queryKey: ['finance'] })
+      onClose()
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not submit price request'),
+  })
+
+  const unchanged = newCost === currentCost && newPrice === currentPrice
+  const invalid = !costPrice || !sellingPrice || newCost < 0 || newPrice < 0
+
+  return (
+    <Dialog open onOpenChange={onClose}>
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Adjust Price</DialogTitle>
+          <DialogDescription>
+            Submit a price/cost change for <span className="font-medium text-foreground">{product.name}</span>. Finance approval is required before it takes effect.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="grid gap-4">
+          <div className="grid grid-cols-3 gap-2 rounded-xl border border-border/70 bg-surface-sunken/40 p-3">
+            <div>
+              <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Current cost</p>
+              <p className="mt-1 text-sm font-semibold">{formatCurrency(currentCost)}</p>
+            </div>
+            <div>
+              <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Current price</p>
+              <p className="mt-1 text-sm font-semibold">{formatCurrency(currentPrice)}</p>
+            </div>
+            <div>
+              <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Current margin</p>
+              <p className={`mt-1 text-sm font-semibold ${currentMargin != null && currentMargin < 0 ? 'text-destructive' : 'text-success'}`}>
+                {currentMargin == null ? '—' : `${currentMargin.toFixed(1)}%`}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-1.5">
+              <Label htmlFor="new-cost">New cost price</Label>
+              <Input id="new-cost" type="number" min="0" step="0.01" value={costPrice} onChange={(e) => setCostPrice(e.target.value)} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="new-price">New selling price</Label>
+              <Input id="new-price" type="number" min="0" step="0.01" value={sellingPrice} onChange={(e) => setSellingPrice(e.target.value)} />
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-border/70 bg-surface-elevated p-3">
+            <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">New margin</p>
+            <p className={`mt-1 text-sm font-semibold ${newMargin != null && newMargin < 0 ? 'text-destructive' : 'text-foreground'}`}>
+              {newMargin == null ? '—' : `${newMargin.toFixed(1)}%`}
+            </p>
+            {newMargin != null && newMargin < 0 && <p className="mt-1 text-[11px] text-destructive">Warning: selling price is below cost.</p>}
+          </div>
+
+          <div className="grid gap-1.5">
+            <Label htmlFor="price-reason">Reason (optional)</Label>
+            <Input id="price-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason for price change" />
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button disabled={invalid || unchanged} loading={submit.isPending} onClick={() => submit.mutate()}>
+            Submit for approval
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

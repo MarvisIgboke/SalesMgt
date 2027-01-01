@@ -127,6 +127,7 @@ Route::get('/products', [ProductController::class, 'index']);
 Route::post('/products', [ProductController::class, 'store'])->middleware('idempotent');
 Route::post('/products/import', [ProductController::class, 'import']);
 Route::get('/products/{product}', [ProductController::class, 'show'])->whereNumber('product');
+Route::post('/products/{product}/price-request', [ProductController::class, 'priceRequest'])->whereNumber('product');
 Route::put('/products/{product}', [ProductController::class, 'update'])->whereNumber('product');
 Route::delete('/products/{product}', [ProductController::class, 'destroy'])->whereNumber('product');
 Route::post('/products/{product}/barcodes', [ProductController::class, 'addBarcode'])->whereNumber('product');

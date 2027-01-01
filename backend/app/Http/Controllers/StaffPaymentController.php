@@ -116,16 +116,27 @@ class StaffPaymentController extends Controller
         return $pos->concat($customer)->sortByDesc('created_at')->values();
     }
 
+    private function authorizeStaffRecord(Request $request, int $staff): void
+    {
+        $actor = $request->user();
+        if ((int) $staff === (int) $actor->id) {
+            abort_unless($actor->canAny(['sales.view', 'staff.view']), 403);
+            return;
+        }
+
+        abort_unless($actor->canAny(['staff.view', 'store.manage']), 403);
+    }
+
     public function index(Request $request, int $staff)
     {
-        abort_unless($request->user()->canAny(['staff.view', 'sales.view']), 403);
+        $this->authorizeStaffRecord($request, $staff);
 
         return ApiResponse::success($this->records($request, $staff)->all());
     }
 
     public function summary(Request $request, int $staff)
     {
-        abort_unless($request->user()->canAny(['staff.view', 'sales.view']), 403);
+        $this->authorizeStaffRecord($request, $staff);
         $rows = $this->records($request, $staff);
 
         return ApiResponse::success([

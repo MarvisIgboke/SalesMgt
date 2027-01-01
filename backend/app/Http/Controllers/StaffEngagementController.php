@@ -22,7 +22,7 @@ class StaffEngagementController extends Controller
 {
     private function manage(Request $request): void
     {
-        abort_unless($request->user()->canAny(['staff.edit', 'staff.view', 'store.manage']), 403);
+        abort_unless($request->user()->canAny(['staff.edit', 'store.manage']), 403);
     }
 
     /** @return array<string, array<int, string>> */

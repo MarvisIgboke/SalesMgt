@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+﻿import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
   BadgeCheck,
+  BadgeDollarSign,
   CheckSquare,
   ChevronRight,
   Clock,
@@ -43,10 +44,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { formatCurrency, formatDateTime, formatRelative, cn } from '@/lib/utils'
-import { toast } from '@/components/ui/sonner'
-import { ApiError } from '@/lib/api/errors'
-import { usePermissions } from '@/lib/use-permissions'
+import { formatCurrency, formatDateTime, formatNumber, formatRelative, cn } from '@/lib/utils'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import {
@@ -57,7 +55,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
-type FinanceSection = 'approvals' | 'staff-adjustments' | 'receivables' | 'reconciliation'
+type FinanceSection = 'approvals' | 'staff-adjustments' | 'product-price-requests' | 'receivables' | 'reconciliation'
 
 const KIND_LABEL: Record<string, string> = {
   credit: 'Credit Limit',
@@ -86,7 +84,7 @@ const STATUS_TABS: { value: string; label: string }[] = [
 ]
 
 function humanize(value?: string | null): string {
-  if (!value) return '—'
+  if (!value) return 'â€”'
   return value
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (char) => char.toUpperCase())
@@ -123,6 +121,7 @@ export function FinancePage() {
   const sections: { value: FinanceSection; label: string }[] = [
     { value: 'approvals', label: 'Approvals' },
     { value: 'staff-adjustments', label: 'Staff Bonuses & Deductions' },
+    { value: 'product-price-requests', label: 'Product Price Requests' },
     { value: 'receivables', label: 'Receivables & Payables' },
     { value: 'reconciliation', label: 'Reconciliation' },
   ]
@@ -151,6 +150,7 @@ export function FinancePage() {
 
       {section === 'approvals' && <ApprovalsDesk />}
       {section === 'staff-adjustments' && <StaffAdjustmentsDesk />}
+      {section === 'product-price-requests' && <ProductPriceRequestsDesk />}
       {section === 'receivables' && <ReceivablesPayablesTab />}
       {section === 'reconciliation' && (
         <ReconciliationTab page={reconPage} setPage={setReconPage} />
@@ -174,7 +174,7 @@ function DeskHeader({ branchName }: { branchName?: string | null }) {
           Finance Authorization Desk
         </h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          Ledger &amp; Finance control — two-factor clearance, payment authorization and
+          Ledger &amp; Finance control â€” two-factor clearance, payment authorization and
           reconciliation of store operations.
         </p>
       </div>
@@ -186,7 +186,7 @@ function DeskHeader({ branchName }: { branchName?: string | null }) {
         <p className="font-mono text-sm font-semibold text-foreground">
           {branchName ?? 'All branches'}
         </p>
-        <p className="text-[11px] text-muted-foreground">Ledger &amp; Finance · Terminal 04</p>
+        <p className="text-[11px] text-muted-foreground">Ledger &amp; Finance Â· Terminal 04</p>
       </div>
     </div>
   )
@@ -413,7 +413,7 @@ function ApprovalsDesk() {
 
         <SearchInput
           className="lg:w-72"
-          placeholder="Search sale, party, rep…"
+          placeholder="Search sale, party, repâ€¦"
           onSearch={(value) => setQuery(value)}
         />
       </div>
@@ -794,7 +794,7 @@ function ApprovalDetailDialog({
                 <StatusBadge status={item.status} />
               </DialogTitle>
               <DialogDescription>
-                <span className="font-mono text-xs">{item.sale_reference}</span> · #AP-{item.id}
+                <span className="font-mono text-xs">{item.sale_reference}</span> Â· #AP-{item.id}
               </DialogDescription>
             </DialogHeader>
 
@@ -1030,7 +1030,7 @@ function ReconciliationTab({
               <ListCard
                 key={row.id}
                 title={<span className="font-mono">{row.reference ?? `#${row.id}`}</span>}
-                subtitle={row.description ?? '—'}
+                subtitle={row.description ?? 'â€”'}
                 meta={<StatusBadge status={row.status} />}
                 fields={[
                   { label: 'Amount', value: formatCurrency(row.amount), mono: true },
@@ -1083,16 +1083,41 @@ function StaffAdjustmentsDesk() {
 
   const counts = useMemo(() => {
     const all = (data?.data ?? []) as StaffSalaryAdjustment[]
+    const bonuses = all.filter((r) => r.type === 'bonus')
+    const deductions = all.filter((r) => r.type === 'deduction')
     return {
       pending: all.filter((r) => (r.status ?? 'pending') === 'pending').length,
       approved: all.filter((r) => r.status === 'approved').length,
       rejected: all.filter((r) => r.status === 'rejected').length,
       all: all.length,
+      bonusCount: bonuses.length,
+      bonusAmount: bonuses.reduce((s, r) => s + Number(r.amount || 0), 0),
+      deductionCount: deductions.length,
+      deductionAmount: deductions.reduce((s, r) => s + Number(r.amount || 0), 0),
     }
   }, [data])
 
   return (
     <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="rounded-2xl border border-success/30 bg-success/5 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Total bonuses</p>
+            <BadgeCheck className="h-4 w-4 text-success" />
+          </div>
+          <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">{formatCurrency(counts.bonusAmount)}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{counts.bonusCount} bonus {counts.bonusCount === 1 ? 'entry' : 'entries'}</p>
+        </div>
+        <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Total deductions</p>
+            <XCircle className="h-4 w-4 text-destructive" />
+          </div>
+          <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">{formatCurrency(counts.deductionAmount)}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{counts.deductionCount} deduction {counts.deductionCount === 1 ? 'entry' : 'entries'}</p>
+        </div>
+      </div>
+
       <Card>
         <CardContent className="p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1133,7 +1158,7 @@ function StaffAdjustmentsDesk() {
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
                   <div className="rounded-xl border border-border/60 bg-surface-sunken/50 px-3 py-2"><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Amount</p><p className="mt-1 font-mono font-semibold text-foreground">{formatCurrency(r.amount)}</p></div>
-                  <div className="rounded-xl border border-border/60 bg-surface-sunken/50 px-3 py-2"><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Month</p><p className="mt-1 font-semibold text-foreground">{r.month ?? '—'}</p></div>
+                  <div className="rounded-xl border border-border/60 bg-surface-sunken/50 px-3 py-2"><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Month</p><p className="mt-1 font-semibold text-foreground">{r.month ?? 'â€”'}</p></div>
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <Badge variant={r.status === 'approved' ? 'success' : r.status === 'rejected' ? 'destructive' : 'warning'}>{r.status ?? 'pending'}</Badge>
@@ -1151,6 +1176,156 @@ function StaffAdjustmentsDesk() {
           })}
         </div>
       )}
+    </div>
+  )
+}
+
+
+function ProductPriceRequestsDesk() {
+  const queryClient = useQueryClient()
+  const { can } = usePermissions()
+  const canApprove = can('finance.payment_approve')
+  const [status, setStatus] = useState<'pending' | 'approved' | 'rejected' | 'all'>('pending')
+  const [productFilter, setProductFilter] = useState('all')
+
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ['finance', 'product-price-requests', status],
+    queryFn: () => financeApi.approvalsQueue({ status, per_page: 100 }),
+  })
+
+  const allRows = useMemo(() => {
+    const rows = (data?.data ?? []) as FinanceQueueItem[]
+    return rows.filter((r) => r.subject_type === 'product' && (r.kind === 'price_change' || r.kind === 'product_price_change'))
+  }, [data])
+
+  const productOptions = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const r of allRows) {
+      const name = String(r.subject?.description ?? r.new_values?.product_name ?? `Product #${r.subject_id ?? ''}`)
+      const key = String(r.subject_id ?? name)
+      if (!map.has(key)) map.set(key, name)
+    }
+    return Array.from(map.entries()).map(([value, label]) => ({ value, label }))
+  }, [allRows])
+
+  const rows = useMemo(() => {
+    return productFilter === 'all' ? allRows : allRows.filter((r) => String(r.subject_id) === productFilter)
+  }, [allRows, productFilter])
+
+  const stats = useMemo(() => {
+    const pending = allRows.filter((r) => r.status === 'pending').length
+    const approved = allRows.filter((r) => r.status === 'approved').length
+    const rejected = allRows.filter((r) => r.status === 'rejected').length
+    return { pending, approved, rejected, total: allRows.length }
+  }, [allRows])
+
+  const decide = useMutation({
+    mutationFn: ({ id, decision }: { id: number; decision: 'approved' | 'rejected' }) => financeApi.approve(id, decision),
+    onSuccess: (_res, vars) => {
+      toast.success(vars.decision === 'approved' ? 'Price change approved' : 'Price change rejected')
+      void queryClient.invalidateQueries({ queryKey: ['finance'] })
+      void queryClient.invalidateQueries({ queryKey: ['products'] })
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not submit decision'),
+  })
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[
+          { label: 'Pending', value: stats.pending, tone: 'text-warning', icon: Clock },
+          { label: 'Approved', value: stats.approved, tone: 'text-success', icon: BadgeCheck },
+          { label: 'Rejected', value: stats.rejected, tone: 'text-destructive', icon: XCircle },
+          { label: 'Total Requests', value: stats.total, tone: 'text-primary', icon: FileText },
+        ].map((card) => (
+          <div key={card.label} className="rounded-2xl border border-border bg-surface-elevated p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{card.label}</span>
+              <card.icon className={`h-4 w-4 ${card.tone}`} />
+            </div>
+            <p className={`mt-2 font-mono text-xl font-bold ${card.tone}`}>{formatNumber(card.value)}</p>
+          </div>
+        ))}
+      </div>
+
+      <Card>
+        <CardContent className="p-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="grid gap-1">
+                <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Status</span>
+                <div className="flex flex-wrap gap-2">
+                  {(['pending', 'approved', 'rejected', 'all'] as const).map((s) => (
+                    <button key={s} type="button" onClick={() => setStatus(s)} className={cn('inline-flex items-center rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors capitalize', status === s ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:text-foreground')}>
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <label className="grid gap-1">
+                <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Product</span>
+                <select value={productFilter} onChange={(e) => setProductFilter(e.target.value)} className="h-9 min-w-52 rounded-xl border border-input bg-background px-3 text-xs">
+                  <option value="all">All products</option>
+                  {productOptions.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+                </select>
+              </label>
+            </div>
+            <p className="text-xs text-muted-foreground">{rows.length} request{rows.length === 1 ? '' : 's'}</p>
+          </div>
+
+          {isLoading && <div className="mt-4"><LoadingState variant="table" rows={6} /></div>}
+          {isError && <div className="mt-4"><ErrorState error={error} onRetry={() => refetch()} /></div>}
+          {!isLoading && !isError && rows.length === 0 && (
+            <div className="mt-4"><EmptyState icon={<BadgeDollarSign className="h-6 w-6" />} title="No product price requests" description="Price change requests will appear here for finance review." /></div>
+          )}
+          {!isLoading && !isError && rows.length > 0 && (
+            <div className="mt-4 grid gap-3 md:grid-cols-2">
+              {rows.map((r) => {
+                const oldCost = Number(r.old_values?.cost_price ?? 0)
+                const oldPrice = Number(r.old_values?.selling_price ?? 0)
+                const newCost = Number(r.new_values?.cost_price ?? 0)
+                const newPrice = Number(r.new_values?.selling_price ?? 0)
+                const oldMargin = oldPrice > 0 ? ((oldPrice - oldCost) / oldPrice) * 100 : null
+                const newMargin = newPrice > 0 ? ((newPrice - newCost) / newPrice) * 100 : null
+                const productName = String(r.subject?.description ?? r.new_values?.product_name ?? `Product #${r.subject_id ?? ''}`)
+                const pending = r.status === 'pending'
+                return (
+                  <div key={r.id} className="rounded-2xl border border-border bg-card p-4 shadow-card">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-foreground">{productName}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">SKU: {String(r.subject?.reference ?? r.new_values?.sku ?? 'â€”')} Â· Requested by {r.requested_by_name ?? 'â€”'}</p>
+                      </div>
+                      <Badge variant={r.status === 'approved' ? 'success' : r.status === 'rejected' ? 'destructive' : 'warning'}>{r.status}</Badge>
+                    </div>
+                    <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                      <div className="rounded-xl border border-border/60 bg-surface-sunken/50 px-3 py-2">
+                        <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Current</p>
+                        <p className="mt-1">Cost: <span className="font-semibold">{formatCurrency(oldCost)}</span></p>
+                        <p>Price: <span className="font-semibold">{formatCurrency(oldPrice)}</span></p>
+                        <p>Margin: <span className="font-semibold">{oldMargin == null ? 'â€”' : `${oldMargin.toFixed(1)}%`}</span></p>
+                      </div>
+                      <div className="rounded-xl border border-primary/20 bg-primary/5 px-3 py-2">
+                        <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Requested</p>
+                        <p className="mt-1">Cost: <span className="font-semibold">{formatCurrency(newCost)}</span></p>
+                        <p>Price: <span className="font-semibold">{formatCurrency(newPrice)}</span></p>
+                        <p>Margin: <span className="font-semibold">{newMargin == null ? 'â€”' : `${newMargin.toFixed(1)}%`}</span></p>
+                      </div>
+                    </div>
+                    {r.reason ? <p className="mt-2 text-[11px] text-muted-foreground">Reason: {r.reason}</p> : null}
+                    {pending && canApprove && (
+                      <div className="mt-4 flex items-center gap-2 border-t border-border/60 pt-3">
+                        <Button size="sm" className="flex-1" loading={decide.isPending} onClick={() => decide.mutate({ id: r.id, decision: 'approved' })}><BadgeCheck className="h-4 w-4" /> Approve</Button>
+                        <Button size="sm" variant="outline" className="flex-1" loading={decide.isPending} onClick={() => decide.mutate({ id: r.id, decision: 'rejected' })}><XCircle className="h-4 w-4" /> Reject</Button>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   )
 }

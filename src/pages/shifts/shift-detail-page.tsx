@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+﻿import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
@@ -72,17 +72,17 @@ function formatElapsed(ms: number): string {
 }
 
 function startedLine(happenedAt: string, terminal: string): string {
-  return `Started ${formatDate(happenedAt, { hour: '2-digit', minute: '2-digit' })} • ${terminal}`
+  return `Started ${formatDate(happenedAt, { hour: '2-digit', minute: '2-digit' })} â€¢ ${terminal}`
 }
 
 function xtapeLines(detail: ShiftDetail): string[] {
   const k = detail.kpis
   return [
-    `X-REPORT • ${detail.terminal}`,
-    `Shift #${detail.id} • ${detail.branch_name}`,
+    `X-REPORT â€¢ ${detail.terminal}`,
+    `Shift #${detail.id} â€¢ ${detail.branch_name}`,
     `Operator: ${detail.user_name} (${detail.user_role})`,
     `Opened: ${formatDateTime(detail.opened_at)}`,
-    '────────────────────────────',
+    'â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€',
     'SESSION',
     `  Gross sales        ${formatCurrency(k.gross_sales)}`,
     `  Transactions       ${k.sales_transactions}`,
@@ -101,7 +101,7 @@ function zReportLines(detail: ShiftDetail): string[] {
   const r = detail.reconciliation
   return [
     ...xtapeLines(detail),
-    '────────────────────────────',
+    'â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€',
     'RECONCILIATION',
     `  Expected           ${formatCurrency(r.expected_cash)}`,
     `  Counted            ${formatCurrency(r.actual_cash)}`,
@@ -207,7 +207,7 @@ export function ShiftDetailPage() {
     mutationFn: (input: { actual_cash: number; notes?: string }) =>
       shiftApi.close({ ...input, shift_id: Number(shiftId) }),
     onSuccess: () => {
-      toast.success('Shift closed — Z-report ready')
+      toast.success('Shift closed â€” Z-report ready')
       void queryClient.invalidateQueries({ queryKey: ['shifts'] })
       setZOpen(true)
     },
@@ -246,20 +246,20 @@ export function ShiftDetailPage() {
     <div className="animate-fade-in space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-2.5">
-          <Button variant="ghost" size="icon" aria-label="Back to shifts" onClick={() => navigate('/staff/shifts')}>
+          <Button variant="ghost" size="icon" aria-label="Back to shifts" onClick={() => navigate('/sales/shifts')}>
             <ChevronLeft className="h-5 w-5" />
           </Button>
           <div className="min-w-0">
             <p className="font-mono text-[10px] uppercase tracking-wider text-primary">
-              {detail ? `${detail.branch_name} • Till Session` : 'Till Session'}
+              {detail ? `${detail.branch_name} â€¢ Till Session` : 'Till Session'}
             </p>
             <h1 className="flex items-center gap-2 truncate text-lg font-bold tracking-tight text-foreground">
-              Shift #{detail?.id ?? '…'}
+              Shift #{detail?.id ?? 'â€¦'}
               {detail && <StatusBadge status={detail.status} />}
             </h1>
             <p className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
               <Landmark className="h-3 w-3" />
-              {detail ? `${detail.branch_name} • ${detail.terminal}` : 'Loading…'}
+              {detail ? `${detail.branch_name} â€¢ ${detail.terminal}` : 'Loadingâ€¦'}
             </p>
           </div>
         </div>
@@ -376,7 +376,7 @@ export function ShiftDetailPage() {
         onOpenChange={setZOpen}
         counted={counted}
         onPrint={printZ}
-        onBack={() => navigate('/staff/shifts')}
+        onBack={() => navigate('/sales/shifts')}
       />
     </div>
   )
@@ -443,7 +443,7 @@ function TelemetryBanner({
           <div className="min-w-0">
             <p className="text-xs font-bold text-foreground">{detail.user_name}</p>
             <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
-              Staff #{detail.user_id} • {detail.user_role}
+              Staff #{detail.user_id} â€¢ {detail.user_role}
             </p>
           </div>
         </div>
@@ -582,7 +582,7 @@ function ActionRibbon({
       </div>
       <div className="flex items-center gap-1.5 rounded-lg bg-surface-sunken px-3 py-2 font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
         <Fingerprint className="h-3 w-3 text-primary" />
-        Pulse Port: RJ11 • Hardware bridge not detected
+        Pulse Port: RJ11 â€¢ Hardware bridge not detected
       </div>
     </div>
   )
@@ -634,7 +634,7 @@ function SaleSessionsList({
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-foreground">{session.user_name}</p>
                       <p className="truncate font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                        {session.reference} • {session.user_role}
+                        {session.reference} â€¢ {session.user_role}
                       </p>
                     </div>
                   </div>
@@ -659,7 +659,7 @@ function SaleSessionsList({
                   <div className="rounded-lg bg-surface-sunken p-2.5">
                     <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Closing</p>
                     <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-foreground">
-                      {session.closing_amount === null ? '—' : formatCurrency(session.closing_amount)}
+                      {session.closing_amount === null ? 'â€”' : formatCurrency(session.closing_amount)}
                     </p>
                     <p className="font-mono text-[9px] text-muted-foreground">
                       {session.closed_at ? formatDate(session.closed_at, { hour: '2-digit', minute: '2-digit' }) : 'open'}
@@ -679,7 +679,7 @@ function SaleSessionsList({
                               : 'text-warning',
                       )}
                     >
-                      {session.status === 'open' ? '—' : `${cashVariance > 0 ? '+' : ''}${formatCurrency(cashVariance)}`}
+                      {session.status === 'open' ? 'â€”' : `${cashVariance > 0 ? '+' : ''}${formatCurrency(cashVariance)}`}
                     </p>
                     <p className="font-mono text-[9px] text-muted-foreground">cash</p>
                   </div>
@@ -688,8 +688,8 @@ function SaleSessionsList({
                 <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-muted-foreground">
                   <span className="flex items-center gap-1.5">
                     <Boxes className="h-3 w-3 text-info" />
-                    Stock open {formatCurrency(session.opening_stock_value)} → close{' '}
-                    {session.closing_stock_value === null ? '—' : formatCurrency(session.closing_stock_value)}
+                    Stock open {formatCurrency(session.opening_stock_value)} â†’ close{' '}
+                    {session.closing_stock_value === null ? 'â€”' : formatCurrency(session.closing_stock_value)}
                     {session.status !== 'open' && (
                       <span className={cn(Math.abs(stockVariance) < 0.005 ? 'text-success' : 'text-warning')}>
                         ({stockVariance > 0 ? '+' : ''}
@@ -746,7 +746,7 @@ function DrawerJournal({ events }: { events: ShiftJournalEvent[] }) {
                       )}
                     >
                       {inflow ? <ArrowDownLeft className="h-3 w-3" /> : <ArrowUpRight className="h-3 w-3" />}
-                      {inflow ? '+' : '−'}
+                      {inflow ? '+' : 'âˆ’'}
                       {formatCurrency(Math.abs(event.signed_amount))}
                     </span>
                     <h3 className="mt-1 truncate text-sm font-bold text-foreground">{event.label}</h3>
@@ -759,7 +759,7 @@ function DrawerJournal({ events }: { events: ShiftJournalEvent[] }) {
                   <span className="flex items-center gap-1.5">
                     <Fingerprint className="h-3 w-3 text-primary" />
                     {(event.reference ?? event.note ?? 'ledger')}
-                    {event.note && event.reference ? ` • ${event.note}` : ''}
+                    {event.note && event.reference ? ` â€¢ ${event.note}` : ''}
                   </span>
                   <span className="text-foreground">Bal {formatCurrency(event.balance)}</span>
                 </div>
@@ -807,13 +807,13 @@ function DenominationCount({
           return (
             <div key={target} className="flex items-center justify-between gap-3 rounded-xl bg-surface-sunken p-3">
               <div className="min-w-0">
-                <p className="font-mono text-sm font-bold text-foreground">₦{target.toLocaleString()}</p>
+                <p className="font-mono text-sm font-bold text-foreground">â‚¦{target.toLocaleString()}</p>
                 <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
                   N{target.toLocaleString()} notes
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
-                <Button variant="outline" size="icon-sm" aria-label={`Decrement ₦${target}`} onClick={() => onChange(target, -1)}>
+                <Button variant="outline" size="icon-sm" aria-label={`Decrement â‚¦${target}`} onClick={() => onChange(target, -1)}>
                   <Minus className="h-3.5 w-3.5" />
                 </Button>
                 <Input
@@ -822,7 +822,7 @@ function DenominationCount({
                   inputMode="numeric"
                   onChange={(e) => onChange(target, Number(e.target.value || 0) - count)}
                 />
-                <Button variant="secondary" size="icon-sm" aria-label={`Increment ₦${target}`} onClick={() => onChange(target, 1)}>
+                <Button variant="secondary" size="icon-sm" aria-label={`Increment â‚¦${target}`} onClick={() => onChange(target, 1)}>
                   <Plus className="h-3.5 w-3.5" />
                 </Button>
               </div>
@@ -1015,7 +1015,7 @@ function CloseProtocol({
           id="close-notes"
           value={notes}
           onChange={(e) => onNotesChange(e.target.value)}
-          placeholder={dirty ? 'Explain the variance before closing…' : 'Shift notes…'}
+          placeholder={dirty ? 'Explain the variance before closingâ€¦' : 'Shift notesâ€¦'}
         />
       </div>
 
@@ -1063,7 +1063,7 @@ function CloseProtocol({
           <ShieldCheck className="h-3 w-3 text-success" /> PCI-DSS Hardware Audit
         </span>
         <span className="flex items-center gap-1">
-          <Clock3 className="h-3 w-3" /> Signed {coSign ? '✓' : 'Pending'}
+          <Clock3 className="h-3 w-3" /> Signed {coSign ? 'âœ“' : 'Pending'}
         </span>
       </div>
     </div>
@@ -1105,7 +1105,7 @@ function MovementDialog({
         </DialogHeader>
         <div className="grid gap-4">
           <div className="grid gap-2">
-            <Label htmlFor="movement-amount">Amount (₦)</Label>
+            <Label htmlFor="movement-amount">Amount (â‚¦)</Label>
             <Input
               id="movement-amount"
               type="number"
@@ -1123,7 +1123,7 @@ function MovementDialog({
               id="movement-reason"
               value={reason}
               onChange={(e) => onReasonChange(e.target.value)}
-              placeholder={isDrop ? 'e.g. Midday vault drop' : 'e.g. Petty cash — transport'}
+              placeholder={isDrop ? 'e.g. Midday vault drop' : 'e.g. Petty cash â€” transport'}
             />
           </div>
         </div>
@@ -1170,7 +1170,7 @@ function ZReportDialog({
         </DialogHeader>
         {r && detail && (
           <div className="flex flex-col gap-2 rounded-xl bg-surface-sunken p-3 font-mono text-[11px] text-muted-foreground">
-            <div className="flex justify-between"><span>Shift #</span><span className="text-foreground">{detail.id} • {detail.terminal}</span></div>
+            <div className="flex justify-between"><span>Shift #</span><span className="text-foreground">{detail.id} â€¢ {detail.terminal}</span></div>
             <div className="flex justify-between"><span>Operator</span><span className="text-foreground">{detail.user_name}</span></div>
             <div className="flex justify-between"><span>Gross sales</span><span className="text-foreground">{formatCurrency(detail.kpis.gross_sales)}</span></div>
             <div className="flex justify-between"><span>Counted settle</span><span className="text-foreground">{formatCurrency(counted)}</span></div>

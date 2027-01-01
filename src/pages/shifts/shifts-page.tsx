@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+﻿import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -287,7 +287,7 @@ function ManagerView() {
                   <StatusBadge status={currentShift.status} />
                 </CardTitle>
                 <CardDescription>
-                  {currentShift.reference} · {currentShift.branch_name} · opened by{' '}
+                  {currentShift.reference} Â· {currentShift.branch_name} Â· opened by{' '}
                   {currentShift.user_name}
                 </CardDescription>
               </div>
@@ -346,7 +346,7 @@ function ManagerView() {
               variant="outline"
               size="sm"
               className="h-9 text-primary"
-              onClick={() => navigate('/staff/shifts/history')}
+              onClick={() => navigate('/sales/shifts/history')}
             >
               <ArrowUpRight className="h-3.5 w-3.5" />
               Shift History &amp; Audits
@@ -484,9 +484,9 @@ function ManagerView() {
                     <p className="font-mono text-[10px] text-muted-foreground">
                       {row.has_override
                         ? row.shifts_enabled
-                          ? 'Required · branch override'
-                          : 'Disabled · branch override'
-                        : `Business default · ${row.shifts_enabled ? 'required' : 'disabled'}`}
+                          ? 'Required Â· branch override'
+                          : 'Disabled Â· branch override'
+                        : `Business default Â· ${row.shifts_enabled ? 'required' : 'disabled'}`}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
@@ -525,7 +525,7 @@ function ManagerView() {
           </DialogHeader>
           <div className="grid gap-4">
             <div className="grid gap-2">
-              <Label htmlFor="opening-cash">Opening float (₦)</Label>
+              <Label htmlFor="opening-cash">Opening float (â‚¦)</Label>
               <Input
                 id="opening-cash"
                 type="number"
@@ -597,7 +597,7 @@ function ManagerView() {
           </DialogHeader>
           <div className="grid gap-4">
             <div className="grid gap-2">
-              <Label htmlFor="actual-cash">Actual cash (₦)</Label>
+              <Label htmlFor="actual-cash">Actual cash (â‚¦)</Label>
               <Input
                 id="actual-cash"
                 type="number"
@@ -683,7 +683,7 @@ function RepView() {
             </CardTitle>
             <CardDescription>
               {shift
-                ? `${shift.reference} · ${shift.branch_name} · opened by ${shift.user_name}`
+                ? `${shift.reference} Â· ${shift.branch_name} Â· opened by ${shift.user_name}`
                 : 'No store shift is currently open.'}
             </CardDescription>
           </div>
@@ -814,14 +814,14 @@ function MySalePanel({ shift }: { shift: Shift }) {
                 <StatusBadge status={session.status} />
               </CardTitle>
               <CardDescription>
-                {session.reference} · {session.branch_name} · opened{' '}
+                {session.reference} Â· {session.branch_name} Â· opened{' '}
                 {formatDateTime(session.opened_at)}
               </CardDescription>
             </div>
             <div className="text-right">
               <p className="text-xs text-muted-foreground">Sales</p>
               <p className="text-sm font-medium tabular-nums text-foreground">
-                {session.sales_count} · {formatCurrency(session.sales_total)}
+                {session.sales_count} Â· {formatCurrency(session.sales_total)}
               </p>
             </div>
           </CardHeader>
@@ -880,7 +880,7 @@ function MySalePanel({ shift }: { shift: Shift }) {
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
-            <Label htmlFor="opening-balance">Opening balance (₦)</Label>
+            <Label htmlFor="opening-balance">Opening balance (â‚¦)</Label>
             <Input
               id="opening-balance"
               type="number"
@@ -919,7 +919,7 @@ function MySalePanel({ shift }: { shift: Shift }) {
           </DialogHeader>
           <div className="grid gap-4">
             <div className="grid gap-2">
-              <Label htmlFor="closing-amount">Counted cash (₦)</Label>
+              <Label htmlFor="closing-amount">Counted cash (â‚¦)</Label>
               <Input
                 id="closing-amount"
                 type="number"
@@ -1084,9 +1084,9 @@ function ShiftHistoryCard({ shift, onOpen }: { shift: Shift; onOpen: () => void 
           </div>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
             <span className="truncate">{shift.branch_name}</span>
-            <span aria-hidden>•</span>
+            <span aria-hidden>â€¢</span>
             <span className="truncate">{shift.user_name}</span>
-            <span aria-hidden>•</span>
+            <span aria-hidden>â€¢</span>
             <span className="whitespace-nowrap">{formatDateTime(shift.opened_at)}</span>
           </p>
         </div>
@@ -1127,3 +1127,4 @@ function ShiftHistoryCard({ shift, onOpen }: { shift: Shift; onOpen: () => void 
     </div>
   )
 }
+

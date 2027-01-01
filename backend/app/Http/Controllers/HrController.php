@@ -28,6 +28,29 @@ class HrController extends Controller
         abort_unless($request->user()->can($permission), 403);
     }
 
+    /**
+     * Resolve a target user_id for read endpoints.
+     * Managers (hr.view) may query any user; others are restricted to themselves.
+     */
+    private function scopedUserId(Request $request, ?string $selfPermission = null): int
+    {
+        $actor = $request->user();
+        if ($actor->can('hr.view')) {
+            return (int) $request->query('user_id', 0);
+        }
+
+        if ($selfPermission !== null) {
+            abort_unless($actor->can($selfPermission), 403);
+        }
+
+        $requested = (int) $request->query('user_id', 0);
+        if ($requested !== 0 && $requested !== (int) $actor->id) {
+            abort(403, 'You may only view your own records.');
+        }
+
+        return (int) $actor->id;
+    }
+
     public function overview(Request $request)
     {
         $this->authorize($request, 'hr.view');
@@ -176,19 +199,27 @@ class HrController extends Controller
 
     public function attendance(Request $request)
     {
-        $this->authorize($request, 'hr.view');
+        $userId = $this->scopedUserId($request, 'hr.attendance');
+        $filters = $request->only(['from', 'to']);
+        if ($userId > 0) {
+            $filters['user_id'] = $userId;
+        }
 
         return ApiResponse::paginator(
-            $this->hr->attendance($request->only(['user_id', 'from', 'to']), (int) $request->query('per_page', 15)),
+            $this->hr->attendance($filters, (int) $request->query('per_page', 15)),
             map: fn ($row) => $row->present(),
         );
     }
 
     public function attendanceSummary(Request $request)
     {
-        $this->authorize($request, 'hr.view');
+        $userId = $this->scopedUserId($request, 'hr.attendance');
+        $filters = $request->only(['from', 'to']);
+        if ($userId > 0) {
+            $filters['user_id'] = $userId;
+        }
 
-        return ApiResponse::success($this->hr->attendanceSummary($request->only(['user_id', 'from', 'to'])));
+        return ApiResponse::success($this->hr->attendanceSummary($filters));
     }
 
     public function leaveTypes(Request $request)
@@ -262,22 +293,27 @@ class HrController extends Controller
 
     public function leaveRequests(Request $request)
     {
-        $this->authorize($request, 'hr.view');
+        $userId = $this->scopedUserId($request, 'hr.leave.request');
+        $filters = $request->only(['status', 'from', 'to']);
+        if ($userId > 0) {
+            $filters['user_id'] = $userId;
+        }
 
         return ApiResponse::paginator(
-            $this->hr->leaveRequests(
-                $request->only(['user_id', 'status', 'from', 'to']),
-                (int) $request->query('per_page', 15),
-            ),
+            $this->hr->leaveRequests($filters, (int) $request->query('per_page', 15)),
             map: fn (HrLeaveRequest $row) => $row->present(),
         );
     }
 
     public function leaveSummary(Request $request)
     {
-        $this->authorize($request, 'hr.view');
+        $userId = $this->scopedUserId($request, 'hr.leave.request');
+        $filters = $request->only(['status', 'from', 'to']);
+        if ($userId > 0) {
+            $filters['user_id'] = $userId;
+        }
 
-        return ApiResponse::success($this->hr->leaveSummary($request->only(['user_id', 'status', 'from', 'to'])));
+        return ApiResponse::success($this->hr->leaveSummary($filters));
     }
 
     public function requestLeave(Request $request)
@@ -358,10 +394,19 @@ class HrController extends Controller
 
     public function salaryAdjustments(Request $request)
     {
-        $this->authorize($request, 'hr.view');
+        $actor = $request->user();
+        if (! $actor->can('hr.view')) {
+            // Staff may only view their own adjustments.
+            $requested = (int) $request->query('user_id', 0);
+            abort_if($requested !== 0 && $requested !== (int) $actor->id, 403, 'You may only view your own records.');
+            $filters = $request->only(['month']);
+            $filters['user_id'] = (int) $actor->id;
+        } else {
+            $filters = $request->only(['user_id', 'month']);
+        }
 
         return ApiResponse::success(
-            $this->hr->salaryAdjustments($request->only(['user_id', 'month']))->map(fn ($a) => $a->present())->all()
+            $this->hr->salaryAdjustments($filters)->map(fn ($a) => $a->present())->all()
         );
     }
 
@@ -457,14 +502,21 @@ class HrController extends Controller
 
     public function payslip(Request $request, int $line)
     {
-        $this->authorize($request, 'hr.view');
+        $record = HrPayrollLine::query()->findOrFail($line);
+        $actor = $request->user();
+        if ((int) $record->user_id !== (int) $actor->id) {
+            abort_unless($actor->can('hr.view'), 403);
+        }
 
-        return ApiResponse::success($this->hr->payslip(HrPayrollLine::query()->findOrFail($line)));
+        return ApiResponse::success($this->hr->payslip($record));
     }
 
     public function employeePayslip(Request $request, int $user)
     {
-        $this->authorize($request, 'hr.view');
+        $actor = $request->user();
+        if ((int) $user !== (int) $actor->id) {
+            abort_unless($actor->can('hr.view'), 403);
+        }
 
         $month = (string) $request->query('month', now()->format('Y-m'));
         $line = HrPayrollLine::query()
