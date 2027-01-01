@@ -29,6 +29,7 @@ import { StatusBadge } from '@/components/common/status-badge'
 import { ViewSwitch } from '@/components/common/view-switch'
 import { StaffHubRibbonStats } from '@/features/staff/staff-hub-ribbon'
 import { StaffDataPanel } from '@/features/staff/staff-data-panel'
+import { StaffPerformanceCards, DepartmentPerformanceCards } from '@/features/staff/staff-performance-cards'
 import { EngagementDocumentPicker, EngagementDocumentList } from '@/features/staff/engagement-document-picker'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -477,43 +478,20 @@ export function StaffHubPage() {
           </div>
 
           <div className="grid gap-3 lg:grid-cols-2">
-            <StaffDataPanel
+            <StaffPerformanceCards
               title="Staff performance"
               subtitle="Top performers by sales, orders and shifts"
               rows={data.performance.slice(0, 10)}
-              columns={[
-                { key: 'staff', label: 'Staff', render: (r) => <span className="font-medium">{r.name}{r.on_duty && <Badge variant="success" className="ml-2">On duty</Badge>}</span> },
-                { key: 'dept', label: 'Dept', render: (r) => r.department },
-                { key: 'sales', label: 'Sales', align: 'right', render: (r) => <span className="font-mono">{formatCurrency(r.sales)}</span> },
-                { key: 'orders', label: 'Orders', align: 'right', render: (r) => <span className="font-mono">{r.orders}</span> },
-                { key: 'shifts', label: 'Shifts', align: 'right', render: (r) => <span className="font-mono">{r.shifts}</span> },
-              ]}
-              cardTitle={(r) => <button type="button" onClick={() => navigate(`/staff/${r.id}`)} className="text-left font-semibold hover:text-primary hover:underline">{r.name}</button>}
-              cardSubtitle={(r) => r.department}
-              cardMeta={(r) => <span className="font-mono text-sm font-bold text-success">{formatCurrency(r.sales)}</span>}
-              cardFields={(r) => [
-                { label: 'Orders', value: formatNumber(r.orders) },
-                { label: 'Shifts', value: formatNumber(r.shifts) },
-              ]}
-              viewMode={staffPerfView} onViewModeChange={setStaffPerfView}
+              viewMode={staffPerfView}
+              onViewModeChange={setStaffPerfView}
+              onOpenStaff={(id) => navigate(`/staff/${id}`)}
             />
-            <StaffDataPanel
+            <DepartmentPerformanceCards
               title="Department performance"
               subtitle="Staff, items sold and sales by department"
               rows={data.department_performance}
-              columns={[
-                { key: 'dept', label: 'Department', render: (r) => <span className="font-medium">{r.name}</span> },
-                { key: 'staff', label: 'Staff', align: 'right', render: (r) => <span className="font-mono">{r.staff_count}</span> },
-                { key: 'items', label: 'Items', align: 'right', render: (r) => <span className="font-mono">{formatNumber(r.items_sold)}</span> },
-                { key: 'sales', label: 'Sales', align: 'right', render: (r) => <span className="font-mono">{formatCurrency(r.sales)}</span> },
-              ]}
-              cardTitle={(r) => r.name}
-              cardMeta={(r) => <span className="font-mono text-sm font-bold text-success">{formatCurrency(r.sales)}</span>}
-              cardFields={(r) => [
-                { label: 'Staff', value: formatNumber(r.staff_count) },
-                { label: 'Items sold', value: formatNumber(r.items_sold) },
-              ]}
-              viewMode={deptPerfView} onViewModeChange={setDeptPerfView}
+              viewMode={deptPerfView}
+              onViewModeChange={setDeptPerfView}
             />
           </div>
         </>
