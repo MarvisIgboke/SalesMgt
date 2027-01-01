@@ -318,7 +318,7 @@ export const staffApi = {
 
   revokeSession: (id: number) => http.delete<ApiEnvelope<null>>(`/staff/sessions/${id}`),
 
-  announcements: (params?: { audience?: string; from?: string; to?: string }) =>
+  announcements: (params?: { audience?: string; from?: string; to?: string; page?: number; per_page?: number }) =>
     http.get<ApiEnvelope<StaffEngagementItem[]>>('/staff/engagement/announcements', { params }),
 
   announcementsSummary: (params?: { audience?: string; from?: string; to?: string }) =>
@@ -331,14 +331,14 @@ export const staffApi = {
   createAnnouncement: (input: { title: string; body: string; audience: string; branch_id?: number; department_id?: number; documents?: File[] }) =>
     http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/announcements', toEngagementBody(input)),
 
-  queries: (params?: { user_id?: number; status?: string; from?: string; to?: string }) =>
+  queries: (params?: { user_id?: number; status?: string; from?: string; to?: string; page?: number; per_page?: number }) =>
     http.get<ApiEnvelope<StaffEngagementItem[]>>('/staff/engagement/queries', { params }),
   createQuery: (input: { staff_id: number; title: string; message: string; documents?: File[] }) =>
     http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/queries', toEngagementBody(input)),
   respondQuery: (id: number, response: string) =>
     http.post<ApiEnvelope<StaffEngagementItem>>(`/staff/engagement/queries/${id}/respond`, { response }),
 
-  tasks: (params?: { user_id?: number; status?: string; from?: string; to?: string }) =>
+  tasks: (params?: { user_id?: number; status?: string; from?: string; to?: string; page?: number; per_page?: number }) =>
     http.get<ApiEnvelope<StaffEngagementItem[]>>('/staff/engagement/tasks', { params }),
   createTask: (input: { staff_id: number; title: string; description?: string; due_date?: string; documents?: File[] }) =>
     http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/tasks', toEngagementBody(input)),
@@ -351,7 +351,7 @@ export const staffApi = {
   reviewTask: (id: number, decision: 'completed' | 'returned' | 'cancelled', notes?: string) =>
     http.post<ApiEnvelope<StaffEngagementItem>>(`/staff/engagement/tasks/${id}/review`, { decision, notes }),
 
-  comments: (params?: { user_id?: number; status?: string; type?: string; from?: string; to?: string }) =>
+  comments: (params?: { user_id?: number; status?: string; type?: string; from?: string; to?: string; page?: number; per_page?: number }) =>
     http.get<ApiEnvelope<StaffEngagementItem[]>>('/staff/engagement/comments', { params }),
   createComment: (input: { type: string; title?: string; body: string; documents?: File[] }) =>
     http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/comments', toEngagementBody(input)),

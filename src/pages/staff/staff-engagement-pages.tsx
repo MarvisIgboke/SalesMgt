@@ -58,7 +58,7 @@ export function TasksManagementPage() {
   }
   const tasks = useQuery({
     queryKey: ['staff', 'engagement', 'tasks', from, to, filterStaff, statusFilter],
-    queryFn: () => staffApi.tasks(params),
+    queryFn: () => staffApi.tasks({ ...params, per_page: 100 }),
     placeholderData: (prev) => prev,
   })
   const members = useQuery({ queryKey: ['staff', 'directory'], queryFn: () => staffApi.list({ per_page: 100 }), enabled: canAssign })
@@ -469,7 +469,7 @@ export function QueryManagementPage() {
   }
   const queries = useQuery({
     queryKey: ['staff', 'engagement', 'queries', from, to, staffFilter, statusFilter],
-    queryFn: () => staffApi.queries(params),
+    queryFn: () => staffApi.queries({ ...params, per_page: 100 }),
     placeholderData: (prev) => prev,
   })
   const members = useQuery({ queryKey: ['staff', 'directory'], queryFn: () => staffApi.list({ per_page: 100 }), enabled: can('staff.view') })
@@ -763,7 +763,7 @@ export function CommentsManagementPage() {
   }
   const comments = useQuery({
     queryKey: ['staff', 'engagement', 'comments', from, to, staffFilter, statusFilter, typeFilter],
-    queryFn: () => staffApi.comments(params),
+    queryFn: () => staffApi.comments({ ...params, per_page: 100 }),
     placeholderData: (prev) => prev,
   })
   const members = useQuery({ queryKey: ['staff', 'directory'], queryFn: () => staffApi.list({ per_page: 100 }), enabled: can('staff.view') })
@@ -1158,7 +1158,7 @@ export function AnnouncementsManagementPage() {
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['staff', 'engagement', 'announcements'] })
   const announcements = useQuery({
     queryKey: ['staff', 'engagement', 'announcements', from, to, audienceFilter],
-    queryFn: () => staffApi.announcements(params),
+    queryFn: () => staffApi.announcements({ ...params, per_page: 100 }),
     placeholderData: (prev) => prev,
   })
   const summary = useQuery({

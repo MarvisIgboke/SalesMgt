@@ -157,8 +157,13 @@ export function CartPanel({ onPay, paying, blocked = false, blockedReason }: Car
                 <Button
                   size="icon-sm"
                   variant="ghost"
-                  onClick={() => updateItem.mutate({ lineId: item.id, quantity: item.quantity - 1 })}
-                  disabled={item.quantity <= 1 || updateItem.isPending}
+                  aria-label="Decrease quantity"
+                  onClick={() => {
+                    const qty = Number(item.quantity)
+                    if (qty <= 1) removeItem.mutate(item.id)
+                    else updateItem.mutate({ lineId: item.id, quantity: qty - 1 })
+                  }}
+                  disabled={updateItem.isPending || removeItem.isPending}
                 >
                   <Minus className="h-3.5 w-3.5" />
                 </Button>
@@ -168,7 +173,8 @@ export function CartPanel({ onPay, paying, blocked = false, blockedReason }: Car
                 <Button
                   size="icon-sm"
                   variant="ghost"
-                  onClick={() => updateItem.mutate({ lineId: item.id, quantity: item.quantity + 1 })}
+                  aria-label="Increase quantity"
+                  onClick={() => updateItem.mutate({ lineId: item.id, quantity: Number(item.quantity) + 1 })}
                   disabled={updateItem.isPending}
                 >
                   <Plus className="h-3.5 w-3.5" />

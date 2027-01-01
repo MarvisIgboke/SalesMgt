@@ -202,6 +202,7 @@ function ApprovalsDesk() {
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [detail, setDetail] = useState<FinanceQueueItem | null>(null)
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
 
   const roles = useAuthStore((s) => s.session?.user.roles ?? [])
   const canChangeMode = can('finance.reconcile') || roles.includes('Business Admin')
@@ -212,8 +213,7 @@ function ApprovalsDesk() {
       toast.success('Finance approval mode updated')
       void queryClient.invalidateQueries({ queryKey: ['finance', 'approvals'] })
     },
-    onError: (err) =>
-      toast.error(err instanceof ApiError ? err.message : 'Could not update mode'),
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not update mode'),
   })
 
   const { data, isFetching, isLoading, isError, error, refetch } = useQuery({
@@ -235,28 +235,18 @@ function ApprovalsDesk() {
     const term = query.trim().toLowerCase()
     if (!term) return rows
     return rows.filter((row) =>
-      [row.sale_reference, row.customer_name, row.sales_rep, row.branch_name, row.payment_method].some(
+      [row.sale_reference, row.customer_name, row.sales_rep, row.branch_name, row.payment_method, row.kind, row.status].some(
         (value) => (value ?? '').toLowerCase().includes(term),
       ),
     )
   }, [rows, query])
 
   const selectedRows = useMemo(() => rows.filter((row) => selected.has(row.id)), [rows, selected])
-  const selectedTotal = useMemo(
-    () => selectedRows.reduce((sum, row) => sum + row.amount, 0),
-    [selectedRows],
-  )
+  const selectedTotal = useMemo(() => selectedRows.reduce((sum, row) => sum + row.amount, 0), [selectedRows])
 
   const decide = useMutation({
-    mutationFn: ({
-      id,
-      decision,
-      notes,
-    }: {
-      id: number
-      decision: 'approved' | 'rejected'
-      notes?: string
-    }) => financeApi.approve(id, decision, notes),
+    mutationFn: ({ id, decision, notes }: { id: number; decision: 'approved' | 'rejected'; notes?: string }) =>
+      financeApi.approve(id, decision, notes),
   })
 
   function changeStatus(value: string) {
@@ -269,16 +259,10 @@ function ApprovalsDesk() {
     try {
       await decide.mutateAsync({ id, decision, notes })
       toast.success(decision === 'approved' ? 'Authorization cleared' : 'Request declined')
-      setSelected((prev) => {
-        const next = new Set(prev)
-        next.delete(id)
-        return next
-      })
+      setSelected((prev) => { const next = new Set(prev); next.delete(id); return next })
       void queryClient.invalidateQueries({ queryKey: ['finance'] })
     } catch (err) {
-      toast.error('Could not record decision', {
-        description: err instanceof ApiError ? err.message : undefined,
-      })
+      toast.error('Could not record decision', { description: err instanceof ApiError ? err.message : undefined })
     }
   }
 
@@ -287,20 +271,10 @@ function ApprovalsDesk() {
     if (ids.length === 0) return
     let failures = 0
     for (const id of ids) {
-      try {
-        await decide.mutateAsync({ id, decision })
-      } catch {
-        failures += 1
-      }
+      try { await decide.mutateAsync({ id, decision }) } catch { failures += 1 }
     }
     const succeeded = ids.length - failures
-    if (succeeded > 0) {
-      toast.success(
-        `${succeeded} ${succeeded === 1 ? 'request' : 'requests'} ${
-          decision === 'approved' ? 'authorized' : 'declined'
-        }`,
-      )
-    }
+    if (succeeded > 0) toast.success(`${succeeded} ${succeeded === 1 ? 'request' : 'requests'} ${decision === 'approved' ? 'authorized' : 'declined'}`)
     if (failures > 0) toast.error(`${failures} could not be processed`)
     setSelected(new Set())
     setDetail(null)
@@ -308,43 +282,33 @@ function ApprovalsDesk() {
   }
 
   function toggle(id: number) {
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+    setSelected((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next })
   }
 
-  const allCount =
-    summary.pending_count + summary.approved_count + summary.rejected_count
+  const allCount = summary.pending_count + summary.approved_count + summary.rejected_count
+  const statusCount: Record<string, number> = { all: allCount, pending: summary.pending_count, approved: summary.approved_count, rejected: summary.rejected_count }
 
-  const statusCount: Record<string, number> = {
-    all: allCount,
-    pending: summary.pending_count,
-    approved: summary.approved_count,
-    rejected: summary.rejected_count,
-  }
+  const statCards = [
+    { label: 'Pending Queue', value: formatNumber(summary.pending_count), secondary: formatCurrency(summary.pending_amount), hint: 'Awaiting finance decision', icon: Clock, tone: 'text-warning', border: 'border-warning/25', bg: 'bg-warning/5' },
+    { label: 'SLA Breach', value: formatNumber(summary.overdue_count), secondary: summary.oldest_pending_at ? `Oldest ${formatRelative(summary.oldest_pending_at)}` : 'Queue on track', hint: 'Over 24 hours pending', icon: AlertTriangle, tone: 'text-destructive', border: 'border-destructive/25', bg: 'bg-destructive/5' },
+    { label: 'Cleared Today', value: formatNumber(summary.cleared_today_count), secondary: formatCurrency(summary.cleared_today_amount), hint: 'Approved today', icon: BadgeCheck, tone: 'text-success', border: 'border-success/25', bg: 'bg-success/5' },
+    { label: 'Declined Today', value: formatNumber(summary.rejected_today_count), secondary: formatCurrency(summary.rejected_today_amount), hint: 'Rejected today', icon: XCircle, tone: 'text-muted-foreground', border: 'border-border', bg: 'bg-surface-elevated' },
+  ]
 
   return (
     <div className="space-y-5">
       {canChangeMode && (
         <Card className="border-primary/20 bg-primary/[0.03]">
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3">
-            <div>
-              <p className="text-sm font-semibold text-foreground">Finance approval mode</p>
-              <p className="text-xs text-muted-foreground">
-                Full gate waits for finance before stock and payments are finalized. Verification only completes
-                the sale immediately and records a finance verification request.
-              </p>
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 rounded-xl border border-primary/20 bg-primary/10 p-2 text-primary"><ShieldCheck className="h-4 w-4" /></div>
+              <div>
+                <p className="text-sm font-semibold text-foreground">Finance approval mode</p>
+                <p className="mt-0.5 max-w-2xl text-xs text-muted-foreground">Full gate waits for finance before stock and payments are finalized. Verification only completes the sale immediately and records a finance verification request.</p>
+              </div>
             </div>
-            <Select
-              value={mode}
-              onValueChange={(value) => setMode.mutate(value as 'full_gate' | 'verification_only')}
-            >
-              <SelectTrigger className="h-9 w-[220px]">
-                <SelectValue />
-              </SelectTrigger>
+            <Select value={mode} onValueChange={(value) => setMode.mutate(value as 'full_gate' | 'verification_only')}>
+              <SelectTrigger className="h-10 w-[220px] rounded-xl"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="full_gate">Full gate (default)</SelectItem>
                 <SelectItem value="verification_only">Verification only</SelectItem>
@@ -354,205 +318,164 @@ function ApprovalsDesk() {
         </Card>
       )}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile
-          icon={Clock}
-          tone="warning"
-          label="Pending Queue"
-          value={summary.pending_count}
-          secondary={formatCurrency(summary.pending_amount)}
-        />
-        <StatTile
-          icon={AlertTriangle}
-          tone="destructive"
-          label="SLA Breach"
-          value={summary.overdue_count}
-          secondary={
-            summary.oldest_pending_at
-              ? `oldest ${formatRelative(summary.oldest_pending_at)}`
-              : 'queue on track'
-          }
-        />
-        <StatTile
-          icon={BadgeCheck}
-          tone="success"
-          label="Cleared Today"
-          value={summary.cleared_today_count}
-          secondary={formatCurrency(summary.cleared_today_amount)}
-        />
-        <StatTile
-          icon={XCircle}
-          tone="muted"
-          label="Declined Today"
-          value={summary.rejected_today_count}
-          secondary={formatCurrency(summary.rejected_today_amount)}
-        />
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {statCards.map((card) => (
+          <div key={card.label} className={cn('relative overflow-hidden rounded-2xl border p-4 shadow-sm', card.border, card.bg)}>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{card.label}</p>
+                <p className={cn('mt-2 font-mono text-2xl font-bold tabular-nums', card.tone)}>{card.value}</p>
+                <p className="mt-1 text-xs font-medium text-foreground/80">{card.secondary}</p>
+                <p className="mt-2 text-[11px] text-muted-foreground">{card.hint}</p>
+              </div>
+              <div className={cn('rounded-2xl border border-border/50 bg-background/70 p-2.5', card.tone)}>
+                <card.icon className="h-4 w-4" />
+              </div>
+            </div>
+          </div>
+        ))}
       </div>
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {STATUS_TABS.map((tab) => (
-            <button
-              key={tab.value}
-              type="button"
-              onClick={() => changeStatus(tab.value)}
-              className={cn(
-                'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
-                status === tab.value
-                  ? 'border-primary/40 bg-primary/10 text-primary'
-                  : 'border-border text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {tab.label}
-              <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums text-muted-foreground">
-                {statusCount[tab.value] ?? 0}
-              </span>
-            </button>
-          ))}
+      <div className="rounded-2xl border border-border/70 bg-card/60 p-4 shadow-sm">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {STATUS_TABS.map((tab) => (
+                <button
+                  key={tab.value}
+                  type="button"
+                  onClick={() => changeStatus(tab.value)}
+                  className={cn(
+                    'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all',
+                    status === tab.value ? 'border-primary/40 bg-primary/10 text-primary shadow-sm' : 'border-border bg-background/60 text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {tab.label}
+                  <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums text-muted-foreground">{statusCount[tab.value] ?? 0}</span>
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">Review sales awaiting finance authorization. Approvals update the sale state and audit trail.</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <SearchInput className="w-full sm:w-72" placeholder="Search sale, party, rep, branch..." onSearch={(v) => { setPage(1); setQuery(v) }} />
+            <div className="inline-flex items-center rounded-xl border border-border bg-background/70 p-1">
+              <Button type="button" size="sm" variant={viewMode === 'cards' ? 'default' : 'ghost'} className="h-8 px-3" onClick={() => setViewMode('cards')}>Cards</Button>
+              <Button type="button" size="sm" variant={viewMode === 'table' ? 'default' : 'ghost'} className="h-8 px-3" onClick={() => setViewMode('table')}>Table</Button>
+            </div>
+          </div>
         </div>
 
-        <SearchInput
-          className="lg:w-72"
-          placeholder="Search sale, party, repâ€¦"
-          onSearch={(value) => setQuery(value)}
-        />
-      </div>
+        {selected.size > 0 && canApprove && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/[0.04] px-4 py-3">
+            <p className="text-sm font-medium text-foreground"><span className="font-mono text-primary">{selected.size}</span> selected · <span className="font-mono">{formatCurrency(selectedTotal)}</span></p>
+            <div className="flex items-center gap-2">
+              <Button size="sm" loading={decide.isPending} onClick={() => void decideBatch('approved')}><CheckSquare className="h-3.5 w-3.5" /> Authorize</Button>
+              {canReject && <Button variant="outline" size="sm" className="border-destructive/40 text-destructive hover:bg-destructive/10" disabled={decide.isPending} onClick={() => void decideBatch('rejected')}>Decline</Button>}
+              <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>Clear</Button>
+            </div>
+          </div>
+        )}
 
-      {isLoading && <LoadingState variant="table" rows={8} />}
-      {isError && <ErrorState error={error} onRetry={() => refetch()} />}
+        {isLoading && <div className="mt-4"><LoadingState variant="table" rows={6} /></div>}
+        {isError && <div className="mt-4"><ErrorState error={error} onRetry={() => refetch()} /></div>}
+        {!isLoading && !isError && filtered.length === 0 && (
+          <div className="mt-4">
+            <EmptyState icon={<BadgeCheck className="h-6 w-6" />} title="Queue is clear" description={status === 'pending' ? 'No sale requests are waiting for finance right now.' : 'No requests match this filter.'} />
+          </div>
+        )}
 
-      {!isLoading && !isError && filtered.length === 0 && (
-        <EmptyState
-          title={query ? 'No matches' : 'Queue is clear'}
-          description={
-            query
-              ? 'No requests on this page match your search.'
-              : 'No approval requests match the current filter.'
-          }
-          icon={<ReceiptText className="h-6 w-6" />}
-        />
-      )}
-
-      {!isLoading && !isError && filtered.length > 0 && (
-        <>
-          <div className="grid gap-3 xl:grid-cols-2">
+        {!isLoading && !isError && filtered.length > 0 && viewMode === 'cards' && (
+          <div className="mt-4 grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
             {filtered.map((item) => (
               <ApprovalCard
                 key={item.id}
                 item={item}
                 selected={selected.has(item.id)}
-                busy={decide.isPending}
+                onToggle={() => toggle(item.id)}
+                onInspect={() => setDetail(item)}
+                onDecide={(decision) => void decideOne(item.id, decision)}
                 canApprove={canApprove}
                 canReject={canReject}
-                onToggle={() => toggle(item.id)}
-                onOpen={() => setDetail(item)}
-                onApprove={() => decideOne(item.id, 'approved')}
-                onReject={() => decideOne(item.id, 'rejected')}
+                busy={decide.isPending && decide.variables?.id === item.id}
               />
             ))}
           </div>
+        )}
 
-          <Pagination
-            page={data?.meta.current_page ?? page}
-            lastPage={data?.meta.last_page ?? 1}
-            total={data?.meta.total}
-            totalLabel="requests"
-            isFetching={isFetching}
-            onPageChange={setPage}
-          />
-        </>
-      )}
-
-      {selectedRows.length > 0 && <div className="h-20" />}
-
-      {selectedRows.length > 0 && (canApprove || canReject) && (
-        <div className="fixed inset-x-0 bottom-16 z-30 px-3 lg:bottom-4">
-          <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-3 rounded-2xl border border-border bg-card/95 p-3 shadow-card backdrop-blur">
-            <div className="flex items-center gap-2">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/15 font-mono text-xs font-bold text-primary">
-                {selectedRows.length}
-              </span>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-foreground">
-                  {selectedRows.length} selected
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  {formatCurrency(selectedTotal)} in escrow
-                </p>
-              </div>
-            </div>
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
-                Cancel
-              </Button>
-              {canReject && (
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  disabled={decide.isPending}
-                  onClick={() => decideBatch('rejected')}
-                >
-                  <X /> Decline
-                </Button>
-              )}
-              {canApprove && (
-                <Button
-                  variant="success"
-                  size="sm"
-                  disabled={decide.isPending}
-                  onClick={() => decideBatch('approved')}
-                >
-                  <ShieldCheck /> Authorize Selected
-                </Button>
-              )}
-            </div>
+        {!isLoading && !isError && filtered.length > 0 && viewMode === 'table' && (
+          <div className="mt-4 overflow-x-auto rounded-xl border border-border/70">
+            <table className="w-full min-w-[920px] text-sm">
+              <thead className="bg-surface-sunken/60">
+                <tr className="border-b border-border/70 text-left">
+                  <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Select</th>
+                  <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Reference</th>
+                  <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Customer / Rep</th>
+                  <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Type</th>
+                  <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Amount</th>
+                  <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Status</th>
+                  <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Created</th>
+                  <th className="px-3 py-3 text-right font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((item) => {
+                  const overdue = item.status === 'pending' && isOverdue(item.created_at)
+                  return (
+                    <tr key={item.id} className="border-b border-border/50 hover:bg-muted/20">
+                      <td className="px-3 py-3">
+                        {item.status === 'pending' && canApprove ? (
+                          <button type="button" onClick={() => toggle(item.id)} className="text-muted-foreground hover:text-primary" aria-label={selected.has(item.id) ? 'Deselect' : 'Select'}>
+                            {selected.has(item.id) ? <CheckSquare className="h-4 w-4 text-primary" /> : <Square className="h-4 w-4" />}
+                          </button>
+                        ) : <span className="inline-block h-4 w-4" />}
+                      </td>
+                      <td className="px-3 py-3">
+                        <p className="font-mono text-xs font-semibold text-primary">{item.sale_reference}</p>
+                        <p className="text-[11px] text-muted-foreground">{item.branch_name || '—'}</p>
+                      </td>
+                      <td className="px-3 py-3">
+                        <p className="text-xs font-medium text-foreground">{item.customer_name || 'Walk-in / Unassigned'}</p>
+                        <p className="text-[11px] text-muted-foreground">{item.sales_rep || '—'}</p>
+                      </td>
+                      <td className="px-3 py-3 text-xs text-muted-foreground">{kindLabel(item.kind ?? item.payment_method)}</td>
+                      <td className="px-3 py-3 font-mono text-xs font-semibold text-foreground">{formatCurrency(item.amount)}</td>
+                      <td className="px-3 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusBadge status={item.status} />
+                          {overdue && <Badge variant="warning">SLA</Badge>}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3 text-xs text-muted-foreground">{formatRelative(item.created_at)}</td>
+                      <td className="px-3 py-3">
+                        <div className="flex justify-end gap-2">
+                          <Button size="sm" variant="ghost" onClick={() => setDetail(item)}>Review</Button>
+                          {item.status === 'pending' && canApprove && <Button size="sm" className="h-8" loading={decide.isPending && decide.variables?.id === item.id} onClick={() => void decideOne(item.id, 'approved')}>Authorize</Button>}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
           </div>
-        </div>
+        )}
+      </div>
+
+      {!isLoading && !isError && (
+        <Pagination page={data?.meta?.current_page ?? page} lastPage={data?.meta?.last_page ?? 1} total={data?.meta?.total} totalLabel="requests" isFetching={isFetching} onPageChange={setPage} />
       )}
 
       <ApprovalDetailDialog
         item={detail}
-        busy={decide.isPending}
+        onClose={() => setDetail(null)}
+        onApprove={() => { if (!detail) return; void decideOne(detail.id, 'approved').then(() => setDetail(null)) }}
+        onReject={() => { if (!detail) return; void decideOne(detail.id, 'rejected').then(() => setDetail(null)) }}
         canApprove={canApprove}
         canReject={canReject}
-        onClose={() => setDetail(null)}
-        onApprove={() => detail && decideOne(detail.id, 'approved')}
-        onReject={() => detail && decideOne(detail.id, 'rejected')}
+        busy={decide.isPending}
       />
-    </div>
-  )
-}
-
-function StatTile({
-  icon: Icon,
-  label,
-  value,
-  secondary,
-  tone,
-}: {
-  icon: typeof Clock
-  label: string
-  value: number
-  secondary: string
-  tone: 'warning' | 'destructive' | 'success' | 'muted'
-}) {
-  const toneClass = {
-    warning: 'text-warning',
-    destructive: 'text-destructive',
-    success: 'text-success',
-    muted: 'text-muted-foreground',
-  }[tone]
-
-  return (
-    <div className="rounded-2xl border border-border bg-card p-4 shadow-card">
-      <div className="flex items-center justify-between">
-        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-          {label}
-        </p>
-        <Icon className={cn('h-4 w-4', toneClass)} />
-      </div>
-      <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">{value}</p>
-      <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{secondary}</p>
     </div>
   )
 }
@@ -564,9 +487,8 @@ function ApprovalCard({
   canApprove,
   canReject,
   onToggle,
-  onOpen,
-  onApprove,
-  onReject,
+  onInspect,
+  onDecide,
 }: {
   item: FinanceQueueItem
   selected: boolean
@@ -574,125 +496,88 @@ function ApprovalCard({
   canApprove: boolean
   canReject: boolean
   onToggle: () => void
-  onOpen: () => void
-  onApprove: () => void
-  onReject: () => void
+  onInspect: () => void
+  onDecide: (decision: 'approved' | 'rejected') => void
 }) {
   const pending = item.status === 'pending'
   const overdue = pending && isOverdue(item.created_at)
   const canDecide = canApprove || canReject
 
   return (
-    <Card className="overflow-hidden">
-      <div className="flex items-center gap-2 border-b border-border/60 bg-surface-sunken px-4 py-2">
+    <div className={cn('group relative overflow-hidden rounded-2xl border bg-card shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md', selected ? 'border-primary/40 ring-1 ring-primary/20' : 'border-border/70')}>
+      <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-primary/70 via-primary/20 to-transparent" />
+      <div className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
         {pending && canDecide && (
-          <button
-            type="button"
-            onClick={onToggle}
-            role="checkbox"
-            aria-checked={selected}
-            aria-label="Select request"
-            className="text-muted-foreground transition-colors hover:text-foreground"
-          >
-            {selected ? (
-              <CheckSquare className="h-4 w-4 text-primary" />
-            ) : (
-              <Square className="h-4 w-4" />
-            )}
+          <button type="button" onClick={onToggle} role="checkbox" aria-checked={selected} aria-label="Select request" className="text-muted-foreground transition-colors hover:text-primary">
+            {selected ? <CheckSquare className="h-4 w-4 text-primary" /> : <Square className="h-4 w-4" />}
           </button>
         )}
-        <Badge variant={pending ? 'warning' : item.status === 'approved' ? 'success' : 'muted'}>
-          {kindLabel(item.kind)}
-        </Badge>
-        <span className="font-mono text-[11px] text-muted-foreground">#AP-{item.id}</span>
-        <span
-          className={cn(
-            'ml-auto inline-flex items-center gap-1 text-[11px] font-medium',
-            overdue ? 'text-destructive' : 'text-muted-foreground',
-          )}
-        >
-          <Clock className="h-3.5 w-3.5" />
+        <Badge variant={pending ? 'warning' : item.status === 'approved' ? 'success' : 'muted'}>{kindLabel(item.kind ?? item.payment_method)}</Badge>
+        <span className="font-mono text-[10px] text-muted-foreground">#AP-{item.id}</span>
+        <span className={cn('ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold', overdue ? 'bg-destructive/10 text-destructive' : 'bg-muted text-muted-foreground')}>
+          <Clock className="h-3 w-3" />
           {overdue ? 'SLA breach' : formatRelative(item.created_at)}
         </span>
       </div>
 
-      <CardContent className="space-y-3 p-4">
+      <div className="space-y-4 p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-foreground">
-              {kindLabel(item.kind)} Authorization
-            </p>
-            <p className="font-mono text-[11px] text-muted-foreground">{item.sale_reference}</p>
+            <p className="truncate text-sm font-semibold tracking-tight text-foreground">{item.sale_reference || `Request #${item.id}`}</p>
+            <p className="mt-0.5 truncate text-xs text-muted-foreground">{item.customer_name ?? 'Walk-in / Unassigned'}</p>
           </div>
-          <p className="shrink-0 text-lg font-bold tabular-nums text-warning">
-            {formatCurrency(item.amount)}
-          </p>
+          <div className="text-right">
+            <p className="font-mono text-lg font-bold tabular-nums text-foreground">{formatCurrency(item.amount)}</p>
+            <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Amount</p>
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 rounded-xl bg-surface-sunken p-3">
-          <div>
-            <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Requester</p>
-            <p className="truncate text-xs font-medium text-foreground">{item.sales_rep}</p>
-            <p className="truncate text-[11px] text-muted-foreground">{item.branch_name}</p>
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-xl border border-border/60 bg-surface-sunken/50 p-3">
+            <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Requester</p>
+            <p className="mt-1 truncate text-xs font-medium text-foreground">{item.sales_rep || '—'}</p>
+            <p className="truncate text-[11px] text-muted-foreground">{item.branch_name || '—'}</p>
           </div>
-          <div>
-            <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Account</p>
-            <p className="truncate text-xs font-medium text-foreground">
-              {item.customer_name ?? 'Walk-in'}
-            </p>
-            <p className="truncate text-[11px] text-muted-foreground">
-              {humanize(item.payment_method)}
-            </p>
+          <div className="rounded-xl border border-border/60 bg-surface-sunken/50 p-3">
+            <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Method / Kind</p>
+            <p className="mt-1 truncate text-xs font-medium text-foreground">{humanize(item.payment_method)}</p>
+            <p className="truncate text-[11px] text-muted-foreground">{kindLabel(item.kind ?? item.payment_method)}</p>
           </div>
         </div>
 
         <div className="grid grid-cols-3 gap-2">
-          <Detail label="Method" value={humanize(item.payment_method)} />
-          <Detail label="Kind" value={humanize(item.kind)} />
+          <Detail label="Status" value={humanize(item.status)} />
           <Detail label="Raised" value={formatRelative(item.created_at)} />
+          <Detail label="Decided" value={item.decided_at ? formatRelative(item.decided_at) : 'Pending'} />
         </div>
 
         <GovernanceChain item={item} />
 
         {item.reason && (
-          <p className="rounded-lg border border-border/60 bg-card px-3 py-2 text-[11px] text-muted-foreground">
+          <p className="rounded-xl border border-border/60 bg-surface-sunken/40 px-3 py-2 text-[11px] text-muted-foreground">
             <span className="font-medium text-foreground">Reason:</span> {item.reason}
           </p>
         )}
 
         {pending ? (
           <div className="flex items-center gap-2 border-t border-border/60 pt-3">
-            <Button variant="ghost" size="sm" onClick={onOpen}>
-              <FileText /> Details
-            </Button>
+            <Button variant="ghost" size="sm" onClick={onInspect}><FileText className="h-4 w-4" /> Details</Button>
             <div className="ml-auto flex items-center gap-2">
-              {canReject && (
-                <Button variant="destructive" size="sm" disabled={busy} onClick={onReject}>
-                  <X /> Decline
-                </Button>
-              )}
-              {canApprove && (
-                <Button variant="success" size="sm" disabled={busy} onClick={onApprove}>
-                  <ShieldCheck /> Authorize
-                </Button>
-              )}
+              {canReject && <Button variant="outline" size="sm" className="border-destructive/40 text-destructive hover:bg-destructive/10" disabled={busy} onClick={() => onDecide('rejected')}><X className="h-4 w-4" /> Decline</Button>}
+              {canApprove && <Button size="sm" disabled={busy} onClick={() => onDecide('approved')}><ShieldCheck className="h-4 w-4" /> Authorize</Button>}
             </div>
           </div>
         ) : (
           <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-3">
-            <span className="text-[11px] text-muted-foreground">
-              Decided {formatRelative(item.decided_at)}
-            </span>
+            <span className="text-[11px] text-muted-foreground">Decided {formatRelative(item.decided_at)}</span>
             <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" onClick={onOpen}>
-                <FileText /> Details
-              </Button>
+              <Button variant="ghost" size="sm" onClick={onInspect}><FileText className="h-4 w-4" /> Details</Button>
               <StatusBadge status={item.status} />
             </div>
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   )
 }
 
@@ -886,99 +771,87 @@ function Field({ label, value }: { label: string; value: string }) {
 }
 
 function ReceivablesPayablesTab() {
-  const receivables = useQuery({
-    queryKey: ['finance', 'receivables'],
-    queryFn: () => financeApi.receivables(),
-    placeholderData: (prev) => prev,
-  })
-
-  const payables = useQuery({
-    queryKey: ['finance', 'payables'],
-    queryFn: () => financeApi.payables(),
-    placeholderData: (prev) => prev,
-  })
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
+  const receivables = useQuery({ queryKey: ['finance', 'receivables'], queryFn: () => financeApi.receivables(), placeholderData: (prev) => prev })
+  const payables = useQuery({ queryKey: ['finance', 'payables'], queryFn: () => financeApi.payables(), placeholderData: (prev) => prev })
 
   if (receivables.isError || payables.isError) {
-    return (
-      <ErrorState
-        error={receivables.error ?? payables.error}
-        onRetry={() => {
-          void receivables.refetch()
-          void payables.refetch()
-        }}
-      />
-    )
+    return <ErrorState error={receivables.error ?? payables.error} onRetry={() => { void receivables.refetch(); void payables.refetch() }} />
   }
 
-  return (
-    <div className="grid gap-5 lg:grid-cols-2">
-      <Card>
-        <CardContent className="p-5">
-          <div className="mb-4 flex items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-warning/15 text-warning">
-              <HandCoins className="h-4 w-4" />
-            </span>
-            <div>
-              <p className="text-sm font-semibold text-foreground">Receivables</p>
-              <p className="text-[11px] text-muted-foreground">Customer credit owed to the business</p>
-            </div>
-          </div>
-          <SummaryFigure loading={receivables.isLoading} data={receivables.data?.data} />
-        </CardContent>
-      </Card>
+  const sections = [
+    { key: 'receivables', title: 'Receivables', desc: 'Customer credit owed to the business', icon: HandCoins, tone: 'text-warning', bg: 'bg-warning/15', data: receivables.data?.data, loading: receivables.isLoading },
+    { key: 'payables', title: 'Payables', desc: 'Money owed to suppliers', icon: Landmark, tone: 'text-info', bg: 'bg-info/15', data: payables.data?.data, loading: payables.isLoading },
+  ] as const
 
-      <Card>
-        <CardContent className="p-5">
-          <div className="mb-4 flex items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-info/15 text-info">
-              <Landmark className="h-4 w-4" />
-            </span>
-            <div>
-              <p className="text-sm font-semibold text-foreground">Payables</p>
-              <p className="text-[11px] text-muted-foreground">Money owed to suppliers</p>
-            </div>
-          </div>
-          <SummaryFigure loading={payables.isLoading} data={payables.data?.data} />
-        </CardContent>
-      </Card>
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-end">
+        <div className="inline-flex items-center rounded-xl border border-border bg-background/70 p-1">
+          <Button type="button" size="sm" variant={viewMode === 'cards' ? 'default' : 'ghost'} className="h-8 px-3" onClick={() => setViewMode('cards')}>Cards</Button>
+          <Button type="button" size="sm" variant={viewMode === 'table' ? 'default' : 'ghost'} className="h-8 px-3" onClick={() => setViewMode('table')}>Table</Button>
+        </div>
+      </div>
+
+      {viewMode === 'cards' ? (
+        <div className="grid gap-5 lg:grid-cols-2">
+          {sections.map((s) => (
+            <Card key={s.key}>
+              <CardContent className="p-5">
+                <div className="mb-4 flex items-center gap-2">
+                  <span className={cn('flex h-9 w-9 items-center justify-center rounded-xl', s.bg, s.tone)}><s.icon className="h-4 w-4" /></span>
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">{s.title}</p>
+                    <p className="text-[11px] text-muted-foreground">{s.desc}</p>
+                  </div>
+                </div>
+                <SummaryFigure loading={s.loading} data={s.data} />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-border/70 bg-card">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead className="bg-surface-sunken/60">
+              <tr className="border-b border-border/70 text-left">
+                <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Section</th>
+                <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Total</th>
+                <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Outstanding</th>
+                <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Overdue</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sections.map((s) => (
+                <tr key={s.key} className="border-b border-border/50 hover:bg-muted/20">
+                  <td className="px-3 py-3"><div className="flex items-center gap-2"><span className={cn('flex h-8 w-8 items-center justify-center rounded-lg', s.bg, s.tone)}><s.icon className="h-4 w-4" /></span><div><p className="text-xs font-medium text-foreground">{s.title}</p><p className="text-[11px] text-muted-foreground">{s.desc}</p></div></div></td>
+                  <td className="px-3 py-3 font-mono text-xs font-semibold">{s.loading ? '...' : formatCurrency(s.data?.total ?? 0)}</td>
+                  <td className="px-3 py-3 font-mono text-xs font-semibold">{s.loading ? '...' : formatCurrency(s.data?.outstanding ?? 0)}</td>
+                  <td className={cn('px-3 py-3 font-mono text-xs font-semibold', (s.data?.overdue ?? 0) > 0 ? 'text-warning' : 'text-foreground')}>{s.loading ? '...' : formatCurrency(s.data?.overdue ?? 0)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   )
 }
 
-function SummaryFigure({
-  loading,
-  data,
-}: {
-  loading: boolean
-  data?: { total: number; outstanding: number; overdue: number }
-}) {
+function SummaryFigure({ loading, data }: { loading: boolean; data?: { total: number; outstanding: number; overdue: number } }) {
   if (loading) return <LoadingState rows={2} />
-  if (!data)
-    return (
-      <p className="rounded-xl border border-dashed border-border/70 py-8 text-center text-sm text-muted-foreground">
-        No data reported.
-      </p>
-    )
-
+  if (!data) return <p className="rounded-xl border border-dashed border-border/70 py-8 text-center text-sm text-muted-foreground">No data reported.</p>
   const figures = [
     { label: 'Total', value: data.total },
     { label: 'Outstanding', value: data.outstanding },
     { label: 'Overdue', value: data.overdue, warn: data.overdue > 0 },
   ]
-
   return (
     <div className="grid grid-cols-3 gap-3">
       {figures.map((figure) => (
         <div key={figure.label} className="rounded-xl border border-border/70 p-4">
           <p className="text-[11px] text-muted-foreground">{figure.label}</p>
-          <p
-            className={cn(
-              'mt-1 text-lg font-bold tabular-nums',
-              figure.warn ? 'text-warning' : 'text-foreground',
-            )}
-          >
-            {formatCurrency(figure.value)}
-          </p>
+          <p className={cn('mt-1 text-lg font-bold tabular-nums', figure.warn ? 'text-warning' : 'text-foreground')}>{formatCurrency(figure.value)}</p>
         </div>
       ))}
     </div>
@@ -1001,6 +874,7 @@ function ReconciliationTab({
   page: number
   setPage: (page: number) => void
 }) {
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
   const { data, isFetching, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['finance', 'reconciliation', { page }],
     queryFn: () => financeApi.reconciliation({ page, per_page: LIST_PAGE_SIZE }),
@@ -1011,26 +885,29 @@ function ReconciliationTab({
   const meta = data?.meta
 
   return (
-    <>
+    <div className="space-y-4">
+      <div className="flex justify-end">
+        <div className="inline-flex items-center rounded-xl border border-border bg-background/70 p-1">
+          <Button type="button" size="sm" variant={viewMode === 'cards' ? 'default' : 'ghost'} className="h-8 px-3" onClick={() => setViewMode('cards')}>Cards</Button>
+          <Button type="button" size="sm" variant={viewMode === 'table' ? 'default' : 'ghost'} className="h-8 px-3" onClick={() => setViewMode('table')}>Table</Button>
+        </div>
+      </div>
+
       {isLoading && <LoadingState variant="cards" rows={8} />}
       {isError && <ErrorState error={error} onRetry={() => refetch()} />}
 
       {!isLoading && !isError && rows.length === 0 && (
-        <EmptyState
-          title="Nothing to reconcile"
-          description="Reconciliation records will appear here."
-          icon={<ReceiptText className="h-6 w-6" />}
-        />
+        <EmptyState title="Nothing to reconcile" description="Reconciliation records will appear here." icon={<ReceiptText className="h-6 w-6" />} />
       )}
 
-      {!isLoading && !isError && rows.length > 0 && (
+      {!isLoading && !isError && rows.length > 0 && viewMode === 'cards' && (
         <>
           <CardList>
             {rows.map((row) => (
               <ListCard
                 key={row.id}
                 title={<span className="font-mono">{row.reference ?? `#${row.id}`}</span>}
-                subtitle={row.description ?? 'â€”'}
+                subtitle={row.description ?? '—'}
                 meta={<StatusBadge status={row.status} />}
                 fields={[
                   { label: 'Amount', value: formatCurrency(row.amount), mono: true },
@@ -1039,18 +916,40 @@ function ReconciliationTab({
               />
             ))}
           </CardList>
-
-          <Pagination
-            page={meta?.current_page ?? page}
-            lastPage={meta?.last_page ?? 1}
-            total={meta?.total}
-            totalLabel="records"
-            isFetching={isFetching}
-            onPageChange={setPage}
-          />
+          <Pagination page={meta?.current_page ?? page} lastPage={meta?.last_page ?? 1} total={meta?.total} totalLabel="records" isFetching={isFetching} onPageChange={setPage} />
         </>
       )}
-    </>
+
+      {!isLoading && !isError && rows.length > 0 && viewMode === 'table' && (
+        <>
+          <div className="overflow-x-auto rounded-xl border border-border/70 bg-card">
+            <table className="w-full min-w-[760px] text-sm">
+              <thead className="bg-surface-sunken/60">
+                <tr className="border-b border-border/70 text-left">
+                  <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Reference</th>
+                  <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Description</th>
+                  <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Amount</th>
+                  <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Date</th>
+                  <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.id} className="border-b border-border/50 hover:bg-muted/20">
+                    <td className="px-3 py-3 font-mono text-xs font-semibold text-foreground">{row.reference ?? `#${row.id}`}</td>
+                    <td className="px-3 py-3 text-xs text-muted-foreground">{row.description ?? '—'}</td>
+                    <td className="px-3 py-3 font-mono text-xs font-semibold">{formatCurrency(row.amount)}</td>
+                    <td className="px-3 py-3 text-xs text-muted-foreground">{formatDateTime(row.date)}</td>
+                    <td className="px-3 py-3"><StatusBadge status={row.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pagination page={meta?.current_page ?? page} lastPage={meta?.last_page ?? 1} total={meta?.total} totalLabel="records" isFetching={isFetching} onPageChange={setPage} />
+        </>
+      )}
+    </div>
   )
 }
 
@@ -1059,6 +958,7 @@ function StaffAdjustmentsDesk() {
   const { can } = usePermissions()
   const canApprove = can('finance.payment_approve')
   const [status, setStatus] = useState<'pending' | 'approved' | 'rejected' | 'all'>('pending')
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['finance', 'staff-adjustments', status],
@@ -1127,13 +1027,19 @@ function StaffAdjustmentsDesk() {
             </div>
             <Badge variant="warning">{counts.pending} pending</Badge>
           </div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {(['pending','approved','rejected','all'] as const).map((s) => (
-              <button key={s} type="button" onClick={() => setStatus(s)} className={cn('inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors', status === s ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:text-foreground')}>
-                <span className="capitalize">{s}</span>
-                <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums text-muted-foreground">{counts[s]}</span>
-              </button>
-            ))}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-2">
+              {(['pending','approved','rejected','all'] as const).map((s) => (
+                <button key={s} type="button" onClick={() => setStatus(s)} className={cn('inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors', status === s ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:text-foreground')}>
+                  <span className="capitalize">{s}</span>
+                  <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums text-muted-foreground">{counts[s]}</span>
+                </button>
+              ))}
+            </div>
+            <div className="inline-flex items-center rounded-xl border border-border bg-background/70 p-1">
+              <Button type="button" size="sm" variant={viewMode === 'cards' ? 'default' : 'ghost'} className="h-8 px-3" onClick={() => setViewMode('cards')}>Cards</Button>
+              <Button type="button" size="sm" variant={viewMode === 'table' ? 'default' : 'ghost'} className="h-8 px-3" onClick={() => setViewMode('table')}>Table</Button>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -1143,7 +1049,7 @@ function StaffAdjustmentsDesk() {
       {!isLoading && !isError && rows.length === 0 && (
         <EmptyState icon={<HandCoins className="h-6 w-6" />} title="No staff adjustments" description={status === 'pending' ? 'No pending bonus/deduction requests.' : 'No adjustments match this filter.'} />
       )}
-      {!isLoading && !isError && rows.length > 0 && (
+      {!isLoading && !isError && rows.length > 0 && viewMode === 'cards' && (
         <div className="grid gap-3 md:grid-cols-2">
           {rows.map((r) => {
             const pending = (r.status ?? 'pending') === 'pending'
@@ -1158,7 +1064,7 @@ function StaffAdjustmentsDesk() {
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
                   <div className="rounded-xl border border-border/60 bg-surface-sunken/50 px-3 py-2"><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Amount</p><p className="mt-1 font-mono font-semibold text-foreground">{formatCurrency(r.amount)}</p></div>
-                  <div className="rounded-xl border border-border/60 bg-surface-sunken/50 px-3 py-2"><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Month</p><p className="mt-1 font-semibold text-foreground">{r.month ?? 'â€”'}</p></div>
+                  <div className="rounded-xl border border-border/60 bg-surface-sunken/50 px-3 py-2"><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Month</p><p className="mt-1 font-semibold text-foreground">{r.month ?? '—'}</p></div>
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <Badge variant={r.status === 'approved' ? 'success' : r.status === 'rejected' ? 'destructive' : 'warning'}>{r.status ?? 'pending'}</Badge>
@@ -1176,6 +1082,49 @@ function StaffAdjustmentsDesk() {
           })}
         </div>
       )}
+      {!isLoading && !isError && rows.length > 0 && viewMode === 'table' && (
+        <div className="mt-4 overflow-x-auto rounded-xl border border-border/70">
+          <table className="w-full min-w-[860px] text-sm">
+            <thead className="bg-surface-sunken/60">
+              <tr className="border-b border-border/70 text-left">
+                <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Staff</th>
+                <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Type</th>
+                <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Label</th>
+                <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Amount</th>
+                <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Month</th>
+                <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Status</th>
+                <th className="px-3 py-3 text-right font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const pending = (r.status ?? 'pending') === 'pending'
+                return (
+                  <tr key={r.id} className="border-b border-border/50 hover:bg-muted/20">
+                    <td className="px-3 py-3">
+                      <p className="text-xs font-medium text-foreground">{r.user_name ?? 'Staff'}</p>
+                      <p className="text-[11px] text-muted-foreground">{r.note || (r.source_type === 'leave_request' ? 'Leave allowance' : '—')}</p>
+                    </td>
+                    <td className="px-3 py-3"><Badge variant={r.type === 'bonus' ? 'success' : 'destructive'}>{r.type}</Badge></td>
+                    <td className="px-3 py-3 text-xs text-muted-foreground">{r.label}</td>
+                    <td className="px-3 py-3 font-mono text-xs font-semibold">{formatCurrency(r.amount)}</td>
+                    <td className="px-3 py-3 text-xs text-muted-foreground">{r.month ?? '—'}</td>
+                    <td className="px-3 py-3"><Badge variant={r.status === 'approved' ? 'success' : r.status === 'rejected' ? 'destructive' : 'warning'}>{r.status ?? 'pending'}</Badge></td>
+                    <td className="px-3 py-3">
+                      <div className="flex justify-end gap-2">
+                        {pending && canApprove ? (<>
+                          <Button size="sm" variant="ghost" loading={approve.isPending} onClick={() => approve.mutate(r.id)}>Approve</Button>
+                          <Button size="sm" variant="ghost" className="text-destructive" loading={reject.isPending} onClick={() => reject.mutate(r.id)}>Reject</Button>
+                        </>) : <span className="text-xs text-muted-foreground">—</span>}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   )
 }
@@ -1187,6 +1136,7 @@ function ProductPriceRequestsDesk() {
   const canApprove = can('finance.payment_approve')
   const [status, setStatus] = useState<'pending' | 'approved' | 'rejected' | 'all'>('pending')
   const [productFilter, setProductFilter] = useState('all')
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['finance', 'product-price-requests', status],
@@ -1270,7 +1220,13 @@ function ProductPriceRequestsDesk() {
                 </select>
               </label>
             </div>
-            <p className="text-xs text-muted-foreground">{rows.length} request{rows.length === 1 ? '' : 's'}</p>
+            <div className="flex items-center gap-2">
+              <p className="text-xs text-muted-foreground">{rows.length} request{rows.length === 1 ? '' : 's'}</p>
+              <div className="inline-flex items-center rounded-xl border border-border bg-background/70 p-1">
+                <Button type="button" size="sm" variant={viewMode === 'cards' ? 'default' : 'ghost'} className="h-8 px-3" onClick={() => setViewMode('cards')}>Cards</Button>
+                <Button type="button" size="sm" variant={viewMode === 'table' ? 'default' : 'ghost'} className="h-8 px-3" onClick={() => setViewMode('table')}>Table</Button>
+              </div>
+            </div>
           </div>
 
           {isLoading && <div className="mt-4"><LoadingState variant="table" rows={6} /></div>}
@@ -1278,7 +1234,7 @@ function ProductPriceRequestsDesk() {
           {!isLoading && !isError && rows.length === 0 && (
             <div className="mt-4"><EmptyState icon={<BadgeDollarSign className="h-6 w-6" />} title="No product price requests" description="Price change requests will appear here for finance review." /></div>
           )}
-          {!isLoading && !isError && rows.length > 0 && (
+          {!isLoading && !isError && rows.length > 0 && viewMode === 'cards' && (
             <div className="mt-4 grid gap-3 md:grid-cols-2">
               {rows.map((r) => {
                 const oldCost = Number(r.old_values?.cost_price ?? 0)
@@ -1322,6 +1278,43 @@ function ProductPriceRequestsDesk() {
                   </div>
                 )
               })}
+            </div>
+          )}
+
+          {!isLoading && !isError && rows.length > 0 && viewMode === 'table' && (
+            <div className="mt-4 overflow-x-auto rounded-xl border border-border/70">
+              <table className="w-full min-w-[980px] text-sm">
+                <thead className="bg-surface-sunken/60">
+                  <tr className="border-b border-border/70 text-left">
+                    <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Product</th>
+                    <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Current</th>
+                    <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Requested</th>
+                    <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Requested by</th>
+                    <th className="px-3 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Status</th>
+                    <th className="px-3 py-3 text-right font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => {
+                    const oldCost = Number(r.old_values?.cost_price ?? 0)
+                    const oldPrice = Number(r.old_values?.selling_price ?? 0)
+                    const newCost = Number(r.new_values?.cost_price ?? 0)
+                    const newPrice = Number(r.new_values?.selling_price ?? 0)
+                    const productName = String(r.subject?.description ?? r.new_values?.product_name ?? `Product #${r.subject_id ?? ''}`)
+                    const pending = r.status === 'pending'
+                    return (
+                      <tr key={r.id} className="border-b border-border/50 hover:bg-muted/20">
+                        <td className="px-3 py-3"><p className="text-xs font-medium text-foreground">{productName}</p><p className="text-[11px] text-muted-foreground">SKU: {String(r.subject?.reference ?? r.new_values?.sku ?? '-')}</p></td>
+                        <td className="px-3 py-3 text-xs text-muted-foreground">Cost {formatCurrency(oldCost)}<br/>Price {formatCurrency(oldPrice)}</td>
+                        <td className="px-3 py-3 text-xs text-muted-foreground">Cost {formatCurrency(newCost)}<br/>Price {formatCurrency(newPrice)}</td>
+                        <td className="px-3 py-3 text-xs text-muted-foreground">{r.requested_by_name ?? '-'}</td>
+                        <td className="px-3 py-3"><Badge variant={r.status === 'approved' ? 'success' : r.status === 'rejected' ? 'destructive' : 'warning'}>{r.status}</Badge></td>
+                        <td className="px-3 py-3"><div className="flex justify-end gap-2">{pending && canApprove ? (<><Button size="sm" variant="ghost" loading={decide.isPending} onClick={() => decide.mutate({ id: r.id, decision: 'approved' })}>Approve</Button><Button size="sm" variant="ghost" className="text-destructive" loading={decide.isPending} onClick={() => decide.mutate({ id: r.id, decision: 'rejected' })}>Reject</Button></>) : <span className="text-xs text-muted-foreground">—</span>}</div></td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </CardContent>

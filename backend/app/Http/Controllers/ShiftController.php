@@ -316,15 +316,23 @@ class ShiftController extends Controller
 
     public function history(Request $request)
     {
-        abort_unless($request->user()->can('shifts.view') || $request->user()->can('shifts.operate'), 403);
+        $actor = $request->user();
+        abort_unless($actor->can('shifts.view') || $actor->can('shifts.operate'), 403);
+        $manager = $actor->canAny(['staff.view', 'shifts.view', 'store.manage']);
+        $userId = $request->filled('user_id') ? (int) $request->integer('user_id') : null;
+        if (! $manager) {
+            if ($userId !== null && $userId !== (int) $actor->id) {
+                abort(403, 'You may only view your own records.');
+            }
+            $userId = (int) $actor->id;
+        }
 
         $paginator = Shift::query()
             ->with(['branch', 'user', 'closedBy'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
             ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->integer('branch_id')))
-            ->when($request->filled('user_id'), function ($q) use ($request) {
-                $id = (int) $request->integer('user_id');
-                $q->where(fn ($inner) => $inner->where('user_id', $id)->orWhereJsonContains('assigned_user_ids', $id));
+            ->when($userId !== null, function ($q) use ($userId) {
+                $q->where(fn ($inner) => $inner->where('user_id', $userId)->orWhereJsonContains('assigned_user_ids', $userId));
             })
             ->orderByDesc('id')
             ->paginate($this->perPage($request));

@@ -7,6 +7,7 @@ import {
 } from '@/lib/api/endpoints/pos'
 import type { ApiEnvelope } from '@/lib/api/types'
 import { ApiError } from '@/lib/api/errors'
+import { toast } from '@/components/ui/sonner'
 import { usePosStore } from './pos-store'
 
 export function cartQueryKey(reference: string | null) {
@@ -47,6 +48,7 @@ export function usePosCart() {
   const addItem = useMutation({
     mutationFn: (input: AddItemInput) => posApi.addItem(input, cartReference ?? undefined),
     onSuccess: ({ data }) => applyCart(data),
+    onError: (error) => toast.error(getPosError(error).message || 'Could not add item'),
   })
 
   const updateItem = useMutation({
@@ -62,11 +64,13 @@ export function usePosCart() {
       productUnitId?: number
     }) => posApi.updateItem({ line_id: lineId, quantity, discount, product_unit_id: productUnitId }, cartReference ?? undefined),
     onSuccess: ({ data }) => applyCart(data),
+    onError: (error) => toast.error(getPosError(error).message || 'Could not update quantity'),
   })
 
   const removeItem = useMutation({
     mutationFn: (lineId: number) => posApi.removeItem(lineId, cartReference ?? undefined),
     onSuccess: ({ data }) => applyCart(data),
+    onError: (error) => toast.error(getPosError(error).message || 'Could not remove item'),
   })
 
   const setCustomer = useMutation({

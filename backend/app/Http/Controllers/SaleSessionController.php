@@ -155,19 +155,33 @@ class SaleSessionController extends Controller
 
     public function show(Request $request, SaleSession $saleSession)
     {
-        abort_unless($request->user()->can('sales.session') || $request->user()->can('sales.view') || $request->user()->can('shifts.view') || $request->user()->can('shifts.operate'), 403);
+        $actor = $request->user();
+        abort_unless($actor->can('sales.session') || $actor->can('sales.view') || $actor->can('shifts.view') || $actor->can('shifts.operate'), 403);
+        $manager = $actor->canAny(['staff.view', 'sales.view', 'shifts.view', 'store.manage']);
+        if (! $manager && (int) $saleSession->user_id !== (int) $actor->id) {
+            abort(403, 'You may only view your own records.');
+        }
 
         return ApiResponse::success($this->sessions->detail($saleSession));
     }
 
     public function index(Request $request)
     {
-        abort_unless($request->user()->can('sales.session') || $request->user()->can('sales.view') || $request->user()->can('shifts.view') || $request->user()->can('shifts.operate'), 403);
+        $actor = $request->user();
+        abort_unless($actor->can('sales.session') || $actor->can('sales.view') || $actor->can('shifts.view') || $actor->can('shifts.operate'), 403);
+        $manager = $actor->canAny(['staff.view', 'sales.view', 'shifts.view', 'store.manage']);
+        $userId = $request->filled('user_id') ? (int) $request->integer('user_id') : null;
+        if (! $manager) {
+            if ($userId !== null && $userId !== (int) $actor->id) {
+                abort(403, 'You may only view your own records.');
+            }
+            $userId = (int) $actor->id;
+        }
 
         $paginator = SaleSession::query()
             ->with(['shift', 'branch', 'user', 'stockCounts'])
             ->when($request->filled('shift_id'), fn ($q) => $q->where('shift_id', $request->integer('shift_id')))
-            ->when($request->filled('user_id'), fn ($q) => $q->where('user_id', $request->integer('user_id')))
+            ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
             ->orderByDesc('id')
             ->paginate($this->perPage($request));

@@ -937,7 +937,7 @@ function ProductCard({
             <button
               type="button"
               aria-label="Decrease quantity"
-              disabled={qty <= 1 || busy}
+              disabled={busy}
               onClick={() => onQty(line, qty - 1)}
               className="grid h-7 w-7 place-items-center rounded text-foreground transition-transform hover:text-primary active:scale-90 disabled:opacity-40"
             >

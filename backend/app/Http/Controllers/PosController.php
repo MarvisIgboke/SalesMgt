@@ -94,7 +94,7 @@ class PosController extends Controller
             $cart,
             (int) $line,
             (float) $data['quantity'],
-            $data['discount'] === null ? null : (float) $data['discount'],
+            isset($data['discount']) && $data['discount'] !== null ? (float) $data['discount'] : null,
             isset($data['product_unit_id']) ? (int) $data['product_unit_id'] : null,
         );
 

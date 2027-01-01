@@ -81,10 +81,11 @@ class StaffEngagementController extends Controller
 
     public function announcements(Request $request)
     {
-        return ApiResponse::success(
-            $this->announcementScope($request)->orderByDesc('id')->get()
-                ->map(fn (StaffAnnouncement $a) => $a->present())
-                ->all()
+        $perPage = min(max((int) $request->query('per_page', 20), 1), 100);
+
+        return ApiResponse::paginator(
+            $this->announcementScope($request)->orderByDesc('id')->paginate($perPage),
+            map: fn (StaffAnnouncement $a) => $a->present(),
         );
     }
 
@@ -146,9 +147,11 @@ class StaffEngagementController extends Controller
             ->when(! empty($filters['from']), fn ($q) => $q->whereDate('created_at', '>=', $filters['from']))
             ->when(! empty($filters['to']), fn ($q) => $q->whereDate('created_at', '<=', $filters['to']));
 
-        return ApiResponse::success(
-            $query->with('staff')->orderByDesc('id')->get()
-                ->map(fn (StaffQuery $q) => $q->present())->all()
+        $perPage = min(max((int) $request->query('per_page', 20), 1), 100);
+
+        return ApiResponse::paginator(
+            $query->with('staff')->orderByDesc('id')->paginate($perPage),
+            map: fn (StaffQuery $q) => $q->present(),
         );
     }
 
@@ -200,7 +203,7 @@ class StaffEngagementController extends Controller
         }
         $filters = $request->validate([
             'user_id' => ['nullable', 'integer'],
-            'status' => ['nullable', 'in:assigned,submitted,completed,accepted,returned'],
+            'status' => ['nullable', 'in:assigned,submitted,completed,accepted,returned,cancelled'],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date'],
         ]);
@@ -209,9 +212,11 @@ class StaffEngagementController extends Controller
             ->when(! empty($filters['from']), fn ($q) => $q->whereDate('created_at', '>=', $filters['from']))
             ->when(! empty($filters['to']), fn ($q) => $q->whereDate('created_at', '<=', $filters['to']));
 
-        return ApiResponse::success(
-            $query->with(['staff', 'evidences', 'documents'])->orderByDesc('id')->get()
-                ->map(fn (StaffTask $t) => $t->present(true))->all()
+        $perPage = min(max((int) $request->query('per_page', 20), 1), 100);
+
+        return ApiResponse::paginator(
+            $query->with(['staff', 'evidences', 'documents'])->orderByDesc('id')->paginate($perPage),
+            map: fn (StaffTask $t) => $t->present(true),
         );
     }
 
@@ -335,9 +340,11 @@ class StaffEngagementController extends Controller
             ->when(! empty($filters['from']), fn ($q) => $q->whereDate('created_at', '>=', $filters['from']))
             ->when(! empty($filters['to']), fn ($q) => $q->whereDate('created_at', '<=', $filters['to']));
 
-        return ApiResponse::success(
-            $query->with('staff')->orderByDesc('id')->get()
-                ->map(fn (StaffComment $c) => $c->present())->all()
+        $perPage = min(max((int) $request->query('per_page', 20), 1), 100);
+
+        return ApiResponse::paginator(
+            $query->with('staff')->orderByDesc('id')->paginate($perPage),
+            map: fn (StaffComment $c) => $c->present(),
         );
     }
 
