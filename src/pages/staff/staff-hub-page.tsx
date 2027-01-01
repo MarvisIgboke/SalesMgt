@@ -30,7 +30,7 @@ import { ViewSwitch } from '@/components/common/view-switch'
 import { StaffHubRibbonStats } from '@/features/staff/staff-hub-ribbon'
 import { StaffDataPanel } from '@/features/staff/staff-data-panel'
 import { StaffPerformanceCards, DepartmentPerformanceCards } from '@/features/staff/staff-performance-cards'
-import { PremiumRecordCard } from '@/features/staff/staff-record-cards'
+import { StaffDirectoryCard, DepartmentRecordCard, EngagementRecordCard } from '@/features/staff/staff-record-cards'
 import { EngagementDocumentPicker, EngagementDocumentList } from '@/features/staff/engagement-document-picker'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -60,7 +60,7 @@ import { usePermissions } from '@/lib/use-permissions'
 import { useAuthStore } from '@/stores/auth'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
-import { formatCurrency, formatDate, formatDateTime, formatNumber } from '@/lib/utils'
+import { formatCurrency, formatDate, formatDateTime } from '@/lib/utils'
 
 const EMPTY_STAFF: StaffInput = {
   name: '', email: '', password: '', phone: '', sex: '', salary: 0, roles: [], department_id: null,
@@ -583,31 +583,11 @@ export function StaffHubPage() {
           ) : (
           <div className="staff-print grid gap-3 grid-cols-1 md:grid-cols-2">
             {staffRows.map((member) => (
-              <PremiumRecordCard
+              <StaffDirectoryCard
                 key={member.id}
-                avatar={
-                  <Avatar className="h-12 w-12">
-                    {member.avatar_url && <AvatarImage src={member.avatar_url} alt={member.name} />}
-                    <AvatarFallback className="text-xs font-bold">
-                      {member.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}
-                    </AvatarFallback>
-                  </Avatar>
-                }
-                title={
-                  <button type="button" onClick={() => navigate(`/staff/${member.id}`)} className="text-left font-semibold text-foreground hover:text-primary hover:underline">
-                    {member.name}
-                  </button>
-                }
-                subtitle={`${member.email} · ${member.roles.join(', ') || 'No role'}`}
-                meta={<StatusBadge status={member.is_active ? 'active' : 'inactive'} />}
-                fields={[
-                  { label: 'Passport', value: member.avatar_url ? 'Uploaded' : '—' },
-                  { label: 'Dept', value: member.department ?? '—' },
-                  { label: 'Sex', value: member.sex ?? '—' },
-                  { label: 'Phone', value: member.phone ?? '—' },
-                ]}
-                actions={
-                  <CardActions actions={[
+                member={member}
+                onOpen={() => navigate(`/staff/${member.id}`)}
+                actions={[
                     {
                       label: 'Sales / Shifts', icon: <Receipt className="h-3.5 w-3.5" />,
                       onClick: () => setDrawer({ kind: 'staff-activity', staff: member }),
@@ -643,8 +623,7 @@ export function StaffHubPage() {
                       loading: toggleStaff.isPending,
                       onClick: () => toggleStaff.mutate(member.id),
                     }] : []),
-                  ] satisfies CardAction[]} />
-                }
+                  ] satisfies CardAction[]}
               />
             ))}
           </div>
@@ -676,27 +655,27 @@ export function StaffHubPage() {
                 ] satisfies CardAction[]} /></div>
               ) },
             ]}
-            cardTitle={(d) => <span className="font-semibold text-foreground">{d.name}</span>}
-            cardSubtitle={(d) => `${d.code || 'No code'} · ${d.description ?? 'No description'}`}
-            cardMeta={(d) => <StatusBadge status={d.is_active ? 'active' : 'inactive'} />}
-            cardFields={(d) => [
-              { label: 'Staff', value: formatNumber(d.staff_count ?? 0) },
-              { label: 'Products', value: formatNumber(d.products_count ?? 0) },
-            ]}
-            cardActions={(d) => <CardActions iconOnly actions={[
-              { label: 'Details', icon: <Settings2 className="h-3.5 w-3.5" />, onClick: () => {
-                setDeptForm({ name: d.name, code: d.code ?? '', description: d.description ?? '' })
-                setDrawer({ kind: 'dept-edit', department: d })
-              } },
-              { label: 'Staff', icon: <Users className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'dept-staff', department: d }) },
-              { label: 'Products', icon: <PackageIcon />, onClick: () => setDrawer({ kind: 'dept-products', department: d }) },
-              { label: 'Transactions', icon: <Receipt className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'dept-transactions', department: d }) },
-              ...(canManageDept ? [{
-                label: d.is_active ? 'Disable' : 'Enable',
-                loading: toggleDepartment.isPending,
-                onClick: () => toggleDepartment.mutate(d.id),
-              }] : []),
-            ] satisfies CardAction[]} />}
+            icon={Building2}
+            renderCard={(d) => (
+              <DepartmentRecordCard
+                department={d}
+                onViewStaff={() => setDrawer({ kind: 'dept-staff', department: d })}
+                actions={[
+                  { label: 'Details', icon: <Settings2 className="h-3.5 w-3.5" />, onClick: () => {
+                    setDeptForm({ name: d.name, code: d.code ?? '', description: d.description ?? '' })
+                    setDrawer({ kind: 'dept-edit', department: d })
+                  } },
+                  { label: 'Staff', icon: <Users className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'dept-staff', department: d }) },
+                  { label: 'Products', icon: <PackageIcon />, onClick: () => setDrawer({ kind: 'dept-products', department: d }) },
+                  { label: 'Transactions', icon: <Receipt className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'dept-transactions', department: d }) },
+                  ...(canManageDept ? [{
+                    label: d.is_active ? 'Disable' : 'Enable',
+                    loading: toggleDepartment.isPending,
+                    onClick: () => toggleDepartment.mutate(d.id),
+                  }] : []),
+                ] satisfies CardAction[]}
+              />
+            )}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={departments.isLoading}
             headerExtra={canManageDept ? (
@@ -727,17 +706,10 @@ export function StaffHubPage() {
               { key: 'status', label: 'Status', render: (i) => i.status ? <StatusBadge status={i.status} /> : '—' },
               { key: 'date', label: 'Date', render: (i) => i.date ? formatDateTime(i.date) : '—' },
             ]}
-            cardTitle={(i) => i.taskId != null ? (
-              <button type="button" onClick={() => openTaskDetails(i.taskId!)} className="text-left font-semibold text-primary hover:underline">
-                {i.title}
-              </button>
-            ) : <span className="font-semibold">{i.title}</span>}
-            cardSubtitle={(i) => `${i.kind}${i.who ? ` · ${i.who}` : ''}${i.date ? ` · ${formatDateTime(i.date)}` : ''}`}
-            cardMeta={(i) => (i.status ? <StatusBadge status={i.status} /> : <Badge variant="outline">{i.kind}</Badge>)}
-            cardFields={(i) => [
-              { label: 'Details', value: i.body || '—' },
-              ...(i.documents?.length ? [{ label: 'Documents', value: <EngagementDocumentList documents={i.documents} /> }] : []),
-            ]}
+            icon={MessageSquare}
+            renderCard={(item) => (
+              <EngagementRecordCard item={item} onOpenTask={openTaskDetails} />
+            )}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={announcements.isLoading || queries.isLoading || tasks.isLoading || comments.isLoading}
             emptyTitle="No engagement records"
@@ -768,6 +740,7 @@ export function StaffHubPage() {
                 ) },
                 { key: 'documents', label: 'Evidence', render: (t) => t.documents?.length ? `${t.documents.length} file${t.documents.length > 1 ? 's' : ''}` : '—' },
               ]}
+              icon={ClipboardCheck}
               cardTitle={(t) => (
                 <button type="button" onClick={() => openTaskDetails(t.id)} className="text-left font-semibold text-primary hover:underline">
                   {t.title ?? 'Task'}
@@ -776,10 +749,10 @@ export function StaffHubPage() {
               cardSubtitle={(t) => `${t.staff_name ?? 'Unassigned'}${t.due_date ? ` · due ${formatDate(t.due_date)}` : ''}`}
               cardMeta={(t) => <StatusBadge status={t.status ?? 'assigned'} />}
               cardFields={(t) => [
-                { label: 'Description', value: t.description ?? '—' },
-                { label: 'Submitted report', value: t.report ?? '—' },
-                ...(t.documents?.length ? [{ label: 'Documents & evidence', value: <EngagementDocumentList documents={t.documents} /> }] : []),
-                ...(t.review_notes ? [{ label: 'Review note', value: t.review_notes }] : []),
+                { label: 'Description', value: t.description ?? '—', span: 2 },
+                { label: 'Submitted report', value: t.report ?? '—', span: 2 },
+                ...(t.documents?.length ? [{ label: 'Documents & evidence', value: <EngagementDocumentList documents={t.documents} />, span: 2 as const }] : []),
+                ...(t.review_notes ? [{ label: 'Review note', value: t.review_notes, span: 2 as const }] : []),
               ]}
               viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
               loading={tasks.isLoading}
