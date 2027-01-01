@@ -68,7 +68,7 @@ export function StaffDataPanel<T extends { id?: number | string }>({
       )}
 
       {!loading && rows.length > 0 && viewMode === 'cards' && (
-        <div className="grid gap-3 grid-cols-2 sm:grid-cols-1">
+        <div className="grid gap-3 grid-cols-1 md:grid-cols-2">
           {rows.map((row, index) => (
             <PremiumRecordCard
               key={String(row.id ?? index)}

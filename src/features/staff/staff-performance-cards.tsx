@@ -249,7 +249,7 @@ export function StaffPerformanceCards({
       {rows.length === 0 ? (
         <EmptyState title="No performance records" description="Adjust the date range to load more." />
       ) : viewMode === 'cards' ? (
-        <div className="grid gap-3 grid-cols-2 sm:grid-cols-1">
+        <div className="grid gap-3 grid-cols-1 md:grid-cols-2">
           {rows.map((row) => (
             <StaffPerformanceCard key={row.id} row={row} onOpen={onOpenStaff ? () => onOpenStaff(row.id) : undefined} />
           ))}
@@ -283,7 +283,7 @@ export function DepartmentPerformanceCards({
       {rows.length === 0 ? (
         <EmptyState title="No performance records" description="Adjust the date range to load more." />
       ) : viewMode === 'cards' ? (
-        <div className="grid gap-3 grid-cols-2 sm:grid-cols-1">
+        <div className="grid gap-3 grid-cols-1 md:grid-cols-2">
           {rows.map((row) => (
             <DepartmentPerformanceCard key={row.id} row={row} totalSales={totalSales} />
           ))}

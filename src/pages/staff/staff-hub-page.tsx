@@ -477,7 +477,7 @@ export function StaffHubPage() {
             {dashboard.isFetching && <span className="ml-auto font-mono text-[10px] text-muted-foreground">Updating…</span>}
           </div>
 
-          <div className="grid gap-3 grid-cols-2 sm:grid-cols-1">
+          <div className="grid gap-3 grid-cols-1 md:grid-cols-2">
             <StaffPerformanceCards
               title="Staff performance"
               subtitle="Top performers by sales, orders and shifts"
@@ -579,7 +579,7 @@ export function StaffHubPage() {
               </Table>
             </div>
           ) : (
-          <div className="staff-print grid gap-3 grid-cols-2 sm:grid-cols-1">
+          <div className="staff-print grid gap-3 grid-cols-1 md:grid-cols-2">
             {staffRows.map((member) => (
               <PremiumRecordCard
                 key={member.id}
