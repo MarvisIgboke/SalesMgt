@@ -44,7 +44,7 @@ class StaffEodTest extends TestCase
             ->getJson('/api/v1/staff/eod?date='.now()->toDateString())
             ->assertOk()->json('data');
 
-        $this->assertSame('Personal End of Day Report', $doc['document_name']);
+        $this->assertSame('Sales Representative End of Day Report', $doc['document_name']);
         $this->assertSame($rep->name, $doc['staff_name']);
         $this->assertSame('Sales Representative', $doc['staff_position']);
         $this->assertSame(now()->toDateString(), $doc['report_date']);
@@ -103,6 +103,56 @@ class StaffEodTest extends TestCase
 
         $this->assertSame('finance', $doc['role_category']);
         $this->assertTrue(collect($doc['sections'])->contains(fn ($section) => $section['title'] === 'Finance Decisions'));
+    }
+
+    public function test_eod_sections_and_titles_follow_staff_role(): void
+    {
+        $admin = User::query()->where('email', 'owner@demo.local')->firstOrFail();
+        $headers = ['Accept' => 'application/json', 'X-Branch-Id' => '1'];
+
+        $matrix = [
+            'Sales Representative' => ['rep', 'Sales Representative End of Day Report', ['Shift & Sale Session Activity', 'Sales Handled', 'Cash & Tender Reconciliation', 'Customer Deposits & Sessions', 'Stock / Vault Requests', 'My Attendance', 'My Tasks / EOD Notes']],
+            'Store Manager' => ['manager', 'Store / Branch Manager End of Day Report', ['Shift & Sale Session Oversight', 'Branch Sales Summary', 'Cash & Vault Movements', 'Store Operations', 'Expenses & Income Submitted', 'Team Attendance & Leave']],
+            'Branch Manager' => ['manager', 'Store / Branch Manager End of Day Report', ['Shift & Sale Session Oversight', 'Branch Sales Summary']],
+            'Inventory Officer' => ['inventory', 'Inventory & Purchasing End of Day Report', ['Purchasing', 'Stock & Vault Activity', 'Store Operations', 'Expenses Submitted']],
+            'Purchase Officer' => ['inventory', 'Inventory & Purchasing End of Day Report', ['Purchasing', 'Stock & Vault Activity']],
+            'Finance Officer' => ['finance', 'Finance End of Day Report', ['Finance Decisions', 'Money Movements', 'Income & Expense Ledger', 'Payroll & Salary', 'Accounting & Reconciliation']],
+            'HR Officer' => ['hr', 'HR End of Day Report', ['Staff Roster Changes', 'Attendance & Time Plans', 'Leave', 'Payroll & Salary', 'Staff Documents & Engagement']],
+            'Auditor' => ['audit', 'Audit End of Day Report', ['Audit Findings Recorded', 'Review Coverage', 'Compliance Exceptions']],
+            'Financial Auditor' => ['audit', 'Audit End of Day Report', ['Audit Findings Recorded', 'Review Coverage']],
+            'Business Admin' => ['admin', 'Business Admin End of Day Report', ['Executive Overview', 'Branch & Rep Performance', 'Approvals & Decisions', 'Exceptions & Variances', 'System & Settings Changes']],
+            'Super Admin' => ['admin', 'Business Admin End of Day Report', ['Executive Overview', 'Branch & Rep Performance']],
+        ];
+
+        foreach ($matrix as $role => [$category, $title, $expected]) {
+            $user = User::create([
+                'name' => 'EOD '.$role,
+                'email' => 'eod-'.strtolower(str_replace(' ', '-', $role)).'@demo.local',
+                'password' => 'password',
+                'business_id' => $admin->business_id,
+                'branch_ids' => [1],
+                'is_active' => true,
+            ]);
+            $user->assignRole($role);
+
+            $doc = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+                ->getJson('/api/v1/staff/eod?user_id='.$user->id.'&date='.now()->toDateString())
+                ->assertOk()->json('data');
+
+            $this->assertSame($category, $doc['role_category'], $role);
+            $this->assertSame($title, $doc['document_name'], $role);
+            $titles = collect($doc['sections'])->pluck('title')->all();
+            foreach ($expected as $section) {
+                $this->assertContains($section, $titles, $role.' missing '.$section);
+            }
+            $this->assertSame('Activity Log', end($titles), $role.' must end with Activity Log');
+            if (! in_array($category, ['admin', 'audit', 'finance'], true)) {
+                $this->assertNotContains('Finance Decisions', $titles, $role);
+            }
+            if (! in_array($category, ['admin', 'audit', 'rep'], true)) {
+                $this->assertNotContains('Cash & Tender Reconciliation', $titles, $role);
+            }
+        }
     }
 
     /** @return array{0: User, 1: Branch, 2: array<string, string>} */

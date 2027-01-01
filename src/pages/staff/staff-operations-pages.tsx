@@ -4,6 +4,8 @@ import { Download, Eye, FileImage, FileSpreadsheet, FileText, FolderOpen, Image 
 import { Button } from '@/components/ui/button'
 import { CardActions } from '@/components/common/card-actions'
 import { Pagination } from '@/components/common/pagination'
+import { LoadingState } from '@/components/common/loading-state'
+import { EmptyState } from '@/components/common/empty-state'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -23,8 +25,9 @@ import { staffActivityApi } from '@/lib/api/endpoints/staff-activity'
 import { staffApi, type StaffDocument } from '@/lib/api/endpoints/staff'
 import { staffEodApi } from '@/lib/api/endpoints/staff-eod'
 import { downloadStaffEodImage, downloadStaffEodPdf } from '@/features/staff/staff-eod-document'
+import { StaffEodView } from '@/components/staff/staff-eod-view'
 import { ApiError } from '@/lib/api/errors'
-import { cn, formatCurrency, formatDate, formatDateTime, formatNumber } from '@/lib/utils'
+import { cn, formatCurrency, formatDateTime, formatNumber } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
 
 export function StaffSalesShiftsPage() {
@@ -612,17 +615,11 @@ export function StaffEodReportsPage() {
     queryFn: () => staffEodApi.get({ user_id: staffId ? Number(staffId) : undefined, date }),
   })
   const doc = eod.data?.data
-  const rows = doc ? Object.entries(doc).map(([key, value], idx) => ({
-    id: idx,
-    key,
-    label: key.replace(/_/g, ' ').toUpperCase(),
-    value: typeof value === 'number' ? formatCurrency(value) : typeof value === 'string' ? value : JSON.stringify(value),
-  })) : []
 
   return (
     <StaffPageShell
       title="EOD / Reports"
-      description="End-of-day staff reports with printable PDF and image exports."
+      description="Role-based end-of-day staff reports with printable PDF and image exports."
       ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
       actions={doc ? (
         <div className="flex gap-2">
@@ -631,32 +628,30 @@ export function StaffEodReportsPage() {
         </div>
       ) : undefined}
     >
-      {({ viewMode, setViewMode }) => (
+      {() => (
         <>
           <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-border/70 bg-surface-elevated p-4">
             <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Staff</span>
-              <select value={staffId} onChange={(e) => setStaffId(e.target.value)} className="h-9 w-56 rounded-lg border border-input bg-background px-2 text-xs">
+              <select value={staffId} onChange={(e) => setStaffId(e.target.value)} className="h-9 w-64 rounded-lg border border-input bg-background px-2 text-xs">
                 <option value="">My EOD</option>
-                {(staffList.data?.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                {(staffList.data?.data ?? []).map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}{s.position ? ` · ${s.position}` : ''}</option>
+                ))}
               </select>
             </div>
             <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Date</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-xs" /></div>
+            {doc && (
+              <div className="ml-auto flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted-foreground">
+                <Badge variant="outline">{doc.staff_position}</Badge>
+                <span>{doc.document_name}</span>
+                <span>· {doc.sections.length} sections</span>
+              </div>
+            )}
           </div>
 
-          <StaffDataPanel
-            title={`EOD Report · ${formatDate(date)}`}
-            subtitle="Report sections and figures"
-            rows={rows}
-            columns={[
-              { key: 'label', label: 'Section', render: (r) => <span className="font-mono text-xs font-semibold text-primary">{r.label}</span> },
-              { key: 'value', label: 'Value', render: (r) => r.value },
-            ]}
-            cardTitle={(r) => <span className="font-mono text-xs font-bold text-primary">{r.label}</span>}
-            cardMeta={(r) => <span className="font-mono text-sm font-bold">{r.value}</span>}
-            viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
-            loading={eod.isLoading}
-            emptyTitle="No EOD report for this date"
-          />
+          {eod.isLoading && <LoadingState rows={5} />}
+          {!eod.isLoading && doc && <StaffEodView document={doc} />}
+          {!eod.isLoading && !doc && <EmptyState title="No EOD report for this date" />}
         </>
       )}
     </StaffPageShell>

@@ -18,7 +18,7 @@ export interface StaffEodDocument {
   branch_name: string
   staff_name: string
   staff_position: string
-  role_category: 'rep' | 'manager' | 'finance' | 'other'
+  role_category: 'admin' | 'finance' | 'hr' | 'audit' | 'inventory' | 'manager' | 'rep' | 'other'
   report_date: string
   generated_at: string
   sections: StaffEodSection[]
