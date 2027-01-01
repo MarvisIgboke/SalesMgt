@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft, BadgeCheck, Bell, CalendarDays, ClipboardCheck,
-  FileText, MapPin, Shield, UserRound, Wallet,
+  Download, FileImage, MapPin, Printer, Shield, UserRound, Wallet,
 } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { LoadingState } from '@/components/common/loading-state'
@@ -11,19 +11,25 @@ import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { StatusBadge } from '@/components/common/status-badge'
 import { ViewSwitch } from '@/components/common/view-switch'
+import { CardActions } from '@/components/common/card-actions'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { StaffRibbonStats } from '@/features/staff/staff-ribbon-stats'
 import { StaffDataPanel } from '@/features/staff/staff-data-panel'
 import { StaffGpsClock } from '@/features/staff/staff-gps-clock'
+import { StaffEodView } from '@/components/staff/staff-eod-view'
+import { downloadStaffEodImage, downloadStaffEodPdf } from '@/features/staff/staff-eod-document'
 import { staffApi, type StaffEngagementItem } from '@/lib/api/endpoints/staff'
 import { hrApi, type HrPayrollLine } from '@/lib/api/endpoints/hr'
 import { salesApi, type SaleListItem } from '@/lib/api/endpoints/sales'
 import { shiftApi, saleSessionApi } from '@/lib/api/endpoints/shifts'
 import { notificationsApi } from '@/lib/api/endpoints/notifications'
 import { staffEodApi } from '@/lib/api/endpoints/staff-eod'
+import { useAuthStore } from '@/stores/auth'
+import { usePermissions } from '@/lib/use-permissions'
 import { formatCurrency, formatDate, formatDateTime, formatNumber, initials } from '@/lib/utils'
 import { businessApi } from '@/lib/api/endpoints/business'
 
@@ -33,19 +39,30 @@ export function StaffDetailsPage() {
   const { id } = useParams()
   const staffId = Number(id)
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
+  const currentUserId = useAuthStore((s) => s.session?.user.id)
+  const { can } = usePermissions()
+  const eodAllowed = currentUserId === staffId || can('staff_eod.view_all')
+  const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
-  const [eodDate, setEodDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [eodDate, setEodDate] = useState(() => localDate(new Date()))
   const enabled = Number.isFinite(staffId) && staffId > 0
+  const dateParams = { from: from || undefined, to: to || undefined }
+  const inRange = (value?: string | null) => {
+    if (!value) return !from && !to
+    const day = value.slice(0, 10)
+    return (!from || day >= from) && (!to || day <= to)
+  }
 
   const profile = useQuery({ queryKey: ['staff', staffId, 'detail'], queryFn: () => staffApi.get(staffId), enabled })
   const permissions = useQuery({ queryKey: ['staff', staffId, 'permissions'], queryFn: () => staffApi.staffPermissions(staffId), enabled })
   const hrEmployee = useQuery({ queryKey: ['hr', 'employee', staffId], queryFn: () => hrApi.employee(staffId), enabled })
-  const sales = useQuery({ queryKey: ['staff', staffId, 'sales'], queryFn: () => salesApi.list({ user_id: staffId, per_page: 100 }), enabled })
+  const sales = useQuery({ queryKey: ['staff', staffId, 'sales', from, to], queryFn: () => salesApi.list({ user_id: staffId, ...dateParams, per_page: 100 }), enabled, placeholderData: (prev) => prev })
   const shifts = useQuery({ queryKey: ['staff', staffId, 'shifts'], queryFn: () => shiftApi.history({ user_id: staffId, per_page: 100 }), enabled })
   const saleSessions = useQuery({ queryKey: ['staff', staffId, 'sale-sessions'], queryFn: () => saleSessionApi.list({ user_id: staffId, per_page: 100 }), enabled })
-  const attendance = useQuery({ queryKey: ['staff', staffId, 'attendance'], queryFn: () => hrApi.attendance({ user_id: staffId, per_page: 100 }), enabled })
-  const leave = useQuery({ queryKey: ['staff', staffId, 'leave'], queryFn: () => hrApi.leaveRequests({ user_id: staffId, per_page: 100 }), enabled })
+  const attendance = useQuery({ queryKey: ['staff', staffId, 'attendance', from, to], queryFn: () => hrApi.attendance({ user_id: staffId, ...dateParams, per_page: 100 }), enabled, placeholderData: (prev) => prev })
+  const leave = useQuery({ queryKey: ['staff', staffId, 'leave', from, to], queryFn: () => hrApi.leaveRequests({ user_id: staffId, ...dateParams, per_page: 100 }), enabled, placeholderData: (prev) => prev })
   const payrollRuns = useQuery({ queryKey: ['hr', 'payroll', 'runs'], queryFn: () => hrApi.payrollRuns({ per_page: 50 }), enabled })
   const tasks = useQuery({ queryKey: ['staff', 'engagement', 'tasks'], queryFn: () => staffApi.tasks(), enabled })
   const comments = useQuery({ queryKey: ['staff', 'engagement', 'comments'], queryFn: () => staffApi.comments(), enabled })
@@ -53,7 +70,12 @@ export function StaffDetailsPage() {
   const announcements = useQuery({ queryKey: ['staff', 'engagement', 'announcements'], queryFn: () => staffApi.announcements(), enabled })
   const notifications = useQuery({ queryKey: ['notifications', 'all'], queryFn: () => notificationsApi.list({ per_page: 100 }), enabled })
   const activity = useQuery({ queryKey: ['staff', staffId, 'activity'], queryFn: () => staffApi.activity({ user_id: staffId, per_page: 100 }), enabled })
-  const eod = useQuery({ queryKey: ['staff', staffId, 'eod', eodDate], queryFn: () => staffEodApi.get({ user_id: staffId, date: eodDate }), enabled })
+  const eod = useQuery({
+    queryKey: ['staff', staffId, 'eod', eodDate],
+    queryFn: () => staffEodApi.get({ user_id: staffId, date: eodDate }),
+    enabled: enabled && eodAllowed && Boolean(eodDate),
+    retry: false,
+  })
   const branches = useQuery({ queryKey: ['business', 'branches', 'gps'], queryFn: () => businessApi.listBranches({ per_page: 100 }), enabled })
 
   const runDetails = useQueries({
@@ -78,20 +100,30 @@ export function StaffDetailsPage() {
   const payrollLines = runDetails
     .flatMap((q) => (q.data?.data.lines ?? []))
     .filter((line) => line.user_id === staffId)
-    .map((line: HrPayrollLine) => ({
-      ...line,
-      month: (payrollRuns.data?.data ?? []).find((r) => r.id === line.run_id)?.month ?? '—',
-    }))
+    .map((line: HrPayrollLine) => {
+      const run = (payrollRuns.data?.data ?? []).find((r) => r.id === line.run_id)
+      return { ...line, month: run?.month ?? '—', run_date: run?.month ?? run?.created_at ?? null }
+    })
+    .filter((line) => inRange(line.run_date))
   const saleRows = (sales.data?.data ?? []).filter((row: SaleListItem) => APPROVED.includes(row.status))
-  const shiftRows = shifts.data?.data ?? []
-  const sessionRows = saleSessions.data?.data ?? []
-  const attendanceRows = attendance.data?.data ?? []
-  const leaveRows = leave.data?.data ?? []
-  const taskRows = (tasks.data?.data ?? []).filter((r: StaffEngagementItem) => r.staff_id === staffId || r.staff_name === member.name)
-  const commentRows = (comments.data?.data ?? []).filter((r: StaffEngagementItem) => r.staff_id === staffId || r.staff_name === member.name)
-  const queryRows = (queries.data?.data ?? []).filter((r: StaffEngagementItem) => r.staff_id === staffId || r.staff_name === member.name)
-  const notificationRows = (notifications.data?.data ?? []).filter((n) => !('user_id' in n) || (n as unknown as { user_id?: number }).user_id === staffId)
-  const activityRows = activity.data?.data ?? []
+  const shiftRows = (shifts.data?.data ?? []).filter((r) => inRange(r.opened_at))
+  const sessionRows = (saleSessions.data?.data ?? []).filter((r) => inRange(r.opened_at))
+  const attendanceRows = (attendance.data?.data ?? []).filter((r) => inRange(r.date))
+  const leaveRows = (leave.data?.data ?? []).filter((r) => inRange(r.created_at) || inRange(r.from_date))
+  const taskRows = (tasks.data?.data ?? []).filter((r: StaffEngagementItem) =>
+    (r.staff_id === staffId || r.staff_name === member.name) &&
+    (inRange(r.created_at) || inRange(r.due_date)),
+  )
+  const commentRows = (comments.data?.data ?? []).filter((r: StaffEngagementItem) =>
+    (r.staff_id === staffId || r.staff_name === member.name) && inRange(r.created_at),
+  )
+  const queryRows = (queries.data?.data ?? []).filter((r: StaffEngagementItem) =>
+    (r.staff_id === staffId || r.staff_name === member.name) && inRange(r.created_at),
+  )
+  const notificationRows = (notifications.data?.data ?? []).filter((n) =>
+    (!('user_id' in n) || (n as unknown as { user_id?: number }).user_id === staffId) && inRange(n.created_at),
+  )
+  const activityRows = (activity.data?.data ?? []).filter((r) => inRange(r.created_at))
   const perm = permissions.data?.data
 
   const ribbon = {
@@ -99,11 +131,6 @@ export function StaffDetailsPage() {
     shifts: shiftRows.length + sessionRows.length,
     hours: attendanceRows.reduce((s, r) => s + Number(r.hours ?? 0), 0),
     payroll: payrollLines.reduce((s, r) => s + Number(r.net ?? 0), 0),
-  }
-
-  const reload = () => {
-    void queryClient.invalidateQueries({ queryKey: ['staff'] })
-    void queryClient.invalidateQueries({ queryKey: ['hr'] })
   }
 
   return (
@@ -154,6 +181,22 @@ export function StaffDetailsPage() {
             </p>
           </div>
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-border/70 bg-card/90 p-4 shadow-card backdrop-blur">
+        <div className="grid gap-1">
+          <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">From</span>
+          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-40 text-xs" />
+        </div>
+        <div className="grid gap-1">
+          <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">To</span>
+          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-40 text-xs" />
+        </div>
+        <Button variant="outline" size="sm" className="h-9" onClick={() => { setFrom(localDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1))); setTo(localDate(new Date())) }}>This month</Button>
+        <Button variant="outline" size="sm" className="h-9" onClick={() => { setFrom(''); setTo('') }}>All dates</Button>
+        <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+          {from || to ? `${from || 'Start'} → ${to || 'Today'}` : 'All dates · filters sales, shifts, attendance, leave & activity'}
+        </span>
       </div>
 
       <StaffRibbonStats data={ribbon} loading={profile.isLoading} />
@@ -393,7 +436,7 @@ export function StaffDetailsPage() {
             <StaffDataPanel
               title="Company Announcements"
               subtitle="Latest broadcasts"
-              rows={announcements.data.data}
+              rows={announcements.data.data.filter((a) => inRange(a.created_at))}
               columns={[
                 { key: 'title', label: 'Title', render: (r) => r.title ?? '—' },
                 { key: 'audience', label: 'Audience', render: (r) => r.audience ?? '—' },
@@ -430,37 +473,44 @@ export function StaffDetailsPage() {
 
         {/* e) EOD Reports */}
         <TabsContent value="eod" className="mt-3 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/70 bg-surface-elevated p-4">
+          <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-border/70 bg-card/90 p-4 shadow-card backdrop-blur">
             <div>
               <h3 className="text-sm font-semibold">End of Day Report</h3>
-              <p className="mt-0.5 text-xs text-muted-foreground">Daily performance snapshot for {member.name}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">Role-based daily report for {member.name}</p>
             </div>
-            <div className="flex items-center gap-2">
-              <input type="date" value={eodDate} onChange={(e) => setEodDate(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-3 text-xs" />
-              <Button variant="outline" size="sm" onClick={() => reload()}>Refresh</Button>
+            <div className="ml-auto flex flex-wrap items-end gap-2">
+              <div className="grid gap-1">
+                <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Report date</span>
+                <Input type="date" value={eodDate} onChange={(e) => setEodDate(e.target.value)} className="h-9 w-44 text-xs" />
+              </div>
+              <Button variant="outline" size="sm" className="h-9" onClick={() => setEodDate(localDate(new Date()))}>Today</Button>
+              <Button variant="outline" size="sm" className="h-9" onClick={() => { const d = new Date(); d.setDate(d.getDate() - 1); setEodDate(localDate(d)) }}>Yesterday</Button>
+              {eod.data?.data && (
+                <CardActions iconOnly actions={[
+                  { label: 'Print', icon: <Printer className="h-3.5 w-3.5" />, onClick: () => window.print() },
+                  { label: 'PDF', icon: <Download className="h-3.5 w-3.5" />, onClick: () => downloadStaffEodPdf(eod.data!.data) },
+                  { label: 'Image', icon: <FileImage className="h-3.5 w-3.5" />, onClick: () => void downloadStaffEodImage(eod.data!.data) },
+                ]} />
+              )}
             </div>
           </div>
-          {eod.isLoading && <LoadingState rows={4} />}
-          {eod.data?.data ? (
-            <StaffDataPanel
-              title={`EOD · ${formatDate(eodDate)}`}
-              subtitle="Report sections and totals"
-              rows={Object.entries(eod.data.data).map(([key, value], idx) => ({
-                id: idx,
-                key,
-                value: typeof value === 'number' ? formatCurrency(value) : typeof value === 'string' ? value : JSON.stringify(value),
-              }))}
-              columns={[
-                { key: 'key', label: 'Field', render: (r) => <span className="font-mono text-xs uppercase">{r.key.replace(/_/g, ' ')}</span> },
-                { key: 'value', label: 'Value', render: (r) => r.value },
-              ]}
-              cardTitle={(r) => <span className="font-mono text-xs font-bold uppercase">{r.key.replace(/_/g, ' ')}</span>}
-              cardMeta={(r) => <span className="font-mono text-sm font-bold">{r.value}</span>}
-              viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
-            />
-          ) : !eod.isLoading ? (
-            <EmptyState title="No EOD report" description="No end-of-day report available for the selected date." icon={<FileText className="h-6 w-6" />} />
-          ) : null}
+          {!eodAllowed ? (
+            <EmptyState title="Not permitted" description="You do not have permission to view this staff member's EOD report." icon={<Shield className="h-6 w-6" />} />
+          ) : eod.isLoading ? (
+            <div className="space-y-4">
+              <div className="shimmer h-72 rounded-3xl border border-border/70 bg-card" />
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                {[0, 1, 2, 3].map((i) => <div key={i} className="shimmer h-24 rounded-2xl border border-border/70 bg-card" />)}
+              </div>
+              <div className="shimmer h-56 rounded-2xl border border-border/70 bg-card" />
+            </div>
+          ) : eod.isError ? (
+            <ErrorState error={eod.error} onRetry={() => eod.refetch()} />
+          ) : eod.data?.data ? (
+            <StaffEodView document={eod.data.data} />
+          ) : (
+            <EmptyState title="No EOD report" description="No end-of-day report available for the selected date." icon={<ClipboardCheck className="h-6 w-6" />} />
+          )}
         </TabsContent>
 
         {/* f) Staff Permissions */}

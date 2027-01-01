@@ -118,6 +118,7 @@ export interface HrLeaveRequest {
   approved_by_name?: string | null
   decided_at?: string | null
   decision_note?: string | null
+  created_at?: string | null
 }
 
 export interface HrPayrollSummary {
@@ -151,6 +152,7 @@ export interface HrPayrollRun {
   notes?: string | null
   staff_count: number
   lines?: HrPayrollLine[]
+  created_at?: string | null
 }
 
 export interface HrPayrollLine {
