@@ -477,23 +477,31 @@ export function StaffHubPage() {
             {dashboard.isFetching && <span className="ml-auto font-mono text-[10px] text-muted-foreground">Updating…</span>}
           </div>
 
-          <div className="grid gap-3 grid-cols-1 md:grid-cols-2">
-            <StaffPerformanceCards
-              title="Staff performance"
-              subtitle="Top performers by sales, orders and shifts"
-              rows={data.performance.slice(0, 10)}
-              viewMode={staffPerfView}
-              onViewModeChange={setStaffPerfView}
-              onOpenStaff={(id) => navigate(`/staff/${id}`)}
-            />
-            <DepartmentPerformanceCards
-              title="Department performance"
-              subtitle="Staff, items sold and sales by department"
-              rows={data.department_performance}
-              viewMode={deptPerfView}
-              onViewModeChange={setDeptPerfView}
-            />
-          </div>
+          <Tabs defaultValue="staff-performance">
+            <TabsList>
+              <TabsTrigger value="staff-performance">Staff performance</TabsTrigger>
+              <TabsTrigger value="department-performance">Department performance</TabsTrigger>
+            </TabsList>
+            <TabsContent value="staff-performance">
+              <StaffPerformanceCards
+                title="Staff performance"
+                subtitle="Top performers by sales, orders and shifts"
+                rows={data.performance.slice(0, 10)}
+                viewMode={staffPerfView}
+                onViewModeChange={setStaffPerfView}
+                onOpenStaff={(id) => navigate(`/staff/${id}`)}
+              />
+            </TabsContent>
+            <TabsContent value="department-performance">
+              <DepartmentPerformanceCards
+                title="Department performance"
+                subtitle="Staff, items sold and sales by department"
+                rows={data.department_performance}
+                viewMode={deptPerfView}
+                onViewModeChange={setDeptPerfView}
+              />
+            </TabsContent>
+          </Tabs>
         </>
       )}
 
