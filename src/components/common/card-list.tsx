@@ -17,7 +17,7 @@ export function CardList({
   className?: string
 }) {
   return (
-    <div className={cn('grid gap-3 sm:grid-cols-2 xl:grid-cols-3', className)}>
+    <div className={cn('grid gap-3 grid-cols-2 sm:grid-cols-1', className)}>
       {children}
     </div>
   )

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { ViewSwitch } from '@/components/common/view-switch'
-import { CardList, ListCard } from '@/components/common/card-list'
+import { PremiumRecordCard } from '@/features/staff/staff-record-cards'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { LoadingState } from '@/components/common/loading-state'
 import { EmptyState } from '@/components/common/empty-state'
@@ -68,9 +68,9 @@ export function StaffDataPanel<T extends { id?: number | string }>({
       )}
 
       {!loading && rows.length > 0 && viewMode === 'cards' && (
-        <CardList>
+        <div className="grid gap-3 grid-cols-2 sm:grid-cols-1">
           {rows.map((row, index) => (
-            <ListCard
+            <PremiumRecordCard
               key={String(row.id ?? index)}
               title={cardTitle(row)}
               subtitle={cardSubtitle?.(row)}
@@ -79,7 +79,7 @@ export function StaffDataPanel<T extends { id?: number | string }>({
               actions={cardActions?.(row)}
             />
           ))}
-        </CardList>
+        </div>
       )}
 
       {!loading && rows.length > 0 && viewMode === 'table' && (

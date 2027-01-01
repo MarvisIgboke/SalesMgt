@@ -30,13 +30,13 @@ import { ViewSwitch } from '@/components/common/view-switch'
 import { StaffHubRibbonStats } from '@/features/staff/staff-hub-ribbon'
 import { StaffDataPanel } from '@/features/staff/staff-data-panel'
 import { StaffPerformanceCards, DepartmentPerformanceCards } from '@/features/staff/staff-performance-cards'
+import { PremiumRecordCard } from '@/features/staff/staff-record-cards'
 import { EngagementDocumentPicker, EngagementDocumentList } from '@/features/staff/engagement-document-picker'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -477,7 +477,7 @@ export function StaffHubPage() {
             {dashboard.isFetching && <span className="ml-auto font-mono text-[10px] text-muted-foreground">Updating…</span>}
           </div>
 
-          <div className="grid gap-3 lg:grid-cols-2">
+          <div className="grid gap-3 grid-cols-2 sm:grid-cols-1">
             <StaffPerformanceCards
               title="Staff performance"
               subtitle="Top performers by sales, orders and shifts"
@@ -579,34 +579,32 @@ export function StaffHubPage() {
               </Table>
             </div>
           ) : (
-          <div className="staff-print grid gap-3 lg:grid-cols-2">
+          <div className="staff-print grid gap-3 grid-cols-2 sm:grid-cols-1">
             {staffRows.map((member) => (
-              <Card key={member.id}>
-                <CardContent className="space-y-3 pt-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <Avatar className="h-12 w-12">
-                        {member.avatar_url && <AvatarImage src={member.avatar_url} alt={member.name} />}
-                        <AvatarFallback className="text-xs font-bold">
-                          {member.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div className="min-w-0">
-                        <button type="button" onClick={() => navigate(`/staff/${member.id}`)} className="text-left font-semibold text-foreground hover:text-primary hover:underline">
-                          {member.name}
-                        </button>
-                        <p className="truncate text-xs text-muted-foreground">{member.email} · {member.roles.join(', ') || 'No role'}</p>
-                      </div>
-                    </div>
-                    <StatusBadge status={member.is_active ? 'active' : 'inactive'} />
-                  </div>
-                  <div className="grid grid-cols-4 gap-2 font-mono text-xs">
-                    <div><p className="text-[9px] uppercase text-muted-foreground">Passport</p><p>{member.avatar_url ? 'Uploaded' : '—'}</p></div>
-                    <div><p className="text-[9px] uppercase text-muted-foreground">Dept</p><p>{member.department ?? '—'}</p></div>
-                    <div><p className="text-[9px] uppercase text-muted-foreground">Sex</p><p>{member.sex ?? '—'}</p></div>
-                    <div><p className="text-[9px] uppercase text-muted-foreground">Phone</p><p>{member.phone ?? '—'}</p></div>
-                  </div>
-                  <div className="border-t border-border pt-3" />
+              <PremiumRecordCard
+                key={member.id}
+                avatar={
+                  <Avatar className="h-12 w-12">
+                    {member.avatar_url && <AvatarImage src={member.avatar_url} alt={member.name} />}
+                    <AvatarFallback className="text-xs font-bold">
+                      {member.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}
+                    </AvatarFallback>
+                  </Avatar>
+                }
+                title={
+                  <button type="button" onClick={() => navigate(`/staff/${member.id}`)} className="text-left font-semibold text-foreground hover:text-primary hover:underline">
+                    {member.name}
+                  </button>
+                }
+                subtitle={`${member.email} · ${member.roles.join(', ') || 'No role'}`}
+                meta={<StatusBadge status={member.is_active ? 'active' : 'inactive'} />}
+                fields={[
+                  { label: 'Passport', value: member.avatar_url ? 'Uploaded' : '—' },
+                  { label: 'Dept', value: member.department ?? '—' },
+                  { label: 'Sex', value: member.sex ?? '—' },
+                  { label: 'Phone', value: member.phone ?? '—' },
+                ]}
+                actions={
                   <CardActions actions={[
                     {
                       label: 'Sales / Shifts', icon: <Receipt className="h-3.5 w-3.5" />,
@@ -644,8 +642,8 @@ export function StaffHubPage() {
                       onClick: () => toggleStaff.mutate(member.id),
                     }] : []),
                   ] satisfies CardAction[]} />
-                </CardContent>
-              </Card>
+                }
+              />
             ))}
           </div>
           )}
