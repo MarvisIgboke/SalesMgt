@@ -21,6 +21,7 @@ import { StaffRibbonStats } from '@/features/staff/staff-ribbon-stats'
 import { StaffDataPanel } from '@/features/staff/staff-data-panel'
 import { StaffGpsClock } from '@/features/staff/staff-gps-clock'
 import { StaffEodView } from '@/components/staff/staff-eod-view'
+import { StaffPaymentsPanel } from '@/features/staff/staff-payments-panel'
 import { downloadStaffEodImage, downloadStaffEodPdf } from '@/features/staff/staff-eod-document'
 import { staffApi, type StaffEngagementItem } from '@/lib/api/endpoints/staff'
 import { hrApi, type HrPayrollLine } from '@/lib/api/endpoints/hr'
@@ -261,6 +262,15 @@ export function StaffDetailsPage() {
             cardActions={(r) => (<Button variant="ghost" size="sm" onClick={() => navigate(`/sales/history/${r.id}`)}>Open</Button>)}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={sales.isLoading}
+          />
+
+          <StaffPaymentsPanel
+            staffId={staffId}
+            staffName={member.name}
+            from={from}
+            to={to}
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
           />
 
           <StaffDataPanel

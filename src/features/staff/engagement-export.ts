@@ -3,25 +3,27 @@ import { useAppStore } from '@/stores/app'
 import type { StaffEngagementItem } from '@/lib/api/endpoints/staff'
 import { formatDateTime, formatNumber } from '@/lib/utils'
 
-export interface EngagementExportConfig {
+export interface ExportConfig<T> {
   title: string
   filename: string
   sheetName: string
   filters: Array<{ label: string; value: string }>
   stats: Array<{ label: string; value: number | string }>
   headers: string[]
-  rowValues: (row: StaffEngagementItem) => string[]
+  rowValues: (row: T) => string[]
 }
+
+export type EngagementExportConfig = ExportConfig<StaffEngagementItem>
 
 function businessName(): string {
   return useAppStore.getState().context?.business?.name ?? 'SalesMgt'
 }
 
-function filterLine(config: EngagementExportConfig): string {
+function filterLine<T>(config: ExportConfig<T>): string {
   return config.filters.map((f) => `${f.label}: ${f.value}`).join(' · ')
 }
 
-export function exportEngagementPdf(rows: StaffEngagementItem[], config: EngagementExportConfig): void {
+export function exportEngagementPdf<T>(rows: T[], config: ExportConfig<T>): void {
   const center = (text: string, width = 96) => text.padStart(Math.floor((width + text.length) / 2)).slice(0, width)
   const width = Math.max(96, config.headers.length * 16)
   const colWidth = Math.floor(width / config.headers.length)
@@ -46,7 +48,7 @@ export function exportEngagementPdf(rows: StaffEngagementItem[], config: Engagem
   downloadAccountingPdf(lines, config.filename)
 }
 
-export async function exportEngagementExcel(rows: StaffEngagementItem[], config: EngagementExportConfig): Promise<void> {
+export async function exportEngagementExcel<T>(rows: T[], config: ExportConfig<T>): Promise<void> {
   const XLSX = await import('xlsx')
   const records = rows.map((r) => Object.fromEntries(config.headers.map((h, i) => [h, config.rowValues(r)[i] ?? ''])))
   const workbook = XLSX.utils.book_new()
@@ -71,7 +73,7 @@ const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) =
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[c] ?? c)
 
-export function printEngagementReport(rows: StaffEngagementItem[], config: EngagementExportConfig): void {
+export function printEngagementReport<T>(rows: T[], config: ExportConfig<T>): void {
   const html = `
     <h1>${escape(businessName())}</h1>
     <h2>${escape(config.title)}</h2>

@@ -46,6 +46,11 @@ class Payment extends Model
         return $this->hasOne(SaleReceipt::class, 'payment_id');
     }
 
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
     public function allocations(): HasMany
     {
         return $this->hasMany(PaymentAllocation::class, 'payment_id');
