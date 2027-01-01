@@ -97,6 +97,9 @@ const SaleSessionPage = lazy(() =>
 const SaleSessionsPage = lazy(() =>
   import('@/pages/sales/sale-sessions-page').then((m) => ({ default: m.SaleSessionsPage })),
 )
+const VarianceReportPage = lazy(() =>
+  import('@/pages/sales/variance-report-page').then((m) => ({ default: m.VarianceReportPage })),
+)
 const ReportsPage = lazy(() =>
   import('@/pages/reports/reports-page').then((m) => ({ default: m.ReportsPage })),
 )
@@ -434,6 +437,22 @@ export const router = createBrowserRouter([
                 element: (
                   <Page variant="cards">
                     <SaleSessionsPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/sales/eod',
+                element: (
+                  <Page variant="cards">
+                    <StaffEodReportsPage />
+                  </Page>
+                ),
+              },
+              {
+                path: '/sales/variance-report',
+                element: (
+                  <Page variant="cards">
+                    <VarianceReportPage />
                   </Page>
                 ),
               },
@@ -795,12 +814,16 @@ export const router = createBrowserRouter([
                 ),
               },
               {
-                path: '/reports/performance',
+                path: '/sales/performance',
                 element: (
                   <Page variant="cards">
                     <PerformancePage />
                   </Page>
                 ),
+              },
+              {
+                path: '/reports/performance',
+                element: <Navigate to="/sales/performance" replace />,
               },
               {
                 path: '/stock/audits',
@@ -950,7 +973,7 @@ export const router = createBrowserRouter([
               { path: '/expenses', element: <Navigate to="/accounting/expenses" replace /> },
               { path: '/financial-audits', element: <Navigate to="/accounting/audits" replace /> },
               { path: '/audits', element: <Navigate to="/stock/audits" replace /> },
-              { path: '/performance', element: <Navigate to="/reports/performance" replace /> },
+              { path: '/performance', element: <Navigate to="/sales/performance" replace /> },
               { path: '/kpi-appendix', element: <Navigate to="/reports/kpi" replace /> },
               {
                 path: '*',

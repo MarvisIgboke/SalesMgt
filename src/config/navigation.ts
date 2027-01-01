@@ -71,6 +71,9 @@ export const navSections: NavSection[] = [
       { label: 'Sales History', path: '/sales/history', icon: ReceiptText, section: 'sales', permissions: ['sales.view'] },
       { label: 'Shifts', path: '/sales/shifts', icon: Clock4, section: 'sales', permissions: ['shifts.view', 'shifts.operate'] },
       { label: 'Sale Sessions', path: '/sales/sale-sessions', icon: Layers, section: 'sales', permissions: ['shifts.view', 'shifts.operate', 'sales.view'] },
+      { label: 'EOD / Reports', path: '/sales/eod', icon: ClipboardCheck, section: 'sales', permissions: ['staff_eod.view', 'staff.view', 'sales.view'] },
+      { label: 'Variance Report', path: '/sales/variance-report', icon: Scale, section: 'sales', permissions: ['shifts.view', 'sales.view', 'audit.view', 'reports.view'] },
+      { label: 'Performance Analysis', path: '/sales/performance', icon: BarChart3, section: 'sales', permissions: ['reports.view', 'dashboard.view', 'sales.view'] },
       { label: 'Product Profit Analysis', path: '/sales/profit-analysis', icon: TrendingUp, section: 'sales', permissions: ['sales.view', 'reports.view', 'accounting.view'] },
     ],
   },
@@ -151,7 +154,6 @@ export const navSections: NavSection[] = [
     title: 'Reports',
     items: [
       { label: 'Report Centre', path: '/reports/hub', icon: FileBarChart, section: 'reports', permissions: ['report.view'] },
-      { label: 'Performance Analysis', path: '/reports/performance', icon: BarChart3, section: 'reports', permissions: ['reports.view', 'dashboard.view'] },
       { label: 'Financial Report', path: '/reports/financial', icon: Landmark, section: 'reports', permissions: ['reports.view'] },
       { label: 'End of Day Report', path: '/reports/end-of-day', icon: FileText, section: 'reports', permissions: ['reports.view'] },
       { label: 'KPI Appendix', path: '/reports/kpi', icon: BookOpen, section: 'reports' },
