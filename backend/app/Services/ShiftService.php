@@ -328,6 +328,30 @@ class ShiftService
      * @param  Collection<int, Shift>  $shifts
      * @return array<int, array<string, mixed>>
      */
+    public function present(Shift $shift): array
+    {
+        return [
+            'id' => (int) $shift->id,
+            'reference' => $shift->reference,
+            'branch_id' => (int) $shift->branch_id,
+            'branch_name' => $shift->branch?->name ?? '',
+            'branch_code' => $shift->branch?->code ?? '',
+            'user_id' => (int) $shift->user_id,
+            'user_name' => $shift->user?->name ?? '',
+            'user_role' => $shift->user?->getRoleNames()->first() ?? 'Staff',
+            'closed_by_name' => $shift->closedBy?->name,
+            'assigned_user_ids' => $shift->assignedUserIds(),
+            'status' => $shift->status,
+            'opened_at' => $shift->opened_at?->toIso8601String() ?? $shift->created_at?->toIso8601String(),
+            'closed_at' => $shift->closed_at?->toIso8601String(),
+            'expected_cash' => (float) $shift->expected_cash,
+            'opening_cash' => (float) $shift->opening_cash,
+            'actual_cash' => $shift->actual_cash === null ? null : (float) $shift->actual_cash,
+            'variance' => $shift->variance === null ? null : (float) $shift->variance,
+            'notes' => $shift->notes,
+        ];
+    }
+
     public function summariesFor(Collection $shifts): array
     {
         if ($shifts->isEmpty()) {

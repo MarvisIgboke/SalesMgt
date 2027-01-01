@@ -1,0 +1,121 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Sale;
+use App\Models\SaleSession;
+use App\Models\Shift;
+use App\Services\SaleSessionService;
+use App\Services\SalesService;
+use App\Services\ShiftService;
+use App\Support\ApiResponse;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
+
+class StaffActivityController extends Controller
+{
+    private const APPROVED_SALES = ['completed', 'verified', 'partially_refunded'];
+
+    public function __construct(
+        private readonly SalesService $sales,
+        private readonly ShiftService $shifts,
+        private readonly SaleSessionService $sessions,
+    ) {
+    }
+
+    /** @return array{from: ?string, to: ?string, user_id: ?int} */
+    private function filters(Request $request): array
+    {
+        $data = $request->validate([
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
+            'user_id' => ['nullable', 'integer'],
+        ]);
+
+        return [
+            'from' => $data['from'] ?? null,
+            'to' => $data['to'] ?? null,
+            'user_id' => isset($data['user_id']) ? (int) $data['user_id'] : null,
+        ];
+    }
+
+    /** @param Builder<Sale> $query @param array{from: ?string, to: ?string, user_id: ?int} $filters */
+    private function saleScope(array $filters): Builder
+    {
+        return Sale::query()
+            ->whereIn('status', self::APPROVED_SALES)
+            ->when($filters['from'], fn ($q, $v) => $q->whereDate('created_at', '>=', $v))
+            ->when($filters['to'], fn ($q, $v) => $q->whereDate('created_at', '<=', $v))
+            ->when($filters['user_id'], fn ($q, $v) => $q->where('user_id', $v));
+    }
+
+    /** @param Builder<Shift> $query @param array{from: ?string, to: ?string, user_id: ?int} $filters */
+    private function shiftScope(array $filters): Builder
+    {
+        return Shift::query()
+            ->with(['branch', 'user', 'closedBy'])
+            ->when($filters['from'], fn ($q, $v) => $q->whereDate('opened_at', '>=', $v))
+            ->when($filters['to'], fn ($q, $v) => $q->whereDate('opened_at', '<=', $v))
+            ->when($filters['user_id'], fn ($q, $v) => $q->where(fn ($inner) => $inner->where('user_id', $v)->orWhereJsonContains('assigned_user_ids', $v)));
+    }
+
+    /** @param Builder<SaleSession> $query @param array{from: ?string, to: ?string, user_id: ?int} $filters */
+    private function sessionScope(array $filters): Builder
+    {
+        return SaleSession::query()
+            ->with(['shift', 'branch.business', 'user', 'closedBy', 'stockCounts'])
+            ->when($filters['from'], fn ($q, $v) => $q->whereDate('opened_at', '>=', $v))
+            ->when($filters['to'], fn ($q, $v) => $q->whereDate('opened_at', '<=', $v))
+            ->when($filters['user_id'], fn ($q, $v) => $q->where('user_id', $v));
+    }
+
+    public function sales(Request $request)
+    {
+        abort_unless($request->user()->canAny(['sales.view', 'staff.view']), 403);
+        $rows = $this->saleScope($this->filters($request))->orderByDesc('id')->get();
+
+        return ApiResponse::success($rows->map(fn (Sale $sale) => $this->sales->present($sale))->all());
+    }
+
+    public function shifts(Request $request)
+    {
+        abort_unless($request->user()->canAny(['shifts.view', 'shifts.operate', 'staff.view']), 403);
+        $rows = $this->shiftScope($this->filters($request))->orderByDesc('id')->get();
+        $summaries = $this->shifts->summariesFor($rows);
+
+        return ApiResponse::success(
+            $rows->map(fn (Shift $shift) => [...$this->shifts->present($shift), 'summary' => $summaries[(int) $shift->id] ?? null])->all()
+        );
+    }
+
+    public function sessions(Request $request)
+    {
+        abort_unless($request->user()->canAny(['sales.session', 'sales.view', 'shifts.view', 'shifts.operate', 'staff.view']), 403);
+        $rows = $this->sessionScope($this->filters($request))->orderByDesc('id')->get();
+
+        return ApiResponse::success($rows->map(fn (SaleSession $session) => $this->sessions->present($session))->all());
+    }
+
+    public function summary(Request $request)
+    {
+        $filters = $this->filters($request);
+        $user = $request->user();
+
+        $sales = $user->canAny(['sales.view', 'staff.view'])
+            ? $this->saleScope($filters)->get()
+            : collect();
+        $shifts = $user->canAny(['shifts.view', 'shifts.operate', 'staff.view'])
+            ? $this->shiftScope($filters)->get()
+            : collect();
+        $sessions = $user->canAny(['sales.session', 'sales.view', 'shifts.view', 'shifts.operate', 'staff.view'])
+            ? $this->sessionScope($filters)->get()
+            : collect();
+
+        return ApiResponse::success([
+            'total_sales_amount' => round((float) $sales->sum('total'), 2),
+            'total_sales_count' => $sales->count(),
+            'total_shifts' => $shifts->count(),
+            'total_sale_sessions' => $sessions->count(),
+        ]);
+    }
+}

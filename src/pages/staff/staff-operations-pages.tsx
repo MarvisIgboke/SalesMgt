@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
 import { Download, Eye, FileImage, FileSpreadsheet, FileText, FolderOpen, Image as ImageIcon, Plus, Printer, Search, Trash2, Users, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CardActions } from '@/components/common/card-actions'
@@ -13,10 +12,13 @@ import { StaffPageShell } from '@/features/staff/staff-page-shell'
 import { StaffDataPanel } from '@/features/staff/staff-data-panel'
 import { usePagedRows } from '@/features/staff/use-paged-rows'
 import { exportEngagementExcel, exportEngagementPdf, printEngagementReport, type EngagementExportConfig } from '@/features/staff/engagement-export'
+import { exportActivityExcel, exportActivityPdf, printActivityReport, type ActivityExportConfig } from '@/features/staff/staff-activity-export'
+import { StaffActivityDetailsModal, type ActivityKind } from '@/features/staff/staff-activity-details-modal'
 import { usePermissions } from '@/lib/use-permissions'
 import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
 import type { SaleListItem } from '@/lib/api/endpoints/sales'
-import { saleSessionApi } from '@/lib/api/endpoints/shifts'
+import type { SaleSessionSummary, Shift } from '@/lib/api/endpoints/shifts'
+import { staffActivityApi } from '@/lib/api/endpoints/staff-activity'
 import { staffApi, type StaffDocument } from '@/lib/api/endpoints/staff'
 import { staffEodApi } from '@/lib/api/endpoints/staff-eod'
 import { downloadStaffEodImage, downloadStaffEodPdf } from '@/features/staff/staff-eod-document'
@@ -24,83 +26,274 @@ import { ApiError } from '@/lib/api/errors'
 import { cn, formatCurrency, formatDate, formatDateTime, formatNumber } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
 
-const APPROVED = ['completed', 'verified', 'partially_refunded']
-
 export function StaffSalesShiftsPage() {
   const analytics = useStaffAnalytics()
-  const navigate = useNavigate()
-  const saleRows = (analytics.sales.data?.data ?? []).filter((r: SaleListItem) => APPROVED.includes(r.status))
-  const shiftRows = analytics.shifts.data?.data ?? []
-  const sessions = useQuery({ queryKey: ['staff-analytics', 'sale-sessions'], queryFn: () => saleSessionApi.list({ per_page: 100 }) })
-  const sessionRows = sessions.data?.data ?? []
+  const { can } = usePermissions()
+  const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [staffFilter, setStaffFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [search, setSearch] = useState('')
+  const [detail, setDetail] = useState<{ kind: ActivityKind; id: number } | null>(null)
 
+  const params = {
+    from: from || undefined,
+    to: to || undefined,
+    user_id: staffFilter ? Number(staffFilter) : undefined,
+  }
+  const members = useQuery({ queryKey: ['staff', 'directory'], queryFn: () => staffApi.list({ per_page: 100 }), enabled: can('staff.view') })
+  const sales = useQuery({
+    queryKey: ['staff', 'activity', 'sales', from, to, staffFilter],
+    queryFn: () => staffActivityApi.sales(params),
+    placeholderData: (prev) => prev,
+  })
+  const shifts = useQuery({
+    queryKey: ['staff', 'activity', 'shifts', from, to, staffFilter],
+    queryFn: () => staffActivityApi.shifts(params),
+    placeholderData: (prev) => prev,
+  })
+  const sessions = useQuery({
+    queryKey: ['staff', 'activity', 'sessions', from, to, staffFilter],
+    queryFn: () => staffActivityApi.sessions(params),
+    placeholderData: (prev) => prev,
+  })
+
+  const matchesSearch = (text: Array<string | null | undefined>) => {
+    const term = search.trim().toLowerCase()
+    if (!term) return true
+    return text.some((v) => (v ?? '').toLowerCase().includes(term))
+  }
+  const saleRows: SaleListItem[] = (sales.data?.data ?? []).filter((r) =>
+    matchesSearch([r.reference, r.sales_rep, r.customer_name, r.branch_name]),
+  )
+  const shiftRows: Shift[] = (shifts.data?.data ?? []).filter((r) =>
+    (!statusFilter || r.status === statusFilter) &&
+    matchesSearch([r.reference, r.user_name, r.branch_name]),
+  )
+  const sessionRows: SaleSessionSummary[] = (sessions.data?.data ?? []).filter((r) =>
+    (!statusFilter || r.status === statusFilter) &&
+    matchesSearch([r.reference, r.user_name, r.branch_name, r.shift_reference]),
+  )
+
+  const salePage = usePagedRows(saleRows)
+  const shiftPage = usePagedRows(shiftRows)
+  const sessionPage = usePagedRows(sessionRows)
+  const ribbon = [
+    { label: 'Total Sales Amount', value: formatCurrency(saleRows.reduce((s, r) => s + Number(r.total ?? 0), 0)), hint: 'Approved sales value', icon: FileText, tone: 'text-success' },
+    { label: 'Total Sales Count', value: formatNumber(saleRows.length), hint: 'Completed transactions', icon: FileSpreadsheet, tone: 'text-primary' },
+    { label: 'Total Shifts', value: formatNumber(shiftRows.length), hint: 'Opened staff shifts', icon: Users, tone: 'text-info' },
+    { label: 'Total Sale Sessions', value: formatNumber(sessionRows.length), hint: 'POS sale sessions', icon: FolderOpen, tone: 'text-warning' },
+  ]
+  const staffLabel = staffFilter ? (members.data?.data.find((m) => String(m.id) === staffFilter)?.name ?? 'Selected staff') : 'All staff'
+  const exportConfig: ActivityExportConfig = {
+    title: 'Staff Sales / Shifts',
+    filename: 'staff-sales-shifts',
+    filters: [
+      { label: 'From', value: from || 'Start' },
+      { label: 'To', value: to || 'Today' },
+      { label: 'Staff', value: staffLabel },
+      { label: 'Status', value: statusFilter || 'All' },
+      { label: 'Search', value: search.trim() || '—' },
+    ],
+    stats: ribbon.map((r) => ({ label: r.label, value: r.value })),
+    sections: [
+      {
+        title: 'Approved Sales',
+        headers: ['Reference', 'Staff', 'Customer', 'Branch', 'Date', 'Status', 'Total'],
+        rows: saleRows.map((r) => [
+          r.reference, r.sales_rep ?? '', r.customer_name ?? 'Walk-in', r.branch_name ?? '',
+          r.created_at ? formatDateTime(r.created_at) : '', r.status, formatCurrency(r.total),
+        ]),
+      },
+      {
+        title: 'Shifts',
+        headers: ['Reference', 'Opened by', 'Branch', 'Opened', 'Closed', 'Opening cash', 'Expected cash', 'Status'],
+        rows: shiftRows.map((r) => [
+          r.reference ?? '', r.user_name ?? '', r.branch_name ?? '',
+          r.opened_at ? formatDateTime(r.opened_at) : '', r.closed_at ? formatDateTime(r.closed_at) : '',
+          formatCurrency(Number(r.opening_cash ?? 0)), formatCurrency(Number(r.expected_cash ?? 0)), r.status,
+        ]),
+      },
+      {
+        title: 'Sale Sessions',
+        headers: ['Reference', 'Staff', 'Branch', 'Opened', 'Expected cash', 'Status'],
+        rows: sessionRows.map((r) => [
+          r.reference, r.user_name ?? '', r.branch_name ?? '',
+          r.opened_at ? formatDateTime(r.opened_at) : '', formatCurrency(Number(r.expected_cash ?? 0)), r.status,
+        ]),
+      },
+    ],
+  }
+  const reset = () => { setFrom(''); setTo(''); setStaffFilter(''); setStatusFilter(''); setSearch('') }
+  const refButton = (id: number, kind: ActivityKind, reference: string) => (
+    <button type="button" onClick={() => setDetail({ kind, id })} className="font-mono text-xs font-bold text-primary hover:underline">
+      {reference}
+    </button>
+  )
+  const detailsButton = (id: number, kind: ActivityKind) => (
+    <Button variant="ghost" size="sm" onClick={() => setDetail({ kind, id })}><Eye className="h-3.5 w-3.5" /> Details</Button>
+  )
   return (
+    <>
     <StaffPageShell
       title="Staff Sales / Shifts"
       description="Sales, shifts and POS sale sessions across the workforce."
       ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
+      ribbonOverride={
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          {ribbon.map((card) => (
+            <div key={card.label} className="rounded-2xl border border-border bg-surface-elevated p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{card.label}</span>
+                <card.icon className={cn('h-4 w-4', card.tone)} />
+              </div>
+              <p className={cn('mt-2 font-mono text-xl font-bold', card.tone)}>
+                {sales.isLoading || shifts.isLoading || sessions.isLoading ? '—' : card.value}
+              </p>
+              <p className="mt-1 font-mono text-[9px] text-muted-foreground">{card.hint}</p>
+            </div>
+          ))}
+        </div>
+      }
+      actions={
+        <CardActions iconOnly actions={[
+          { label: 'Print', icon: <Printer className="h-3.5 w-3.5" />, onClick: () => printActivityReport(exportConfig) },
+          { label: 'PDF', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => exportActivityPdf(exportConfig) },
+          { label: 'Excel', icon: <FileSpreadsheet className="h-3.5 w-3.5" />, onClick: () => void exportActivityExcel(exportConfig) },
+        ]} />
+      }
     >
       {({ viewMode, setViewMode }) => (
         <>
+          <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-border/70 bg-surface-elevated p-4">
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">From</span>
+              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-40 text-xs" />
+            </div>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">To</span>
+              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-40 text-xs" />
+            </div>
+            {can('staff.view') && (
+              <div className="grid min-w-44 flex-1 gap-1">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Staff</span>
+                <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-xs">
+                  <option value="">All staff</option>
+                  {(members.data?.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+              </div>
+            )}
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Status</span>
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-xs">
+                <option value="">All statuses</option>
+                <option value="open">Open</option>
+                <option value="closed">Closed</option>
+              </select>
+            </div>
+            <div className="grid min-w-44 flex-1 gap-1">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Search</span>
+              <div className="relative">
+                <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Reference, staff or branch" className="h-9 pl-8 text-xs" />
+              </div>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => { setFrom(localDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1))); setTo(localDate(new Date())) }}>This month</Button>
+            <Button variant="outline" size="sm" onClick={reset}>All dates</Button>
+          </div>
+
           <StaffDataPanel
-            title="Sales"
+            title="Approved Sales"
             subtitle={`${saleRows.length} approved sales · ${formatCurrency(saleRows.reduce((s, r) => s + Number(r.total ?? 0), 0))}`}
-            rows={saleRows}
+            rows={salePage.pagedRows}
             columns={[
-              { key: 'ref', label: 'Reference', render: (r) => <span className="font-mono text-xs font-bold text-primary">{r.reference}</span> },
+              { key: 'ref', label: 'Reference', render: (r) => refButton(r.id, 'sale', r.reference) },
               { key: 'staff', label: 'Staff', render: (r) => r.sales_rep ?? '—' },
-              { key: 'date', label: 'Date', render: (r) => formatDateTime(r.created_at) },
+              { key: 'customer', label: 'Customer', render: (r) => r.customer_name ?? 'Walk-in' },
+              { key: 'branch', label: 'Branch', render: (r) => r.branch_name ?? '—' },
+              { key: 'date', label: 'Date', render: (r) => r.created_at ? formatDateTime(r.created_at) : '—' },
               { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
-              { key: 'total', label: 'Total', align: 'right', render: (r) => formatCurrency(r.total) },
+              { key: 'total', label: 'Total', align: 'right', render: (r) => <span className="font-mono font-bold text-success">{formatCurrency(r.total)}</span> },
+              { key: 'actions', label: 'Actions', align: 'right', render: (r) => detailsButton(r.id, 'sale') },
             ]}
-            cardTitle={(r) => <span className="font-mono text-xs font-bold text-primary">{r.reference}</span>}
-            cardSubtitle={(r) => `${r.sales_rep ?? 'Staff'} · ${formatDateTime(r.created_at)}`}
+            cardTitle={(r) => refButton(r.id, 'sale', r.reference)}
+            cardSubtitle={(r) => `${r.sales_rep ?? 'Staff'} · ${r.created_at ? formatDateTime(r.created_at) : '—'}`}
             cardMeta={(r) => <span className="font-mono text-sm font-bold text-success">{formatCurrency(r.total)}</span>}
-            cardActions={(r) => <Button variant="ghost" size="sm" onClick={() => navigate(`/sales/history/${r.id}`)}>Open</Button>}
+            cardFields={(r) => [
+              { label: 'Customer', value: r.customer_name ?? 'Walk-in' },
+              { label: 'Branch', value: r.branch_name ?? '—' },
+              { label: 'Status', value: r.status },
+            ]}
+            cardActions={(r) => detailsButton(r.id, 'sale')}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
-            loading={analytics.sales.isLoading}
+            loading={sales.isLoading}
+            emptyTitle="No approved sales"
           />
+          <Pagination page={salePage.page} lastPage={salePage.lastPage} total={saleRows.length} totalLabel="sales" onPageChange={salePage.onPageChange} />
 
           <StaffDataPanel
             title="Shifts"
             subtitle={`${shiftRows.length} shifts`}
-            rows={shiftRows}
+            rows={shiftPage.pagedRows}
             columns={[
-              { key: 'ref', label: 'Reference', render: (r) => <span className="font-mono text-xs font-bold text-primary">{r.reference}</span> },
+              { key: 'ref', label: 'Reference', render: (r) => refButton(r.id, 'shift', r.reference ?? `#${r.id}`) },
               { key: 'staff', label: 'Opened by', render: (r) => r.user_name ?? '—' },
               { key: 'branch', label: 'Branch', render: (r) => r.branch_name ?? '—' },
-              { key: 'opened', label: 'Opened', render: (r) => formatDateTime(r.opened_at) },
+              { key: 'opened', label: 'Opened', render: (r) => r.opened_at ? formatDateTime(r.opened_at) : '—' },
+              { key: 'closed', label: 'Closed', render: (r) => r.closed_at ? formatDateTime(r.closed_at) : '—' },
+              { key: 'cash', label: 'Expected cash', align: 'right', render: (r) => formatCurrency(Number(r.expected_cash ?? 0)) },
               { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+              { key: 'actions', label: 'Actions', align: 'right', render: (r) => detailsButton(r.id, 'shift') },
             ]}
-            cardTitle={(r) => <span className="font-mono text-xs font-bold text-primary">{r.reference}</span>}
+            cardTitle={(r) => refButton(r.id, 'shift', r.reference ?? `#${r.id}`)}
             cardSubtitle={(r) => `${r.branch_name ?? 'Branch'} · ${r.user_name ?? 'Staff'}`}
             cardMeta={(r) => <StatusBadge status={r.status} />}
-            cardActions={(r) => <Button variant="ghost" size="sm" onClick={() => navigate(`/staff/shifts/${r.id}`)}>Open</Button>}
+            cardFields={(r) => [
+              { label: 'Opened', value: r.opened_at ? formatDateTime(r.opened_at) : '—' },
+              { label: 'Closed', value: r.closed_at ? formatDateTime(r.closed_at) : '—' },
+              { label: 'Expected cash', value: formatCurrency(Number(r.expected_cash ?? 0)) },
+            ]}
+            cardActions={(r) => detailsButton(r.id, 'shift')}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
-            loading={analytics.shifts.isLoading}
+            loading={shifts.isLoading}
+            emptyTitle="No shifts"
           />
+          <Pagination page={shiftPage.page} lastPage={shiftPage.lastPage} total={shiftRows.length} totalLabel="shifts" onPageChange={shiftPage.onPageChange} />
 
           <StaffDataPanel
             title="Sale Sessions"
             subtitle={`${sessionRows.length} POS sessions`}
-            rows={sessionRows}
+            rows={sessionPage.pagedRows}
             columns={[
-              { key: 'ref', label: 'Reference', render: (r) => <span className="font-mono text-xs font-bold text-primary">{r.reference}</span> },
+              { key: 'ref', label: 'Reference', render: (r) => refButton(r.id, 'session', r.reference) },
               { key: 'staff', label: 'Staff', render: (r) => r.user_name ?? '—' },
               { key: 'branch', label: 'Branch', render: (r) => r.branch_name ?? '—' },
-              { key: 'opened', label: 'Opened', render: (r) => formatDateTime(r.opened_at) },
+              { key: 'opened', label: 'Opened', render: (r) => r.opened_at ? formatDateTime(r.opened_at) : '—' },
               { key: 'cash', label: 'Expected cash', align: 'right', render: (r) => formatCurrency(Number(r.expected_cash ?? 0)) },
               { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+              { key: 'actions', label: 'Actions', align: 'right', render: (r) => detailsButton(r.id, 'session') },
             ]}
-            cardTitle={(r) => <span className="font-mono text-xs font-bold text-primary">{r.reference}</span>}
+            cardTitle={(r) => refButton(r.id, 'session', r.reference)}
             cardSubtitle={(r) => `${r.user_name ?? 'Staff'} · ${r.branch_name ?? 'Branch'}`}
             cardMeta={(r) => <span className="font-mono text-sm font-bold">{formatCurrency(Number(r.expected_cash ?? 0))}</span>}
+            cardFields={(r) => [
+              { label: 'Opened', value: r.opened_at ? formatDateTime(r.opened_at) : '—' },
+              { label: 'Closed', value: r.closed_at ? formatDateTime(r.closed_at) : '—' },
+              { label: 'Status', value: r.status },
+            ]}
+            cardActions={(r) => detailsButton(r.id, 'session')}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={sessions.isLoading}
+            emptyTitle="No POS sessions"
           />
+          <Pagination page={sessionPage.page} lastPage={sessionPage.lastPage} total={sessionRows.length} totalLabel="sessions" onPageChange={sessionPage.onPageChange} />
         </>
       )}
     </StaffPageShell>
+
+    <StaffActivityDetailsModal detail={detail} onClose={() => setDetail(null)} />
+    </>
   )
 }
 

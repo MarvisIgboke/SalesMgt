@@ -14,6 +14,7 @@ use App\Http\Controllers\CustomerVirtualLedgerController;
 use App\Http\Controllers\DebitCustomerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DepartmentController;
+use App\Http\Controllers\StaffActivityController;
 use App\Http\Controllers\StaffDashboardController;
 use App\Http\Controllers\StaffEngagementController;
 use App\Http\Controllers\StaffDocumentController;
@@ -214,6 +215,12 @@ Route::post('/staff/engagement/tasks/{task}/review', [StaffEngagementController:
 Route::get('/staff/engagement/comments', [StaffEngagementController::class, 'comments']);
 Route::post('/staff/engagement/comments', [StaffEngagementController::class, 'createComment']);
 Route::post('/staff/engagement/comments/{comment}/respond', [StaffEngagementController::class, 'respondComment'])->whereNumber('comment');
+
+// Staff sales / shifts activity.
+Route::get('/staff/activity/summary', [StaffActivityController::class, 'summary']);
+Route::get('/staff/activity/sales', [StaffActivityController::class, 'sales']);
+Route::get('/staff/activity/shifts', [StaffActivityController::class, 'shifts']);
+Route::get('/staff/activity/sessions', [StaffActivityController::class, 'sessions']);
 
 // Customers & credit ledger.
 Route::get('/customers', [CustomerController::class, 'index']);

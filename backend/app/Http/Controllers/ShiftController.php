@@ -460,26 +460,7 @@ class ShiftController extends Controller
 
     private function present(Shift $shift): array
     {
-        return [
-            'id' => $shift->id,
-            'reference' => $shift->reference,
-            'branch_id' => $shift->branch_id,
-            'branch_name' => $shift->branch?->name ?? '',
-            'branch_code' => $shift->branch?->code ?? '',
-            'user_id' => $shift->user_id,
-            'user_name' => $shift->user?->name ?? '',
-            'user_role' => $shift->user?->getRoleNames()->first() ?? 'Staff',
-            'closed_by_name' => $shift->closedBy?->name,
-            'assigned_user_ids' => $shift->assignedUserIds(),
-            'status' => $shift->status,
-            'opened_at' => $shift->opened_at?->toIso8601String() ?? $shift->created_at?->toIso8601String(),
-            'closed_at' => $shift->closed_at?->toIso8601String(),
-            'expected_cash' => (float) $shift->expected_cash,
-            'opening_cash' => (float) $shift->opening_cash,
-            'actual_cash' => $shift->actual_cash === null ? null : (float) $shift->actual_cash,
-            'variance' => $shift->variance === null ? null : (float) $shift->variance,
-            'notes' => $shift->notes,
-        ];
+        return $this->shifts->present($shift);
     }
 
     private function perPage(Request $request): int
