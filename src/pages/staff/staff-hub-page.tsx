@@ -6,8 +6,8 @@ import {
   Building2,
   ClipboardCheck,
   Eye,
+  FileSpreadsheet,
   FileText,
-  ImageIcon,
   MessageSquare,
   Plus,
   Printer,
@@ -55,11 +55,7 @@ import {
   type StaffMember,
 } from '@/lib/api/endpoints/staff'
 import { departmentsApi, type Department, type DepartmentInput } from '@/lib/api/endpoints/departments'
-import {
-  downloadAccountingImage,
-  downloadAccountingPdf,
-  staffListLines,
-} from '@/features/accounting/accounting-document'
+import { exportEngagementExcel, exportEngagementPdf, printEngagementReport, type ExportConfig } from '@/features/staff/engagement-export'
 import { usePermissions } from '@/lib/use-permissions'
 import { useAuthStore } from '@/stores/auth'
 import { toast } from '@/components/ui/sonner'
@@ -340,34 +336,49 @@ export function StaffHubPage() {
     })),
   ]
 
-  const activeExport = (() => {
+  const pageSize = 20
+  const deptLastPage = Math.max(1, Math.ceil(deptRows.length / pageSize))
+  const engagementLastPage = Math.max(1, Math.ceil(engagementItems.length / pageSize))
+  const taskLastPage = Math.max(1, Math.ceil(taskRows.length / pageSize))
+  const deptSafePage = Math.min(page, deptLastPage)
+  const engagementSafePage = Math.min(page, engagementLastPage)
+  const taskSafePage = Math.min(page, taskLastPage)
+  const deptPagedRows = deptRows.slice((deptSafePage - 1) * pageSize, deptSafePage * pageSize)
+  const engagementPagedRows = engagementItems.slice((engagementSafePage - 1) * pageSize, engagementSafePage * pageSize)
+  const taskPagedRows = taskRows.slice((taskSafePage - 1) * pageSize, taskSafePage * pageSize)
+
+  const exportTab = (() => {
     if (listTab === 'departments') {
       return {
-        name: 'staff-departments',
-        lines: ['DEPARTMENTS', ...deptRows.map((d) => `${d.name} (${d.code}) · staff ${d.staff_count ?? 0} · products ${d.products_count ?? 0}`)],
+        title: 'Departments',
+        filename: 'staff-departments',
+        sheetName: 'Departments',
         header: 'name,code,description,staff,products,status',
-        rows: deptRows.map((d) => [d.name, d.code, d.description ?? '', d.staff_count ?? 0, d.products_count ?? 0, d.is_active ? 'active' : 'inactive']),
+        rows: deptRows.map((d) => [d.name, d.code ?? '', d.description ?? '', String(d.staff_count ?? 0), String(d.products_count ?? 0), d.is_active ? 'active' : 'inactive']),
       }
     }
     if (listTab === 'engagement') {
       return {
-        name: 'staff-engagement',
-        lines: ['STAFF ENGAGEMENT', ...engagementItems.map((i) => `${i.kind} | ${i.title} | ${i.who} | ${i.body} | ${i.status}`)],
+        title: 'Staff Engagement',
+        filename: 'staff-engagement',
+        sheetName: 'Engagement',
         header: 'type,title,staff,body,status,date',
         rows: engagementItems.map((i) => [i.kind, i.title, i.who, i.body, i.status, i.date]),
       }
     }
     if (listTab === 'tasks') {
       return {
-        name: 'staff-tasks',
-        lines: ['STAFF TASKS', ...taskRows.map((t) => `${t.title} | ${t.staff_name ?? ''} | ${t.status ?? ''} | ${t.report ?? ''}`)],
+        title: 'Staff Tasks',
+        filename: 'staff-tasks',
+        sheetName: 'Tasks',
         header: 'title,staff,status,report,due,submitted',
         rows: taskRows.map((t) => [t.title ?? '', t.staff_name ?? '', t.status ?? '', t.report ?? '', t.due_date ?? '', t.submitted_at ?? '']),
       }
     }
     return {
-      name: 'staff-directory',
-      lines: staffListLines(staffRows),
+      title: 'Staff Directory',
+      filename: 'staff-directory',
+      sheetName: 'Staff',
       header: 'name,email,phone,sex,roles,department,status',
       rows: staffRows.map((member) => [
         member.name, member.email, member.phone ?? '', member.sex ?? '',
@@ -375,33 +386,15 @@ export function StaffHubPage() {
       ]),
     }
   })()
-
-  const exportPdf = () => downloadAccountingPdf(activeExport.lines, activeExport.name)
-  const exportImage = async () => {
-    try { await downloadAccountingImage(activeExport.lines, activeExport.name); toast.success('Image downloaded') }
-    catch { toast.error('Could not export image') }
-  }
-  const exportCsv = () => {
-    const csv = [activeExport.header, ...activeExport.rows.map((row) =>
-      row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(','),
-    )].join('\n')
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `${activeExport.name}.csv`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    URL.revokeObjectURL(url)
-  }
-  const printList = () => {
-    const style = document.createElement('style')
-    style.id = 'staff-print-style'
-    style.innerHTML = `@media print { body * { visibility: hidden !important; } .staff-print, .staff-print * { visibility: visible !important; } .staff-print { position: absolute !important; left: 0; top: 0; width: 100%; } @page { margin: 12mm; } }`
-    document.head.appendChild(style)
-    window.print()
-    window.setTimeout(() => document.getElementById('staff-print-style')?.remove(), 1000)
+  const exportRows: string[][] = exportTab.rows
+  const exportConfig: ExportConfig<string[]> = {
+    title: exportTab.title,
+    filename: exportTab.filename,
+    sheetName: exportTab.sheetName,
+    filters: [],
+    stats: [{ label: 'Total records', value: exportRows.length }],
+    headers: exportTab.header.split(','),
+    rowValues: (row) => row,
   }
 
   const drawerTitle = (() => {
@@ -512,14 +505,15 @@ export function StaffHubPage() {
         </span>
         <div className="flex flex-wrap items-center gap-2">
           <ViewSwitch value={viewMode} onChange={setViewMode} />
-          <Button variant="outline" size="sm" onClick={printList}><Printer className="h-4 w-4" /> Print</Button>
-          <Button variant="outline" size="sm" onClick={exportPdf}><FileText className="h-4 w-4" /> PDF</Button>
-          <Button variant="outline" size="sm" onClick={() => void exportImage()}><ImageIcon className="h-4 w-4" /> Image</Button>
-          <Button variant="outline" size="sm" onClick={exportCsv}><Receipt className="h-4 w-4" /> CSV</Button>
+          <CardActions iconOnly actions={[
+            { label: 'Print', icon: <Printer className="h-3.5 w-3.5" />, onClick: () => printEngagementReport(exportRows, exportConfig) },
+            { label: 'PDF', icon: <FileText className="h-3.5 w-3.5" />, onClick: () => exportEngagementPdf(exportRows, exportConfig) },
+            { label: 'Excel', icon: <FileSpreadsheet className="h-3.5 w-3.5" />, onClick: () => void exportEngagementExcel(exportRows, exportConfig) },
+          ]} />
         </div>
       </div>
 
-      <Tabs value={listTab} onValueChange={(value) => setListTab(value as typeof listTab)}>
+      <Tabs value={listTab} onValueChange={(value) => { setListTab(value as typeof listTab); setPage(1) }}>
         <TabsList>
           <TabsTrigger value="staff">Staff list</TabsTrigger>
           <TabsTrigger value="departments">Departments</TabsTrigger>
@@ -663,7 +657,7 @@ export function StaffHubPage() {
           <StaffDataPanel
             title="Departments"
             subtitle={`${deptRows.length} departments · staff and product counts`}
-            rows={deptRows}
+            rows={deptPagedRows}
             columns={[
               { key: 'name', label: 'Department', render: (d) => <span className="font-semibold">{d.name}</span> },
               { key: 'code', label: 'Code', render: (d) => d.code || '—' },
@@ -709,6 +703,7 @@ export function StaffHubPage() {
               <Button size="sm" onClick={() => { setDeptForm(EMPTY_DEPT); setDeptOpen(true) }}><Plus className="h-4 w-4" /> New department</Button>
             ) : undefined}
           />
+          <Pagination page={deptSafePage} lastPage={deptLastPage} total={deptRows.length} totalLabel="departments" onPageChange={setPage} />
           </div>
         </TabsContent>
 
@@ -717,7 +712,7 @@ export function StaffHubPage() {
           <StaffDataPanel
             title="Engagement"
             subtitle="Announcements, queries, tasks and staff feedback"
-            rows={engagementItems}
+            rows={engagementPagedRows}
             columns={[
               { key: 'kind', label: 'Type', render: (i) => <Badge variant="outline">{i.kind}</Badge> },
               { key: 'title', label: 'Title', render: (i) => i.taskId != null ? (
@@ -749,6 +744,7 @@ export function StaffHubPage() {
             emptyDescription="Create an announcement, query, task or comment to see it here."
             headerExtra={<Button size="sm" onClick={() => setEngagementOpen(true)}><Plus className="h-4 w-4" /> New</Button>}
           />
+          <Pagination page={engagementSafePage} lastPage={engagementLastPage} total={engagementItems.length} totalLabel="engagement" onPageChange={setPage} />
           </div>
         </TabsContent>
 
@@ -757,7 +753,7 @@ export function StaffHubPage() {
             <StaffDataPanel
               title="Staff Tasks"
               subtitle="Select a task to view its report, evidence and review status"
-              rows={taskRows}
+              rows={taskPagedRows}
               columns={[
                 { key: 'title', label: 'Task', render: (t) => (
                   <button type="button" onClick={() => openTaskDetails(t.id)} className="text-left font-semibold text-primary hover:underline">
@@ -795,6 +791,7 @@ export function StaffHubPage() {
                 </Button>
               ) : undefined}
             />
+            <Pagination page={taskSafePage} lastPage={taskLastPage} total={taskRows.length} totalLabel="tasks" onPageChange={setPage} />
           </div>
         </TabsContent>
       </Tabs>
