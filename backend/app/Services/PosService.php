@@ -566,7 +566,7 @@ class PosService
     /**
      * @return array{status: string, sale: ?Sale, message: ?string}
      */
-    public function charge(PosCart $cart, array $input, User $user, ?string $clientRequestId): array
+    public function charge(PosCart $cart, array $input, User $user, ?string $clientRequestId, bool $forceFinalize = false, array $context = []): array
     {
         $items = $cart->items ?? [];
         if ($items === []) {
@@ -650,7 +650,7 @@ class PosService
         // A POS sale may only be taken while a shift is open at the branch, unless
         // shifts are disabled for that branch (branch override, else business default).
         $shiftsEnabled = $this->shifts->enabled($branchId);
-        $shift = $this->shifts->currentForBranch($branchId);
+        $shift = $context['shift'] ?? $this->shifts->currentForBranch($branchId);
 
         if ($shiftsEnabled && $shift === null) {
             throw new ApiException('NO_OPEN_SHIFT', 'Open a shift before taking payments.', 422);
@@ -659,7 +659,7 @@ class PosService
         // A sale must be open before a payment is taken. This applies to every
         // operator, including store managers, so a POS sale always belongs to an
         // open shift and an open sale.
-        $session = $branchId === null ? null : $this->saleSessions->currentForUser($user->id, $branchId);
+        $session = $context['session'] ?? ($branchId === null ? null : $this->saleSessions->currentForUser($user->id, $branchId));
         $requireSession = $shift !== null
             && BusinessSetting::bool(ShiftService::SETTING_REQUIRE_SALE_SESSION, true, null);
 
@@ -673,7 +673,7 @@ class PosService
 
         $creditLimitExceeded = false;
 
-        if ($method === 'credit') {
+        if ($method === 'credit' && ! $forceFinalize) {
             if (! $user->can('sales.credit')) {
                 throw new ApiException('forbidden', 'You do not have permission to make credit sales.', 403);
             }
@@ -689,7 +689,7 @@ class PosService
         // Full gate: nothing is finalized until finance approves. Verification-only
         // mode settles ordinary sales immediately but still records a finance
         // verification request; credit over the limit is always gated.
-        $deferFinalization = FinanceApprovalService::isFullGate() || $creditLimitExceeded;
+        $deferFinalization = ! $forceFinalize && (FinanceApprovalService::isFullGate() || $creditLimitExceeded);
         $approvalKind = $method === 'credit'
             ? FinanceApprovalService::CREDIT_SALE
             : ((float) $cart->discount_total > 0

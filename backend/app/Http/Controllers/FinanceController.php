@@ -90,6 +90,7 @@ class FinanceController extends Controller
         $data = $request->validate([
             'decision' => ['required', 'in:approved,rejected'],
             'notes' => ['nullable', 'string', 'max:255'],
+            'payment_method' => ['nullable', 'in:'.implode(',', \App\Services\PosInvoiceService::PAYMENT_METHODS)],
         ]);
 
         if ($data['decision'] === 'approved') {
@@ -99,6 +100,11 @@ class FinanceController extends Controller
         }
 
         $record = FinanceApproval::query()->findOrFail($approval);
+        if ($record->subject_type === 'pos_invoice' && isset($data['payment_method'])) {
+            $record->forceFill([
+                'new_values' => array_merge($record->new_values ?? [], ['payment_method' => $data['payment_method']]),
+            ])->save();
+        }
         $decided = $this->finance->decide($record, $data['decision'], $request->user(), $data['notes'] ?? null);
 
         return ApiResponse::success($this->presentRequest($decided), 'Decision recorded.');
@@ -188,6 +194,21 @@ class FinanceController extends Controller
                         'status' => $refund->status,
                         'sale_reference' => $refund->sale?->reference,
                         'customer' => $refund->customer?->name ?? $refund->sale?->customer?->name,
+                    ];
+                }
+                break;
+            case 'pos_invoice':
+                $invoice = \App\Models\PosInvoice::query()->with(['customer', 'branch'])->find($approval->subject_id);
+                if ($invoice !== null) {
+                    $data['subject'] = [
+                        'reference' => $invoice->reference,
+                        'description' => 'POS invoice awaiting finance payment confirmation',
+                        'total' => (float) $invoice->total,
+                        'status' => $invoice->status,
+                        'customer' => $invoice->customer?->name,
+                        'branch' => $invoice->branch?->name,
+                        'invoice_id' => (int) $invoice->id,
+                        'items_count' => (int) $invoice->items()->count(),
                     ];
                 }
                 break;

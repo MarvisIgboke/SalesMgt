@@ -1,16 +1,30 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Building2, CheckCircle2, Clock4, Gem, Plus, ShieldAlert } from 'lucide-react'
+import {
+  Ban,
+  Building2,
+  CheckCircle2,
+  Clock4,
+  Gem,
+  Mail,
+  MapPin,
+  Phone,
+  Plus,
+  Search,
+  ShieldAlert,
+} from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { LoadingState } from '@/components/common/loading-state'
 import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { StatusBadge } from '@/components/common/status-badge'
-import { StatCard } from '@/components/common/stat-card'
 import { Pagination } from '@/components/common/pagination'
+import { ViewSwitch } from '@/components/common/view-switch'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Card, CardContent } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -32,11 +46,42 @@ import {
   type Business,
 } from '@/lib/api/endpoints/business'
 import { useAuthStore } from '@/stores/auth'
-import { formatDate, formatNumber } from '@/lib/utils'
+import { cn, formatDate, formatNumber } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
 
 const PER_PAGE = 15
+
+function StatTile({
+  label,
+  value,
+  icon: Icon,
+  tone,
+  glow,
+  hint,
+}: {
+  label: string
+  value: string
+  icon: typeof Building2
+  tone: string
+  glow: string
+  hint?: string
+}) {
+  return (
+    <div className="group relative overflow-hidden rounded-2xl border border-border/70 bg-gradient-to-b from-surface-elevated to-background p-4 shadow-[0_10px_30px_-24px_rgba(0,0,0,0.45)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_40px_-28px_rgba(0,0,0,0.55)]">
+      <div className={cn('pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full bg-gradient-to-br to-transparent blur-2xl', glow)} />
+      <div className="relative flex items-center justify-between gap-2">
+        <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{label}</span>
+        <span className={cn('flex h-9 w-9 items-center justify-center rounded-xl border border-border/60 bg-background/80 shadow-sm', tone)}><Icon className="h-4 w-4" /></span>
+      </div>
+      <p className={cn('relative mt-3 font-mono text-2xl font-bold tracking-tight', tone)}>{value}</p>
+      {hint ? <p className="relative mt-1 text-[10px] text-muted-foreground">{hint}</p> : null}
+    </div>
+  )
+}
+
+const CardSurface = 'group rounded-2xl border border-border/70 bg-gradient-to-b from-card to-surface-elevated/40 p-4 shadow-[0_12px_30px_-24px_rgba(0,0,0,0.45)] transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/20 hover:shadow-[0_20px_40px_-28px_rgba(0,0,0,0.55)]'
+const TableSurface = 'overflow-x-auto rounded-2xl border border-border/70 bg-card/90 shadow-[0_10px_30px_-24px_rgba(0,0,0,0.45)]'
 
 export function BusinessesPage() {
   const queryClient = useQueryClient()
@@ -44,6 +89,9 @@ export function BusinessesPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [assigning, setAssigning] = useState<Business | null>(null)
   const [page, setPage] = useState(1)
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
 
   const businesses = useQuery({
     queryKey: ['businesses'],
@@ -65,15 +113,24 @@ export function BusinessesPage() {
     )
   }
 
-  const rows = businesses.data?.data ?? []
+  const allRows = businesses.data?.data ?? []
+  const rows = useMemo(() => {
+    const needle = search.trim().toLowerCase()
+    return allRows.filter((b) => {
+      if (statusFilter !== 'all' && b.subscription.status !== statusFilter) return false
+      if (needle) {
+        const hay = `${b.name} ${b.slug ?? ''} ${b.email ?? ''} ${b.phone ?? ''} ${b.subscription.plan}`.toLowerCase()
+        if (!hay.includes(needle)) return false
+      }
+      return true
+    })
+  }, [allRows, search, statusFilter])
 
   const stats = {
-    total: rows.length,
-    active: rows.filter((b) => b.subscription.status === 'active').length,
-    trial: rows.filter((b) => b.subscription.status === 'trial').length,
-    suspended: rows.filter((b) =>
-      ['suspended', 'expired'].includes(b.subscription.status),
-    ).length,
+    total: allRows.length,
+    active: allRows.filter((b) => b.subscription.status === 'active').length,
+    trial: allRows.filter((b) => b.subscription.status === 'trial').length,
+    suspended: allRows.filter((b) => ['suspended', 'expired'].includes(b.subscription.status)).length,
   }
 
   const lastPage = Math.max(1, Math.ceil(rows.length / PER_PAGE))
@@ -83,106 +140,169 @@ export function BusinessesPage() {
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['businesses'] })
 
   return (
-    <div className="animate-fade-in">
-      <PageHeader
-        title="Businesses"
-        description="Register new businesses and manage their subscription plan."
-      >
-        <Button size="sm" onClick={() => setCreateOpen(true)}>
-          <Plus className="h-4 w-4" />
-          New business
-        </Button>
-      </PageHeader>
+    <div className="animate-fade-in space-y-5">
+      <div className="relative overflow-hidden rounded-3xl border border-border/70 bg-gradient-to-br from-surface-elevated via-background to-surface-sunken/40 p-5 shadow-[0_20px_60px_-35px_rgba(0,0,0,0.45)] sm:p-6">
+        <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-primary/10 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-10 left-1/3 h-32 w-32 rounded-full bg-success/10 blur-3xl" />
+        <div className="relative">
+          <PageHeader
+            title="Businesses"
+            description="Platform tenant directory — register businesses and manage subscription plans."
+            className="mb-0"
+          >
+            <Button size="sm" onClick={() => setCreateOpen(true)}>
+              <Plus className="h-4 w-4" /> New business
+            </Button>
+          </PageHeader>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Total Businesses"
-          value={formatNumber(stats.total)}
-          icon={<Building2 className="h-4 w-4" />}
-          loading={businesses.isLoading}
-        />
-        <StatCard
-          label="Active"
-          value={formatNumber(stats.active)}
-          icon={<CheckCircle2 className="h-4 w-4" />}
-          loading={businesses.isLoading}
-        />
-        <StatCard
-          label="On Trial"
-          value={formatNumber(stats.trial)}
-          icon={<Clock4 className="h-4 w-4" />}
-          loading={businesses.isLoading}
-        />
-        <StatCard
-          label="Suspended / Expired"
-          value={formatNumber(stats.suspended)}
-          icon={<Ban className="h-4 w-4" />}
-          loading={businesses.isLoading}
-        />
+          <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatTile label="Total Businesses" value={formatNumber(stats.total)} icon={Building2} tone="text-primary" glow="from-primary/20" hint="Registered tenants" />
+            <StatTile label="Active" value={formatNumber(stats.active)} icon={CheckCircle2} tone="text-success" glow="from-success/20" hint="Live subscriptions" />
+            <StatTile label="On Trial" value={formatNumber(stats.trial)} icon={Clock4} tone="text-warning" glow="from-warning/20" hint="Trial period" />
+            <StatTile label="Suspended / Expired" value={formatNumber(stats.suspended)} icon={Ban} tone="text-destructive" glow="from-destructive/20" hint="Require attention" />
+          </div>
+        </div>
       </div>
 
-      {businesses.isLoading && <LoadingState variant="table" rows={6} />}
-      {businesses.isError && (
-        <ErrorState error={businesses.error} onRetry={() => businesses.refetch()} />
-      )}
+      <Card className="border-border/70 bg-gradient-to-b from-surface-elevated to-background shadow-[0_10px_30px_-24px_rgba(0,0,0,0.45)]">
+        <CardContent className="p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+                  placeholder="Search name, slug, email, plan..."
+                  className="h-9 w-[260px] pl-9"
+                  aria-label="Search businesses"
+                />
+              </div>
+              <select
+                value={statusFilter}
+                onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
+                className="h-9 rounded-xl border border-input-border bg-surface-elevated px-3 text-sm text-foreground"
+                aria-label="Subscription status"
+              >
+                <option value="all">All statuses</option>
+                <option value="active">Active</option>
+                <option value="trial">Trial</option>
+                <option value="suspended">Suspended</option>
+                <option value="expired">Expired</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">{formatNumber(rows.length)} tenant{rows.length === 1 ? '' : 's'}</span>
+              <ViewSwitch value={viewMode} onChange={setViewMode} />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
-      {!businesses.isLoading && !businesses.isError && rows.length === 0 && (
+      {businesses.isLoading && <LoadingState variant="table" rows={6} />}
+      {businesses.isError && <ErrorState error={businesses.error} onRetry={() => businesses.refetch()} />}
+
+      {!businesses.isLoading && !businesses.isError && pageRows.length === 0 && (
         <EmptyState
-          title="No businesses yet"
-          description="Register your first business to get started."
-          icon={<Building2 className="h-6 w-6" />}
-          action={
-            <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
-              New business
-            </Button>
-          }
+          title={allRows.length === 0 ? 'No businesses yet' : 'No matching businesses'}
+          description={allRows.length === 0 ? 'Register your first business to get started.' : 'Try adjusting your search or status filter.'}
+          icon={allRows.length === 0 ? <Building2 className="h-6 w-6" /> : <Search className="h-6 w-6" />}
+          action={allRows.length === 0 ? (
+            <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>New business</Button>
+          ) : undefined}
         />
       )}
 
-      {pageRows.length > 0 && (
-        <div className="space-y-3">
+      {!businesses.isLoading && !businesses.isError && pageRows.length > 0 && viewMode === 'cards' && (
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {pageRows.map((business) => (
-            <div
-              key={business.id}
-              className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 transition-colors hover:border-primary/40 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="flex min-w-0 items-center gap-4">
-                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-                  <Building2 className="h-5 w-5" />
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-foreground">{business.name}</p>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-muted-foreground">
-                    <span>{business.slug}</span>
-                    {business.email && <span>{business.email}</span>}
-                    {business.phone && <span>{business.phone}</span>}
+            <div key={business.id} className={CardSurface}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-primary/15 bg-primary/10 text-primary">
+                    <Building2 className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-foreground">{business.name}</p>
+                    <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">/{business.slug}</p>
                   </div>
+                </div>
+                <StatusBadge status={business.subscription.status} label={business.subscription.status} />
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-xl border border-border/60 bg-surface-sunken/50 px-3 py-2">
+                  <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Plan</p>
+                  <p className="mt-1 truncate font-semibold text-foreground">{business.subscription.plan}</p>
+                </div>
+                <div className="rounded-xl border border-border/60 bg-surface-sunken/50 px-3 py-2">
+                  <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Currency</p>
+                  <p className="mt-1 font-mono font-semibold text-foreground">{business.currency}</p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3 sm:justify-end">
-                <div className="flex flex-col gap-1 sm:items-end">
-                  <span className="text-sm font-medium text-foreground">
-                    {business.subscription.plan}
-                  </span>
-                  <StatusBadge
-                    status={business.subscription.status}
-                    label={business.subscription.status}
-                  />
-                </div>
-                <span className="hidden items-center gap-1 rounded-lg bg-surface-sunken px-2 py-1 font-mono text-[11px] text-muted-foreground lg:inline-flex">
-                  {business.currency}
-                  {business.subscription.expiry_date && (
-                    <span>· {formatDate(business.subscription.expiry_date)}</span>
-                  )}
+              <div className="mt-3 space-y-1.5 text-[11px] text-muted-foreground">
+                {business.email && <p className="flex items-center gap-1.5 truncate"><Mail className="h-3 w-3 shrink-0" /> {business.email}</p>}
+                {business.phone && <p className="flex items-center gap-1.5 truncate"><Phone className="h-3 w-3 shrink-0" /> {business.phone}</p>}
+                {business.address && <p className="flex items-center gap-1.5 truncate"><MapPin className="h-3 w-3 shrink-0" /> {business.address}</p>}
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  {business.subscription.expiry_date ? `Expiry ${formatDate(business.subscription.expiry_date)}` : 'No expiry set'}
                 </span>
                 <Button variant="outline" size="sm" onClick={() => setAssigning(business)}>
-                  <Gem className="h-3.5 w-3.5" />
-                  Assign plan
+                  <Gem className="h-3.5 w-3.5" /> Assign plan
                 </Button>
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {!businesses.isLoading && !businesses.isError && pageRows.length > 0 && viewMode === 'table' && (
+        <div className={TableSurface}>
+          <table className="w-full min-w-[960px] text-sm">
+            <thead className="bg-surface-sunken/70">
+              <tr className="border-b border-border/70 text-left">
+                <th className="px-4 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Business</th>
+                <th className="px-4 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Contact</th>
+                <th className="px-4 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Plan</th>
+                <th className="px-4 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Status</th>
+                <th className="px-4 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Currency</th>
+                <th className="px-4 py-3 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Expiry</th>
+                <th className="px-4 py-3 text-right font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pageRows.map((business) => (
+                <tr key={business.id} className="border-b border-border/50 hover:bg-muted/20">
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/15 bg-primary/10 text-primary"><Building2 className="h-4 w-4" /></span>
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-foreground">{business.name}</p>
+                        <p className="truncate font-mono text-[10px] text-muted-foreground">/{business.slug}</p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-xs text-muted-foreground">
+                    <p className="truncate">{business.email ?? '—'}</p>
+                    {business.phone && <p className="truncate font-mono text-[11px]">{business.phone}</p>}
+                  </td>
+                  <td className="px-4 py-3"><Badge variant="outline">{business.subscription.plan}</Badge></td>
+                  <td className="px-4 py-3"><StatusBadge status={business.subscription.status} label={business.subscription.status} /></td>
+                  <td className="px-4 py-3 font-mono text-xs text-foreground">{business.currency}</td>
+                  <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{business.subscription.expiry_date ? formatDate(business.subscription.expiry_date) : '—'}</td>
+                  <td className="px-4 py-3 text-right">
+                    <Button variant="outline" size="sm" onClick={() => setAssigning(business)}>
+                      <Gem className="h-3.5 w-3.5" /> Assign plan
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 
@@ -341,9 +461,7 @@ function CreateBusinessDialog({ onClose, onSaved }: { onClose: () => void; onSav
         </div>
 
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={onClose}>
-            Cancel
-          </Button>
+          <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
           <Button
             size="sm"
             loading={create.isPending}
@@ -449,9 +567,7 @@ function AssignPlanDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={onClose}>
-            Cancel
-          </Button>
+          <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
           <Button
             size="sm"
             loading={assign.isPending}

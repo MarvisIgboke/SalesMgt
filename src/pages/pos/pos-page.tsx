@@ -6,6 +6,7 @@ import {
   CalendarClock,
   Clock,
   Eraser,
+  FileText,
   FolderOpen,
   Keyboard,
   Loader2,
@@ -36,6 +37,7 @@ import { useHardwareScanner } from '@/features/pos/barcode'
 import { ScannerDialog } from '@/features/pos/scanner-dialog'
 import { CartPanel } from '@/features/pos/cart-panel'
 import { PaymentDialog } from '@/features/pos/payment-dialog'
+import { IssueInvoiceDialog } from '@/features/pos/issue-invoice-dialog'
 import { usePosCart, getPosError } from '@/features/pos/use-pos-cart'
 import { usePosStore } from '@/features/pos/pos-store'
 import { useAppStore } from '@/stores/app'
@@ -82,6 +84,7 @@ export function PosPage() {
   const [departmentId, setDepartmentId] = useState<number | null>(null)
   const [scannerOpen, setScannerOpen] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
+  const [invoiceOpen, setInvoiceOpen] = useState(false)
   const [cartOpen, setCartOpen] = useState(false)
   const [customerOpen, setCustomerOpen] = useState(false)
   const [sessionOpen, setSessionOpen] = useState(false)
@@ -509,10 +512,12 @@ export function PosPage() {
           <OperatorRibbon
             canHold={(cart?.items.length ?? 0) > 0}
             canClear={(cart?.items.length ?? 0) > 0}
+            canInvoice={(cart?.items.length ?? 0) > 0}
             holdBusy={hold.isPending}
             onHold={() => hold.mutate()}
             onNewSale={startNewSale}
             onClear={clearAll}
+            onInvoice={() => setInvoiceOpen(true)}
             onCustomer={() => setCustomerOpen(true)}
             onScan={() => setScannerOpen(true)}
             onHeld={() => setHeldOpen(true)}
@@ -628,6 +633,12 @@ export function PosPage() {
 
       <ScannerDialog open={scannerOpen} onOpenChange={setScannerOpen} onBarcode={handleBarcode} />
       <PaymentDialog open={payOpen} onOpenChange={setPayOpen} />
+      <IssueInvoiceDialog
+        open={invoiceOpen}
+        onOpenChange={setInvoiceOpen}
+        cart={cart}
+        cartReference={cartReference}
+      />
       <HeldSalesDialog
         open={heldOpen}
         onOpenChange={setHeldOpen}
@@ -754,10 +765,12 @@ function TillBanner({
 function OperatorRibbon({
   canHold,
   canClear,
+  canInvoice,
   holdBusy,
   onHold,
   onNewSale,
   onClear,
+  onInvoice,
   onCustomer,
   onScan,
   onHeld,
@@ -765,10 +778,12 @@ function OperatorRibbon({
 }: {
   canHold: boolean
   canClear: boolean
+  canInvoice: boolean
   holdBusy: boolean
   onHold: () => void
   onNewSale: () => void
   onClear: () => void
+  onInvoice: () => void
   onCustomer: () => void
   onScan: () => void
   onHeld: () => void
@@ -784,6 +799,9 @@ function OperatorRibbon({
       </RibbonButton>
       <RibbonButton icon={<Eraser className="h-4 w-4 text-destructive" />} onClick={onClear} disabled={!canClear}>
         Clear
+      </RibbonButton>
+      <RibbonButton icon={<FileText className="h-4 w-4 text-primary" />} onClick={onInvoice} disabled={!canInvoice}>
+        Issue Invoice
       </RibbonButton>
       <RibbonButton icon={<UserRoundPlus className="h-4 w-4 text-info" />} onClick={onCustomer}>
         Customer

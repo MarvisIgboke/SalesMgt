@@ -27,6 +27,12 @@ class SalePaymentService
     /** @return Collection<int, Payment> */
     public function createPending(Sale $sale, string $method, array $input, User $user, ?string $clientRequestId = null): Collection
     {
+        // A credit transaction is a receivable, not a payment: never create a
+        // Payment row (pending, confirmed or voided) for a credit sale.
+        if ($method === 'credit') {
+            return new Collection();
+        }
+
         $tenders = $this->resolveTenders($sale, $method, $input);
         $created = new Collection();
 
@@ -76,8 +82,10 @@ class SalePaymentService
         $fallbackMethod = $method ?? ($sale->approval_state['method'] ?? ($sale->payment_status === 'credit' ? 'credit' : 'cash'));
 
         // Credit sales must not create payment records/entries.
+        // Credit = customer owes; record the sale + customer ledger charge only.
+        // No Payment row and no income/cash accounting entry (money not received).
         if ((string) $fallbackMethod === 'credit' || ($sale->payment_status === 'credit' && ($sale->approval_state['method'] ?? null) === 'credit')) {
-            DB::transaction(function () use ($sale, $actor) {
+            DB::transaction(function () use ($sale) {
                 if ($sale->customer === null) {
                     throw new ApiException('customer_required', 'A credit sale requires a customer.', 422);
                 }
@@ -100,19 +108,6 @@ class SalePaymentService
                         null,
                     );
                 }
-
-                $this->accounting->postOnce(
-                    'credit',
-                    'income',
-                    'Sales',
-                    $sale->reference,
-                    (float) $sale->total,
-                    'sale',
-                    (int) $sale->id,
-                    $sale->branch_id === null ? null : (int) $sale->branch_id,
-                    (int) $actor->id,
-                    $sale->created_at,
-                );
 
                 $this->refreshSalePaymentState($sale);
             });

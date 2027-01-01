@@ -2,28 +2,23 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowRightLeft,
   Boxes,
   Building2,
   Clock4,
   Cpu,
-  Download,
   LayoutDashboard,
   MapPin,
   MoreHorizontal,
   Network,
-  Package,
   Pencil,
   Pill,
   Plus,
   RefreshCw,
   ScanLine,
   Search,
-  ShieldCheck,
-  SlidersHorizontal,
   Store,
-  Tags,
   Trash2,
+  Users,
   Warehouse,
   Zap,
 } from 'lucide-react'
@@ -32,14 +27,11 @@ import { ErrorState } from '@/components/common/error-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { ViewSwitch } from '@/components/common/view-switch'
 import { StatusBadge } from '@/components/common/status-badge'
-import { StaffRibbonStats } from '@/features/staff/staff-ribbon-stats'
-import { useStaffAnalytics } from '@/features/staff/use-staff-analytics'
 import { ScannerDialog } from '@/features/pos/scanner-dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Select,
   SelectContent,
@@ -72,6 +64,7 @@ import {
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { usePermissions } from '@/lib/use-permissions'
+import { staffApi } from '@/lib/api/endpoints/staff'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
 import { formatCurrency, formatNumber, cn } from '@/lib/utils'
@@ -106,11 +99,9 @@ function nodeIcon(type: string | undefined | null, className: string) {
   return <Building2 className={className} />
 }
 
-function metricGlyph(kind: 'branches' | 'gmv' | 'tills' | 'vault', className: string) {
+function metricGlyph(kind: 'branches' | 'staff', className: string) {
   if (kind === 'branches') return <Network className={className} />
-  if (kind === 'gmv') return <Package className={className} />
-  if (kind === 'tills') return <Store className={className} />
-  return <Warehouse className={className} />
+  return <Users className={className} />
 }
 
 interface FilterOption {
@@ -139,28 +130,14 @@ function buildFilters(summary: BranchSummary | undefined): FilterOption[] {
   return options
 }
 
-function downloadCsv(filename: string, rows: string[][]) {
-  const csv = rows
-    .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-    .join('\n')
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.click()
-  URL.revokeObjectURL(url)
-}
 
 export function BranchesPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const session = useAuthStore((s) => s.session)
   const isSuperAdmin = session?.user.roles.includes('Super Admin') ?? false
-  const isBusinessAdmin = isSuperAdmin || (session?.user.roles.includes('Business Admin') ?? false)
   const { can } = usePermissions()
   const canManage = can('staff.edit')
-  const analytics = useStaffAnalytics()
 
   const context = useAppStore((s) => s.context)
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
@@ -224,29 +201,6 @@ export function BranchesPage() {
     setDialogOpen(true)
   }
 
-  const exportZReport = () => {
-    if (branches.length === 0) {
-      toast.info('Nothing to export yet')
-      return
-    }
-    const rows: string[][] = [
-      ['Branch', 'Code', 'Type', 'Manager', 'Status', "Today's Sales", 'Stock Value', 'Open Tills', 'Variance'],
-      ...branches.map((branch) => [
-        branch.name,
-        branch.code ?? '',
-        branch.type ?? '',
-        branch.manager ?? 'Unassigned',
-        branch.is_active ? 'Active' : 'Inactive',
-        String(branch.today_sales ?? 0),
-        String(branch.stock_value ?? 0),
-        String(branch.open_tills ?? 0),
-        String(branch.variance ?? 0),
-      ]),
-    ]
-    downloadCsv('z-report-branches.csv', rows)
-    toast.success('Z-report exported')
-  }
-
   return (
     <div className="animate-fade-in space-y-3 pb-24">
       <TelemetryBar
@@ -283,18 +237,9 @@ export function BranchesPage() {
         )}
       </PageHeader>
 
-      <StaffRibbonStats data={analytics.ribbon} loading={analytics.loading} />
       <MetricGrid summary={summary} loading={summaryQuery.isLoading} errored={summaryQuery.isError} />
 
-      <ActionBar
-        canManage={canManage}
-        onProvision={openCreate}
-        onPriceSync={() => {
-          toast.info('Opening the catalog for a global price sync.')
-          navigate('/stock/catalog')
-        }}
-        onTransfer={() => navigate('/stock/inventory')}
-      />
+      <ActionBar canManage={canManage} onProvision={openCreate} />
 
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
@@ -302,7 +247,7 @@ export function BranchesPage() {
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search branch, code, location or manager…"
+            placeholder="Search branch, code, location or manager..."
             className="h-11 rounded-xl pl-10 pr-10"
           />
         </div>
@@ -330,7 +275,13 @@ export function BranchesPage() {
         </div>
       </div>
 
-      {summaryQuery.isLoading && <DirectorySkeleton />}
+      {summaryQuery.isLoading && (
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="h-44 animate-pulse rounded-2xl border border-border bg-surface-elevated" />
+          ))}
+        </div>
+      )}
 
       {!summaryQuery.isLoading && summaryQuery.isError && (
         <ErrorState error={summaryQuery.error} onRetry={() => void summaryQuery.refetch()} />
@@ -359,35 +310,36 @@ export function BranchesPage() {
         <div className="overflow-x-auto rounded-2xl border border-border/80 bg-surface-elevated">
           <Table>
             <TableHeader>
-              <TableRow className="bg-surface-sunken/70">
+              <TableRow>
                 <TableHead>Branch</TableHead>
-                <TableHead>Code</TableHead>
                 <TableHead>Type</TableHead>
-                <TableHead>Address</TableHead>
-                <TableHead>Phone</TableHead>
-                <TableHead>GPS</TableHead>
+                <TableHead>Manager</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead className="text-right">Today Sales</TableHead>
+                <TableHead className="text-right">Stock Value</TableHead>
+                <TableHead className="text-right">Open Tills</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {visible.map((branch) => (
-                <TableRow key={branch.id} className="hover:bg-surface-sunken/40">
-                  <TableCell className="font-semibold">{branch.name}</TableCell>
-                  <TableCell className="font-mono text-xs">{branch.code ?? '—'}</TableCell>
-                  <TableCell>{branch.type ?? '—'}</TableCell>
-                  <TableCell className="max-w-52 truncate text-xs">{branch.address ?? '—'}</TableCell>
-                  <TableCell className="font-mono text-xs">{branch.phone ?? '—'}</TableCell>
-                  <TableCell className="font-mono text-[10px]">
-                    {branch.latitude != null && branch.longitude != null
-                      ? `${Number(branch.latitude).toFixed(4)}, ${Number(branch.longitude).toFixed(4)}` : '—'}
+                <TableRow key={branch.id}>
+                  <TableCell>
+                    <div>
+                      <p className="font-medium text-foreground">{branch.name}</p>
+                      <p className="font-mono text-[10px] text-muted-foreground">{nodeLabel(branch)}</p>
+                    </div>
                   </TableCell>
+                  <TableCell>{branch.type ? titleCase(branch.type) : '—'}</TableCell>
+                  <TableCell>{branch.manager ?? 'Unassigned'}</TableCell>
                   <TableCell><StatusBadge status={branch.is_active ? 'active' : 'inactive'} /></TableCell>
+                  <TableCell className="text-right font-mono">{formatCurrency(branch.today_sales ?? 0)}</TableCell>
+                  <TableCell className="text-right font-mono">{formatCurrency(branch.stock_value ?? 0)}</TableCell>
+                  <TableCell className="text-right font-mono">{formatNumber(branch.open_tills ?? 0)}</TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
+                      <Button variant="ghost" size="sm" onClick={() => navigate('/branches/' + branch.id)}>Open</Button>
                       {canManage && <Button variant="ghost" size="sm" onClick={() => openEdit(branch)}>Edit</Button>}
-                      {isBusinessAdmin && <Button variant="ghost" size="sm" onClick={() => setGpsBranch(branch)}>GPS</Button>}
-                      <Button variant="ghost" size="sm" onClick={() => navigate('/staff/shifts')}>Roster</Button>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -398,30 +350,22 @@ export function BranchesPage() {
       )}
 
       {!summaryQuery.isLoading && !summaryQuery.isError && visible.length > 0 && viewMode === 'cards' && (
-        <div className="space-y-2.5">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {visible.map((branch) => (
             <BranchCard
               key={branch.id}
               branch={branch}
               canManage={canManage}
-              canSetGps={isBusinessAdmin}
-              onDashboard={() => navigate('/dashboard')}
-              onRoster={() => navigate('/staff/shifts')}
-              onStock={() => navigate('/stock/inventory')}
+              canSetGps={canManage}
+              onDashboard={() => navigate('/branches/' + branch.id)}
               onEdit={() => openEdit(branch)}
+              onRoster={() => navigate('/sales/shifts')}
+              onStock={() => navigate('/stock/inventory')}
               onGps={() => setGpsBranch(branch)}
               onDelete={() => setDeleting(branch)}
             />
           ))}
         </div>
-      )}
-
-      {summary && (
-        <GovernanceFooter
-          summary={summary}
-          onTax={() => navigate('/settings')}
-          onExport={exportZReport}
-        />
       )}
 
       {dialogOpen && (
@@ -447,9 +391,8 @@ export function BranchesPage() {
         open={scannerOpen}
         onOpenChange={setScannerOpen}
         onBarcode={(value) => {
-          setScannerOpen(false)
           setSearch(value)
-          toast.info(`Searching "${value}"`)
+          toast.info('Searching "' + value + '"')
         }}
       />
     </div>
@@ -500,7 +443,7 @@ function TelemetryBar({
             Cluster:
           </span>
           <span className="truncate font-mono text-[10px] font-semibold uppercase tracking-wider text-primary">
-            {businessName ?? 'All businesses'} • PROD-WEST-1
+            {businessName ?? 'All businesses'}
           </span>
         </div>
       </div>
@@ -518,13 +461,17 @@ function MetricGrid({
   errored: boolean
 }) {
   const dim = loading ? '—' : errored ? 'n/a' : undefined
+  const staff = useQuery({
+    queryKey: ['staff-dashboard', 'branches-page'],
+    queryFn: () => staffApi.dashboard(),
+  })
   const activeShare =
     summary && summary.nodes.total > 0
       ? Math.round((summary.nodes.active / summary.nodes.total) * 100)
       : 0
 
   const cards: {
-    kind: 'branches' | 'gmv' | 'tills' | 'vault'
+    kind: 'branches' | 'staff'
     label: string
     value: string
     sub: string
@@ -542,51 +489,23 @@ function MetricGrid({
       footer:
         summary && summary.nodes.by_type.length > 0
           ? [
-              `${titleCase(typeKey(summary.nodes.by_type[0]?.type))} ×${summary.nodes.by_type[0]?.count ?? 0}`,
+              `${titleCase(typeKey(summary.nodes.by_type[0]?.type))} Ã—${summary.nodes.by_type[0]?.count ?? 0}`,
               summary.nodes.by_type[1]
-                ? `${titleCase(typeKey(summary.nodes.by_type[1]?.type))} ×${summary.nodes.by_type[1]?.count ?? 0}`
+                ? `${titleCase(typeKey(summary.nodes.by_type[1]?.type))} Ã—${summary.nodes.by_type[1]?.count ?? 0}`
                 : '',
             ]
           : ['', ''],
     },
     {
-      kind: 'gmv',
-      label: '24h Network GMV',
-      value: dim ?? formatCurrency(summary?.gmv_24h.value ?? 0),
-      sub: dim ?? `${formatNumber(summary?.gmv_24h.orders ?? 0)} orders settled`,
+      kind: 'staff',
+      label: 'Total Staffs',
+      value: staff.isLoading ? '—' : staff.isError ? 'n/a' : formatNumber(staff.data?.data?.stats?.total_staff ?? 0),
+      sub: staff.isLoading ? '—' : staff.isError ? 'n/a' : `${formatNumber(staff.data?.data?.stats?.active_staff ?? 0)} active`,
       subTone: 'text-primary',
       iconTone: 'bg-primary/10 text-primary',
       footer: [
-        `${formatNumber(summary?.gmv_24h.orders ?? 0)} orders`,
-        `Avg ${formatCurrency(summary?.gmv_24h.average ?? 0)}`,
-      ],
-    },
-    {
-      kind: 'tills',
-      label: 'Unified Fleet Tills',
-      value: dim ?? `${formatNumber(summary?.registers.open ?? 0)} Open`,
-      sub:
-        dim ??
-        ((summary?.registers.variance ?? 0) === 0
-          ? '₦0.00 variance logged'
-          : `${formatCurrency(summary?.registers.variance ?? 0)} variance`),
-      subTone: (summary?.registers.variance ?? 0) < 0 ? 'text-warning' : 'text-success',
-      iconTone: 'bg-info/15 text-info',
-      footer: [
-        `${formatNumber(summary?.registers.branches ?? 0)} branches live`,
-        'Shift ledger',
-      ],
-    },
-    {
-      kind: 'vault',
-      label: 'Vault & Inventory',
-      value: dim ?? formatCurrency(summary?.inventory.value ?? 0),
-      sub: dim ?? `${formatNumber(summary?.inventory.skus ?? 0)} SKUs tracked`,
-      subTone: 'text-primary',
-      iconTone: 'bg-tertiary/15 text-tertiary',
-      footer: [
-        `${formatNumber(summary?.inventory.skus ?? 0)} SKUs`,
-        `${summary?.inventory.in_stock_pct ?? 0}% in-stock`,
+        `${formatNumber(staff.data?.data?.stats?.active_staff ?? 0)} active`,
+        `${formatNumber((staff.data?.data?.stats?.total_staff ?? 0) - (staff.data?.data?.stats?.active_staff ?? 0))} inactive`,
       ],
     },
   ]
@@ -634,44 +553,22 @@ function MetricGrid({
 function ActionBar({
   canManage,
   onProvision,
-  onPriceSync,
-  onTransfer,
 }: {
   canManage: boolean
   onProvision: () => void
-  onPriceSync: () => void
-  onTransfer: () => void
 }) {
+  if (!canManage) return null
+
   return (
-    <div className="space-y-2">
-      {canManage && (
-        <button
-          type="button"
-          onClick={onProvision}
-          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-        >
-          <Plus className="h-4 w-4" />
-          Provision New Branch / Outlet
-        </button>
-      )}
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={onPriceSync}
-          className="flex items-center justify-center gap-2 rounded-xl border border-border bg-surface-elevated px-3 py-2.5 text-xs font-semibold text-foreground transition-colors hover:bg-surface-sunken"
-        >
-          <Tags className="h-4 w-4 text-primary" />
-          Global Price Sync
-        </button>
-        <button
-          type="button"
-          onClick={onTransfer}
-          className="flex items-center justify-center gap-2 rounded-xl border border-border bg-surface-elevated px-3 py-2.5 text-xs font-semibold text-foreground transition-colors hover:bg-surface-sunken"
-        >
-          <ArrowRightLeft className="h-4 w-4 text-secondary" />
-          Transfer Matrix
-        </button>
-      </div>
+    <div>
+      <button
+        type="button"
+        onClick={onProvision}
+        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+      >
+        <Plus className="h-4 w-4" />
+        Provision New Branch / Outlet
+      </button>
     </div>
   )
 }
@@ -797,9 +694,9 @@ function BranchCard({
               <span className="truncate">
                 {branch.address ?? 'No address on file'}
                 {branch.latitude != null && branch.longitude != null
-                  ? ` • Geofence ${branch.allowed_radius_m ?? 500}m`
-                  : ' • No GPS'}
-                {branch.manager ? ` • Mgr: ${branch.manager}` : ' • Unassigned'}
+                  ? ` â€¢ Geofence ${branch.allowed_radius_m ?? 500}m`
+                  : ' â€¢ No GPS'}
+                {branch.manager ? ` â€¢ Mgr: ${branch.manager}` : ' â€¢ Unassigned'}
               </span>
             </div>
           </div>
@@ -881,7 +778,7 @@ function BranchCard({
         {branch.is_active && variance < 0 && (
           <div className="mt-2.5 flex items-center gap-2 rounded-lg bg-warning/10 p-2">
             <span className="font-mono text-[11px] text-warning">
-              Till short by {formatCurrency(Math.abs(variance))} — reconcile before close.
+              Till short by {formatCurrency(Math.abs(variance))} â€” reconcile before close.
             </span>
           </div>
         )}
@@ -920,87 +817,6 @@ function BranchCard({
           </Button>
         </div>
       </div>
-    </div>
-  )
-}
-
-function GovernanceFooter({
-  summary,
-  onTax,
-  onExport,
-}: {
-  summary: BranchSummary
-  onTax: () => void
-  onExport: () => void
-}) {
-  const tillTone = summary.registers.variance < 0 ? 'text-warning' : 'text-secondary'
-  return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-surface-elevated">
-      <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
-        <span className="flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-foreground">
-          <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-          Enterprise Multi-Store Governance
-        </span>
-        <span className="rounded bg-secondary/10 px-1.5 py-0.5 font-mono text-[10px] text-secondary">
-          SLA &lt;1.5s
-        </span>
-      </div>
-      <div className="grid grid-cols-3 divide-x divide-border/60 border-t border-border/60">
-        <div className="p-3">
-          <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
-            Network Nodes
-          </p>
-          <p className="mt-0.5 font-mono text-sm font-bold text-foreground">
-            {summary.nodes.active}/{summary.nodes.total}
-          </p>
-        </div>
-        <div className="p-3">
-          <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
-            Till Variance
-          </p>
-          <p className={cn('mt-0.5 font-mono text-sm font-bold', tillTone)}>
-            {formatCurrency(summary.registers.variance)}
-          </p>
-        </div>
-        <div className="p-3">
-          <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
-            Vault Value
-          </p>
-          <p className="mt-0.5 font-mono text-sm font-bold text-foreground">
-            {formatCurrency(summary.inventory.value)}
-          </p>
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-2 border-t border-border/60 p-3">
-        <Button variant="outline" size="sm" onClick={onTax}>
-          <SlidersHorizontal className="h-3.5 w-3.5" />
-          Tax Jurisdictions
-        </Button>
-        <Button variant="outline" size="sm" onClick={onExport}>
-          <Download className="h-3.5 w-3.5" />
-          Export Z-Report
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-function DirectorySkeleton() {
-  return (
-    <div className="space-y-2.5">
-      {[0, 1, 2].map((row) => (
-        <div key={row} className="rounded-2xl border border-border bg-surface-elevated p-3.5">
-          <div className="flex items-center gap-3">
-            <div className="flex-1 space-y-2">
-              <Skeleton className="h-3.5 w-40" />
-              <Skeleton className="h-3 w-24" />
-            </div>
-            <Skeleton className="h-9 w-9 rounded-lg" />
-          </div>
-          <Skeleton className="mt-3 h-16 w-full" />
-          <Skeleton className="mt-3 h-8 w-full" />
-        </div>
-      ))}
     </div>
   )
 }
@@ -1074,7 +890,7 @@ function BranchDialog({
               <Label>Business</Label>
               {branch ? (
                 <p className="text-sm text-muted-foreground">
-                  {businesses.find((b) => b.id === branch.business_id)?.name ?? '—'}
+                  {businesses.find((b) => b.id === branch.business_id)?.name ?? 'â€”'}
                 </p>
               ) : (
                 <Select
@@ -1200,7 +1016,7 @@ function DeleteBranchDialog({
         <DialogHeader>
           <DialogTitle>Delete branch?</DialogTitle>
           <DialogDescription>
-            This permanently removes “{branch.name}”. Branches with stock or sales history cannot
+            This permanently removes â€œ{branch.name}â€. Branches with stock or sales history cannot
             be deleted.
           </DialogDescription>
         </DialogHeader>
@@ -1272,7 +1088,7 @@ function BranchGpsDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>GPS geofence — {branch.name}</DialogTitle>
+          <DialogTitle>GPS geofence â€” {branch.name}</DialogTitle>
           <DialogDescription>
             Auto-capture the branch location and set the allowed radius. Staff outside this radius cannot clock in or
             carry out sales operations. Business Admin is exempt.
@@ -1287,7 +1103,7 @@ function BranchGpsDialog({
                 {coords.latitude}, {coords.longitude}
               </p>
             ) : (
-              <p className="mt-1 text-xs text-muted-foreground">No GPS set — geofence disabled for this branch.</p>
+              <p className="mt-1 text-xs text-muted-foreground">No GPS set â€” geofence disabled for this branch.</p>
             )}
             <Button variant="outline" size="sm" className="mt-2" loading={capturing} onClick={() => void capture()}>
               <MapPin className="h-3.5 w-3.5" /> {coords ? 'Re-capture GPS' : 'Capture branch GPS'}

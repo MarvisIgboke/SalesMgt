@@ -45,6 +45,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { formatCurrency, formatDateTime, formatNumber, formatRelative, cn } from '@/lib/utils'
+import { PosInvoiceApprovals } from '@/features/finance/pos-invoice-approvals'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import {
@@ -55,7 +56,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
-type FinanceSection = 'approvals' | 'staff-adjustments' | 'product-price-requests' | 'receivables' | 'reconciliation'
+type FinanceSection = 'approvals' | 'pos-invoices' | 'staff-adjustments' | 'product-price-requests' | 'receivables' | 'reconciliation'
 
 const KIND_LABEL: Record<string, string> = {
   credit: 'Credit Limit',
@@ -74,6 +75,7 @@ const KIND_LABEL: Record<string, string> = {
   income: 'Income',
   salary_expense: 'Salary Expense',
   sale_income: 'Sale Income',
+  pos_invoice_approval: 'POS Invoice',
 }
 
 const STATUS_TABS: { value: string; label: string }[] = [
@@ -120,6 +122,7 @@ export function FinancePage() {
 
   const sections: { value: FinanceSection; label: string }[] = [
     { value: 'approvals', label: 'Approvals' },
+    { value: 'pos-invoices', label: 'POS Invoice Approvals' },
     { value: 'staff-adjustments', label: 'Staff Bonuses & Deductions' },
     { value: 'product-price-requests', label: 'Product Price Requests' },
     { value: 'receivables', label: 'Receivables & Payables' },
@@ -149,6 +152,7 @@ export function FinancePage() {
       </div>
 
       {section === 'approvals' && <ApprovalsDesk />}
+      {section === 'pos-invoices' && <PosInvoiceApprovals />}
       {section === 'staff-adjustments' && <StaffAdjustmentsDesk />}
       {section === 'product-price-requests' && <ProductPriceRequestsDesk />}
       {section === 'receivables' && <ReceivablesPayablesTab />}
@@ -233,8 +237,11 @@ function ApprovalsDesk() {
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase()
-    if (!term) return rows
-    return rows.filter((row) =>
+    // POS invoices are handled in the dedicated POS Invoice Approvals section
+    // where finance confirms the payment method.
+    const base = rows.filter((r) => r.subject_type !== 'pos_invoice' && r.kind !== 'pos_invoice_approval')
+    if (!term) return base
+    return base.filter((row) =>
       [row.sale_reference, row.customer_name, row.sales_rep, row.branch_name, row.payment_method, row.kind, row.status].some(
         (value) => (value ?? '').toLowerCase().includes(term),
       ),

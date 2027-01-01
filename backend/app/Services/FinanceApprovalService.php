@@ -50,6 +50,8 @@ class FinanceApprovalService
 
     public const REFUND = 'refund';
 
+    public const POS_INVOICE = 'pos_invoice_approval';
+
     public function __construct(
         private readonly InventoryService $inventory,
         private readonly CustomerLedgerService $ledger,
@@ -205,6 +207,14 @@ class FinanceApprovalService
                     $approval->notes,
                 );
                 break;
+            case 'pos_invoice':
+                app(PosInvoiceService::class)->approve(
+                    \App\Models\PosInvoice::query()->findOrFail($approval->subject_id),
+                    $approver,
+                    (string) ($approval->new_values['payment_method'] ?? 'credit'),
+                    $approval->notes,
+                );
+                break;
         }
     }
 
@@ -337,6 +347,13 @@ class FinanceApprovalService
                 break;
             case 'refund':
                 Refund::query()->whereKey($approval->subject_id)->update(['status' => 'rejected']);
+                break;
+            case 'pos_invoice':
+                app(PosInvoiceService::class)->reject(
+                    \App\Models\PosInvoice::query()->findOrFail($approval->subject_id),
+                    User::query()->find($approval->approver_id) ?? $approval->approver,
+                    $approval->notes ?: ($approval->new_values['reason'] ?? null),
+                );
                 break;
         }
     }
