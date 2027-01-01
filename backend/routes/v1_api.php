@@ -171,6 +171,8 @@ Route::get('/hr/payroll/summary', [HrController::class, 'payrollSummary']);
 Route::get('/hr/salary-adjustments', [HrController::class, 'salaryAdjustments']);
 Route::post('/hr/salary-adjustments', [HrController::class, 'storeSalaryAdjustment']);
 Route::delete('/hr/salary-adjustments/{adjustment}', [HrController::class, 'deleteSalaryAdjustment'])->whereNumber('adjustment');
+Route::post('/hr/salary-adjustments/{adjustment}/approve', [HrController::class, 'approveSalaryAdjustment'])->whereNumber('adjustment');
+Route::post('/hr/salary-adjustments/{adjustment}/reject', [HrController::class, 'rejectSalaryAdjustment'])->whereNumber('adjustment');
 Route::post('/hr/payroll/runs', [HrController::class, 'generatePayroll']);
 Route::get('/hr/payroll/runs/{run}', [HrController::class, 'payrollRun'])->whereNumber('run');
 Route::post('/hr/payroll/runs/{run}/verify', [HrController::class, 'verifyPayroll'])->whereNumber('run');
@@ -188,6 +190,7 @@ Route::get('/staff/permissions', [StaffController::class, 'permissions']);
 Route::get('/staff/activity', [StaffController::class, 'activity']);
 Route::get('/staff/sessions', [StaffController::class, 'sessions']);
 Route::get('/staff/eod', [StaffEodController::class, 'show']);
+Route::post('/staff/eod/note', [StaffEodController::class, 'saveNote']);
 Route::get('/staff/eod/staff', [StaffEodController::class, 'staff']);
 Route::get('/staff/{staff}/payments', [StaffPaymentController::class, 'index'])->whereNumber('staff');
 Route::get('/staff/{staff}/payments/summary', [StaffPaymentController::class, 'summary'])->whereNumber('staff');
@@ -218,6 +221,7 @@ Route::post('/staff/engagement/tasks/{task}/review', [StaffEngagementController:
 Route::get('/staff/engagement/comments', [StaffEngagementController::class, 'comments']);
 Route::post('/staff/engagement/comments', [StaffEngagementController::class, 'createComment']);
 Route::post('/staff/engagement/comments/{comment}/respond', [StaffEngagementController::class, 'respondComment'])->whereNumber('comment');
+Route::post('/staff/engagement/comments/{comment}/read', [StaffEngagementController::class, 'markCommentRead'])->whereNumber('comment');
 
 // Staff sales / shifts activity.
 Route::get('/staff/activity/summary', [StaffActivityController::class, 'summary']);

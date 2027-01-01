@@ -108,6 +108,7 @@ export interface StaffEngagementItem {
   submitted_at?: string | null
   reviewed_at?: string | null
   responded_at?: string | null
+  read_at?: string | null
   created_at?: string | null
   evidences?: Array<{ id: number; path: string; url?: string; original_name?: string | null }>
   audience?: string
@@ -347,7 +348,7 @@ export const staffApi = {
     files.forEach((file) => form.append('documents[]', file))
     return http.post<ApiEnvelope<StaffEngagementItem>>(`/staff/engagement/tasks/${id}/submit`, form)
   },
-  reviewTask: (id: number, decision: 'completed' | 'returned', notes?: string) =>
+  reviewTask: (id: number, decision: 'completed' | 'returned' | 'cancelled', notes?: string) =>
     http.post<ApiEnvelope<StaffEngagementItem>>(`/staff/engagement/tasks/${id}/review`, { decision, notes }),
 
   comments: (params?: { user_id?: number; status?: string; type?: string; from?: string; to?: string }) =>
@@ -356,6 +357,8 @@ export const staffApi = {
     http.post<ApiEnvelope<StaffEngagementItem>>('/staff/engagement/comments', toEngagementBody(input)),
   respondComment: (id: number, response: string) =>
     http.post<ApiEnvelope<StaffEngagementItem>>(`/staff/engagement/comments/${id}/respond`, { response }),
+  markCommentRead: (id: number) =>
+    http.post<ApiEnvelope<StaffEngagementItem>>(`/staff/engagement/comments/${id}/read`, {}),
 
   documents: (staffId: number) =>
     http.get<ApiEnvelope<StaffDocument[]>>(`/staff/${staffId}/documents`),

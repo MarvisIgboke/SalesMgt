@@ -137,6 +137,10 @@ export interface StaffSalaryAdjustment {
   label: string
   amount: number
   note?: string | null
+  status?: 'pending' | 'approved' | 'rejected'
+  approved_at?: string | null
+  source_type?: string | null
+  source_id?: number | null
   created_at?: string | null
 }
 
@@ -304,6 +308,9 @@ export const hrApi = {
   }) => http.post<ApiEnvelope<StaffSalaryAdjustment>>('/hr/salary-adjustments', input),
 
   deleteSalaryAdjustment: (id: number) => http.delete<ApiEnvelope<null>>(`/hr/salary-adjustments/${id}`),
+
+  approveSalaryAdjustment: (id: number) => http.post<ApiEnvelope<StaffSalaryAdjustment>>(`/hr/salary-adjustments/${id}/approve`, {}),
+  rejectSalaryAdjustment: (id: number, note?: string) => http.post<ApiEnvelope<StaffSalaryAdjustment>>(`/hr/salary-adjustments/${id}/reject`, { note }),
 
   generatePayroll: (input: {
     month: string

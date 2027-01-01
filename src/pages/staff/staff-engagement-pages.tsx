@@ -85,8 +85,12 @@ export function TasksManagementPage() {
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not submit task evidence'),
   })
   const review = useMutation({
-    mutationFn: ({ id, decision, notes }: { id: number; decision: 'completed' | 'returned'; notes?: string }) => staffApi.reviewTask(id, decision, notes),
-    onSuccess: (res) => { toast.success(res.data.status === 'completed' ? 'Task marked completed' : 'Task returned for revision'); reload() },
+    mutationFn: ({ id, decision, notes }: { id: number; decision: 'completed' | 'returned' | 'cancelled'; notes?: string }) => staffApi.reviewTask(id, decision, notes),
+    onSuccess: (res) => {
+      const s = res.data.status
+      toast.success(s === 'completed' ? 'Task marked completed' : s === 'cancelled' ? 'Task cancelled' : 'Task returned for revision')
+      reload()
+    },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not review task'),
   })
 
@@ -399,7 +403,7 @@ export function TasksManagementPage() {
                           <ClipboardList className="h-3.5 w-3.5" /> Submit report & evidence
                         </Button>
                       )}
-                      {showReview && (
+                      {(showReview || (canAssign && !['completed', 'cancelled'].includes(status))) && (
                         <div className="flex flex-wrap items-center gap-2">
                           <Input
                             value={response[detailRow.id] ?? ''}
@@ -407,12 +411,21 @@ export function TasksManagementPage() {
                             placeholder="Review note (optional)"
                             className="h-8 w-48 text-xs"
                           />
-                          <Button size="sm" disabled={review.isPending} onClick={() => review.mutate({ id: detailRow.id, decision: 'completed', notes: response[detailRow.id] })}>
-                            <CheckCircle2 className="h-3.5 w-3.5" /> Mark completed
-                          </Button>
-                          <Button size="sm" variant="destructive" disabled={review.isPending} onClick={() => review.mutate({ id: detailRow.id, decision: 'returned', notes: response[detailRow.id] })}>
-                            Return
-                          </Button>
+                          {showReview && (
+                            <>
+                              <Button size="sm" disabled={review.isPending} onClick={() => review.mutate({ id: detailRow.id, decision: 'completed', notes: response[detailRow.id] })}>
+                                <CheckCircle2 className="h-3.5 w-3.5" /> Mark completed
+                              </Button>
+                              <Button size="sm" variant="outline" disabled={review.isPending} onClick={() => review.mutate({ id: detailRow.id, decision: 'returned', notes: response[detailRow.id] })}>
+                                Return
+                              </Button>
+                            </>
+                          )}
+                          {canAssign && !['completed', 'cancelled'].includes(status) && (
+                            <Button size="sm" variant="destructive" disabled={review.isPending} onClick={() => review.mutate({ id: detailRow.id, decision: 'cancelled', notes: response[detailRow.id] })}>
+                              Cancel task
+                            </Button>
+                          )}
                         </div>
                       )}
                     </section>
@@ -768,6 +781,11 @@ export function CommentsManagementPage() {
     onSuccess: () => { toast.success('Response posted'); reload() },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not respond'),
   })
+  const markRead = useMutation({
+    mutationFn: (id: number) => staffApi.markCommentRead(id),
+    onSuccess: () => { toast.success('Comment marked as read'); reload() },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not mark comment as read'),
+  })
 
   const rows = comments.data?.data ?? []
   const { page, lastPage, pagedRows, onPageChange } = usePagedRows(rows)
@@ -1020,7 +1038,12 @@ export function CommentsManagementPage() {
                   </section>
                 )}
               </div>
-              <div className="flex justify-end border-t border-border/70 pt-4">
+              <div className="flex justify-end gap-2 border-t border-border/70 pt-4">
+                {canManage && !detailRow.read_at && (
+                  <Button variant="outline" size="sm" loading={markRead.isPending} onClick={() => markRead.mutate(detailRow.id)}>
+                    Mark as read
+                  </Button>
+                )}
                 <Button variant="outline" size="sm" onClick={() => setDetailId(null)}>Close</Button>
               </div>
             </>

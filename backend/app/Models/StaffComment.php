@@ -13,12 +13,13 @@ class StaffComment extends Model
 
     protected $fillable = [
         'business_id', 'staff_id', 'type', 'title', 'body', 'status',
+        'read_at', 'read_by',
         'response', 'responded_by', 'responded_at',
     ];
 
     protected function casts(): array
     {
-        return ['responded_at' => 'datetime'];
+        return ['responded_at' => 'datetime', 'read_at' => 'datetime'];
     }
 
     public function staff(): BelongsTo
@@ -42,6 +43,7 @@ class StaffComment extends Model
             'title' => $this->title,
             'body' => $this->body,
             'status' => $this->status,
+            'read_at' => $this->read_at?->toIso8601String(),
             'response' => $this->response,
             'responded_at' => $this->responded_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),

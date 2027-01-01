@@ -21,6 +21,10 @@ import {
   type FinanceApprovalSummary,
   type FinanceQueueItem,
 } from '@/lib/api/endpoints/finance'
+import { hrApi, type StaffSalaryAdjustment } from '@/lib/api/endpoints/hr'
+import { usePermissions } from '@/lib/use-permissions'
+import { ApiError } from '@/lib/api/errors'
+import { toast } from '@/components/ui/sonner'
 import { SearchInput } from '@/components/common/search-input'
 import { Pagination } from '@/components/common/pagination'
 import { CardList, ListCard, LIST_PAGE_SIZE } from '@/components/common/card-list'
@@ -53,7 +57,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
-type FinanceSection = 'approvals' | 'receivables' | 'reconciliation'
+type FinanceSection = 'approvals' | 'staff-adjustments' | 'receivables' | 'reconciliation'
 
 const KIND_LABEL: Record<string, string> = {
   credit: 'Credit Limit',
@@ -118,6 +122,7 @@ export function FinancePage() {
 
   const sections: { value: FinanceSection; label: string }[] = [
     { value: 'approvals', label: 'Approvals' },
+    { value: 'staff-adjustments', label: 'Staff Bonuses & Deductions' },
     { value: 'receivables', label: 'Receivables & Payables' },
     { value: 'reconciliation', label: 'Reconciliation' },
   ]
@@ -145,6 +150,7 @@ export function FinancePage() {
       </div>
 
       {section === 'approvals' && <ApprovalsDesk />}
+      {section === 'staff-adjustments' && <StaffAdjustmentsDesk />}
       {section === 'receivables' && <ReceivablesPayablesTab />}
       {section === 'reconciliation' && (
         <ReconciliationTab page={reconPage} setPage={setReconPage} />
@@ -1045,5 +1051,106 @@ function ReconciliationTab({
         </>
       )}
     </>
+  )
+}
+
+function StaffAdjustmentsDesk() {
+  const queryClient = useQueryClient()
+  const { can } = usePermissions()
+  const canApprove = can('finance.payment_approve')
+  const [status, setStatus] = useState<'pending' | 'approved' | 'rejected' | 'all'>('pending')
+
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ['finance', 'staff-adjustments', status],
+    queryFn: () => hrApi.salaryAdjustments(),
+  })
+
+  const rows = useMemo(() => {
+    const all = (data?.data ?? []) as StaffSalaryAdjustment[]
+    return status === 'all' ? all : all.filter((r) => (r.status ?? 'pending') === status)
+  }, [data, status])
+
+  const approve = useMutation({
+    mutationFn: (id: number) => hrApi.approveSalaryAdjustment(id),
+    onSuccess: () => { toast.success('Adjustment approved. It will be applied in payroll.'); void queryClient.invalidateQueries({ queryKey: ['finance', 'staff-adjustments'] }); void queryClient.invalidateQueries({ queryKey: ['hr'] }) },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not approve adjustment'),
+  })
+  const reject = useMutation({
+    mutationFn: (id: number) => hrApi.rejectSalaryAdjustment(id),
+    onSuccess: () => { toast.success('Adjustment rejected.'); void queryClient.invalidateQueries({ queryKey: ['finance', 'staff-adjustments'] }); void queryClient.invalidateQueries({ queryKey: ['hr'] }) },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not reject adjustment'),
+  })
+
+  const counts = useMemo(() => {
+    const all = (data?.data ?? []) as StaffSalaryAdjustment[]
+    return {
+      pending: all.filter((r) => (r.status ?? 'pending') === 'pending').length,
+      approved: all.filter((r) => r.status === 'approved').length,
+      rejected: all.filter((r) => r.status === 'rejected').length,
+      all: all.length,
+    }
+  }, [data])
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardContent className="p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-foreground">Staff bonus & deduction approvals</p>
+              <p className="mt-1 text-xs text-muted-foreground">Leave allowances and manual adjustments land here as pending. Finance approval makes them visible for payroll.</p>
+            </div>
+            <Badge variant="warning">{counts.pending} pending</Badge>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {(['pending','approved','rejected','all'] as const).map((s) => (
+              <button key={s} type="button" onClick={() => setStatus(s)} className={cn('inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors', status === s ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:text-foreground')}>
+                <span className="capitalize">{s}</span>
+                <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums text-muted-foreground">{counts[s]}</span>
+              </button>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      {isLoading && <LoadingState variant="table" rows={6} />}
+      {isError && <ErrorState error={error} onRetry={() => refetch()} />}
+      {!isLoading && !isError && rows.length === 0 && (
+        <EmptyState icon={<HandCoins className="h-6 w-6" />} title="No staff adjustments" description={status === 'pending' ? 'No pending bonus/deduction requests.' : 'No adjustments match this filter.'} />
+      )}
+      {!isLoading && !isError && rows.length > 0 && (
+        <div className="grid gap-3 md:grid-cols-2">
+          {rows.map((r) => {
+            const pending = (r.status ?? 'pending') === 'pending'
+            return (
+              <div key={r.id} className="rounded-2xl border border-border bg-card p-4 shadow-card">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-foreground">{r.user_name ?? 'Staff'}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{r.label}</p>
+                  </div>
+                  <Badge variant={r.type === 'bonus' ? 'success' : 'destructive'}>{r.type}</Badge>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                  <div className="rounded-xl border border-border/60 bg-surface-sunken/50 px-3 py-2"><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Amount</p><p className="mt-1 font-mono font-semibold text-foreground">{formatCurrency(r.amount)}</p></div>
+                  <div className="rounded-xl border border-border/60 bg-surface-sunken/50 px-3 py-2"><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Month</p><p className="mt-1 font-semibold text-foreground">{r.month ?? '—'}</p></div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Badge variant={r.status === 'approved' ? 'success' : r.status === 'rejected' ? 'destructive' : 'warning'}>{r.status ?? 'pending'}</Badge>
+                  {r.source_type === 'leave_request' && <Badge variant="outline">Leave allowance</Badge>}
+                  {r.note ? <span className="truncate text-[11px] text-muted-foreground">{r.note}</span> : null}
+                </div>
+                {pending && canApprove && (
+                  <div className="mt-4 flex items-center gap-2 border-t border-border/60 pt-3">
+                    <Button size="sm" className="flex-1" loading={approve.isPending} onClick={() => approve.mutate(r.id)}><BadgeCheck className="h-4 w-4" /> Approve</Button>
+                    <Button size="sm" variant="outline" className="flex-1" loading={reject.isPending} onClick={() => reject.mutate(r.id)}><XCircle className="h-4 w-4" /> Reject</Button>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
   )
 }

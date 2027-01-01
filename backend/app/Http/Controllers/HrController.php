@@ -388,6 +388,23 @@ class HrController extends Controller
         return ApiResponse::success(null, 'Salary adjustment removed.');
     }
 
+    public function approveSalaryAdjustment(Request $request, int $adjustment)
+    {
+        abort_unless($request->user()->can('finance.payment_approve'), 403);
+        $record = \App\Models\StaffSalaryAdjustment::query()->findOrFail($adjustment);
+
+        return ApiResponse::success($this->hr->approveSalaryAdjustment($request->user(), $record)->present(), 'Adjustment approved by finance.');
+    }
+
+    public function rejectSalaryAdjustment(Request $request, int $adjustment)
+    {
+        abort_unless($request->user()->can('finance.payment_approve'), 403);
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:255']]);
+        $record = \App\Models\StaffSalaryAdjustment::query()->findOrFail($adjustment);
+
+        return ApiResponse::success($this->hr->rejectSalaryAdjustment($request->user(), $record, $data['note'] ?? null)->present(), 'Adjustment rejected.');
+    }
+
     public function generatePayroll(Request $request)
     {
         $this->authorize($request, 'hr.payroll.run');

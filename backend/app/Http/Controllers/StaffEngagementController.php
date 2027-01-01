@@ -282,19 +282,26 @@ class StaffEngagementController extends Controller
 
     public function reviewTask(Request $request, int $task)
     {
-        // Only the business admin (or staff explicitly delegated staff.edit) can complete a task.
+        // Only the business admin (or staff explicitly delegated staff.edit) can complete/return/cancel a task.
         abort_unless($request->user()->can('staff.edit'), 403);
         $data = $request->validate([
-            'decision' => ['required', 'in:completed,accepted,returned'],
+            'decision' => ['required', 'in:completed,accepted,returned,cancelled,canceled'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
         $record = StaffTask::query()->with('documents')->findOrFail($task);
-        abort_unless($record->status === 'submitted', 422, 'The assigned staff must submit a report and evidence documents first.');
-        if (in_array($data['decision'], ['completed', 'accepted'], true) && $record->documents()->count() === 0) {
+        $decision = in_array($data['decision'], ['cancelled', 'canceled'], true) ? 'cancelled' : $data['decision'];
+
+        if (in_array($decision, ['completed', 'accepted', 'returned'], true)) {
+            abort_unless($record->status === 'submitted', 422, 'The assigned staff must submit a report and evidence documents first.');
+        }
+        if (in_array($decision, ['completed', 'accepted'], true) && $record->documents()->count() === 0) {
             abort(422, 'Evidence documents are required before marking a task completed.');
         }
+        if ($decision === 'cancelled' && in_array($record->status, ['completed', 'cancelled'], true)) {
+            abort(422, 'This task can no longer be cancelled.');
+        }
 
-        $status = $data['decision'] === 'returned' ? 'returned' : 'completed';
+        $status = $decision === 'returned' ? 'returned' : ($decision === 'cancelled' ? 'cancelled' : 'completed');
         $record->forceFill([
             'status' => $status,
             'review_notes' => $data['notes'] ?? null,
@@ -303,7 +310,9 @@ class StaffEngagementController extends Controller
         ])->save();
         AuditLog::record('staff.task_reviewed', 'staff_task', (int) $record->id, ['decision' => $status]);
 
-        return ApiResponse::success($record->present(true), $status === 'completed' ? 'Task completed.' : 'Task returned for revision.');
+        $message = $status === 'completed' ? 'Task completed.' : ($status === 'cancelled' ? 'Task cancelled.' : 'Task returned for revision.');
+
+        return ApiResponse::success($record->present(true), $message);
     }
 
     public function comments(Request $request)
@@ -364,9 +373,22 @@ class StaffEngagementController extends Controller
             'response' => $data['response'],
             'responded_by' => $request->user()->id,
             'responded_at' => now(),
+            'read_at' => $record->read_at ?? now(),
+            'read_by' => $record->read_by ?? $request->user()->id,
         ])->save();
 
         return ApiResponse::success($record->present(), 'Response recorded.');
+    }
+
+    public function markCommentRead(Request $request, int $comment)
+    {
+        $this->manage($request);
+        $record = StaffComment::query()->findOrFail($comment);
+        if (! $record->read_at) {
+            $record->forceFill(['read_at' => now(), 'read_by' => $request->user()->id])->save();
+        }
+
+        return ApiResponse::success($record->present(), 'Comment marked as read.');
     }
 
     /** Stream an engagement document via a short-lived signed URL (works in a new browser tab). */

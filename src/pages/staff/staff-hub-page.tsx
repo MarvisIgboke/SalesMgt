@@ -102,6 +102,9 @@ export function StaffHubPage() {
   const [engagementOpen, setEngagementOpen] = useState(false)
   const [engagementTab, setEngagementTab] = useState<'announcements' | 'queries' | 'tasks' | 'comments'>('announcements')
   const [taskDetailsId, setTaskDetailsId] = useState<number | null>(null)
+  const [engagementDetail, setEngagementDetail] = useState<{
+    id: string; kind: string; title: string; body: string; who: string; status: string; date: string; taskId: number | null; documents?: import('@/lib/api/endpoints/staff').EngagementDocument[]
+  } | null>(null)
   const [announcement, setAnnouncement] = useState({ title: '', body: '', audience: 'all', branch_id: '', department_id: '' })
   const [queryForm, setQueryForm] = useState({ staff_id: '', title: '', message: '' })
   const [taskForm, setTaskForm] = useState({ staff_id: '', title: '', description: '', due_date: '' })
@@ -296,8 +299,12 @@ export function StaffHubPage() {
     onError,
   })
   const reviewTask = useMutation({
-    mutationFn: ({ id, decision, notes }: { id: number; decision: 'completed' | 'returned'; notes?: string }) => staffApi.reviewTask(id, decision, notes),
-    onSuccess: (res) => { toast.success(res.data.status === 'completed' ? 'Task marked completed' : 'Task returned for revision'); reload() },
+    mutationFn: ({ id, decision, notes }: { id: number; decision: 'completed' | 'returned' | 'cancelled'; notes?: string }) => staffApi.reviewTask(id, decision, notes),
+    onSuccess: (res) => {
+      const s = res.data.status
+      toast.success(s === 'completed' ? 'Task marked completed' : s === 'cancelled' ? 'Task cancelled' : 'Task returned for revision')
+      reload()
+    },
     onError,
   })
   const createComment = useMutation({
@@ -694,11 +701,11 @@ export function StaffHubPage() {
             rows={engagementPagedRows}
             columns={[
               { key: 'kind', label: 'Type', render: (i) => <Badge variant="outline">{i.kind}</Badge> },
-              { key: 'title', label: 'Title', render: (i) => i.taskId != null ? (
-                <button type="button" onClick={() => openTaskDetails(i.taskId!)} className="text-left font-semibold text-primary hover:underline">
+              { key: 'title', label: 'Title', render: (i) => (
+                <button type="button" onClick={() => setEngagementDetail(i)} className="text-left font-semibold text-primary hover:underline">
                   {i.title}
                 </button>
-              ) : <span className="font-semibold">{i.title}</span> },
+              ) },
               { key: 'who', label: 'Staff / Audience', render: (i) => i.who || '—' },
               { key: 'body', label: 'Details', render: (i) => (
                 <span className="block w-56 truncate text-xs text-muted-foreground" title={i.body || ''}>{i.body || '—'}</span>
@@ -708,7 +715,7 @@ export function StaffHubPage() {
             ]}
             icon={MessageSquare}
             renderCard={(item) => (
-              <EngagementRecordCard item={item} onOpenTask={openTaskDetails} />
+              <EngagementRecordCard item={item} onOpenTask={openTaskDetails} onOpen={setEngagementDetail} />
             )}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={announcements.isLoading || queries.isLoading || tasks.isLoading || comments.isLoading}
@@ -1180,7 +1187,7 @@ export function StaffHubPage() {
                     </section>
                   )}
 
-                  {showReview && (
+                  {(showReview || (canComplete && !['completed', 'cancelled'].includes(status))) && (
                     <section className="space-y-2 rounded-xl border border-border/70 bg-surface-sunken/30 p-3">
                       <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Admin review</h4>
                       <p className="text-xs text-muted-foreground">Review the submitted report and evidence documents above before deciding.</p>
@@ -1190,12 +1197,21 @@ export function StaffHubPage() {
                         placeholder="Review note (optional)"
                       />
                       <div className="flex flex-wrap gap-2">
-                        <Button size="sm" loading={reviewTask.isPending} onClick={() => reviewTask.mutate({ id: item.id, decision: 'completed', notes: reviewNotes[item.id] })}>
-                          Mark completed
-                        </Button>
-                        <Button size="sm" variant="destructive" loading={reviewTask.isPending} onClick={() => reviewTask.mutate({ id: item.id, decision: 'returned', notes: reviewNotes[item.id] })}>
-                          Return
-                        </Button>
+                        {showReview && (
+                          <>
+                            <Button size="sm" loading={reviewTask.isPending} onClick={() => reviewTask.mutate({ id: item.id, decision: 'completed', notes: reviewNotes[item.id] })}>
+                              Mark completed
+                            </Button>
+                            <Button size="sm" variant="outline" loading={reviewTask.isPending} onClick={() => reviewTask.mutate({ id: item.id, decision: 'returned', notes: reviewNotes[item.id] })}>
+                              Return
+                            </Button>
+                          </>
+                        )}
+                        {canComplete && !['completed', 'cancelled'].includes(status) && (
+                          <Button size="sm" variant="destructive" loading={reviewTask.isPending} onClick={() => reviewTask.mutate({ id: item.id, decision: 'cancelled', notes: reviewNotes[item.id] })}>
+                            Cancel task
+                          </Button>
+                        )}
                       </div>
                     </section>
                   )}
@@ -1207,6 +1223,55 @@ export function StaffHubPage() {
               </>
             )
           })()}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={engagementDetail !== null} onOpenChange={(open) => !open && setEngagementDetail(null)}>
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+          {engagementDetail && (
+            <>
+              <DialogHeader className="space-y-2 border-b border-border/70 pb-4">
+                <div className="flex flex-wrap items-start justify-between gap-3 pr-6">
+                  <div className="min-w-0">
+                    <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{engagementDetail.kind} details</span>
+                    <DialogTitle className="mt-1 text-lg leading-tight">{engagementDetail.title}</DialogTitle>
+                    <DialogDescription>
+                      {[engagementDetail.who, engagementDetail.date ? formatDateTime(engagementDetail.date) : null].filter(Boolean).join(' · ') || 'Engagement record'}
+                    </DialogDescription>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline">{engagementDetail.kind}</Badge>
+                    {engagementDetail.status ? <StatusBadge status={engagementDetail.status} /> : null}
+                  </div>
+                </div>
+              </DialogHeader>
+              <div className="grid gap-4">
+                <div className="grid grid-cols-2 gap-3 rounded-xl border border-border/70 bg-surface-sunken/40 p-3 sm:grid-cols-3">
+                  <div><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Type</p><p className="mt-1 text-xs font-medium">{engagementDetail.kind}</p></div>
+                  <div><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Staff / Audience</p><p className="mt-1 text-xs font-medium">{engagementDetail.who || '—'}</p></div>
+                  <div><p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">Date</p><p className="mt-1 text-xs font-medium">{engagementDetail.date ? formatDateTime(engagementDetail.date) : '—'}</p></div>
+                </div>
+                <section className="space-y-1.5">
+                  <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Details</h4>
+                  <p className="whitespace-pre-wrap rounded-xl border border-border/70 bg-surface-elevated p-3 text-sm text-foreground">{engagementDetail.body || 'No details provided.'}</p>
+                </section>
+                {engagementDetail.documents?.length ? (
+                  <section className="space-y-2">
+                    <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Documents & evidence</h4>
+                    <EngagementDocumentList documents={engagementDetail.documents} />
+                  </section>
+                ) : null}
+              </div>
+              <DialogFooter className="gap-2 border-t border-border/70 pt-4">
+                {engagementDetail.taskId != null ? (
+                  <Button onClick={() => { const id = engagementDetail.taskId!; setEngagementDetail(null); openTaskDetails(id); }}>
+                    <ClipboardCheck className="h-4 w-4" /> Open task
+                  </Button>
+                ) : null}
+                <Button variant="outline" onClick={() => setEngagementDetail(null)}>Close</Button>
+              </DialogFooter>
+            </>
+          )}
         </DialogContent>
       </Dialog>
 

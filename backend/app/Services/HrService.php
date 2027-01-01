@@ -358,6 +358,27 @@ class HrService
                 }
             }
 
+            // Post leave allowance as a pending bonus; finance must approve before payroll picks it up.
+            if ($approve && (float) $request->allowance_amount > 0) {
+                StaffSalaryAdjustment::query()->firstOrCreate(
+                    [
+                        'business_id' => TenantContext::businessId(),
+                        'source_type' => 'leave_request',
+                        'source_id' => (int) $request->id,
+                    ],
+                    [
+                        'user_id' => (int) $request->user_id,
+                        'month' => Carbon::parse($request->from_date)->startOfMonth()->toDateString(),
+                        'type' => 'bonus',
+                        'label' => 'Leave allowance - '.($request->type?->name ?? 'Leave'),
+                        'amount' => round((float) $request->allowance_amount, 2),
+                        'note' => 'Auto-posted on leave approval. Awaiting finance approval.',
+                        'status' => 'pending',
+                        'created_by' => $user->id,
+                    ],
+                );
+            }
+
             Notification::notify(
                 (int) $request->user_id,
                 $approve ? 'hr.leave_approved' : 'hr.leave_rejected',
@@ -449,6 +470,7 @@ class HrService
         $input = collect($lines)->keyBy('user_id');
         $adjustments = StaffSalaryAdjustment::query()
             ->whereDate('month', $monthDate->toDateString())
+            ->where('status', 'approved')
             ->get()
             ->groupBy('user_id');
         $staff = User::query()
@@ -691,6 +713,7 @@ class HrService
                 'label' => $data['label'],
                 'amount' => round((float) $data['amount'], 2),
                 'note' => $data['note'] ?? null,
+                'status' => 'pending',
                 'created_by' => $actor->id,
             ]);
             AuditLog::record('hr.salary_adjustment_created', 'staff_salary_adjustment', (int) $adjustment->id, [
@@ -699,6 +722,33 @@ class HrService
 
             return $adjustment;
         });
+    }
+
+    public function approveSalaryAdjustment(User $actor, StaffSalaryAdjustment $adjustment): StaffSalaryAdjustment
+    {
+        if (($adjustment->status ?? 'pending') !== 'pending') {
+            throw new ApiException('ADJUSTMENT_NOT_PENDING', 'Only a pending adjustment can be approved.', 422);
+        }
+        $adjustment->forceFill(['status' => 'approved', 'approved_by' => $actor->id, 'approved_at' => now()])->save();
+        AuditLog::record('hr.salary_adjustment_approved', 'staff_salary_adjustment', (int) $adjustment->id, []);
+
+        return $adjustment->fresh('user');
+    }
+
+    public function rejectSalaryAdjustment(User $actor, StaffSalaryAdjustment $adjustment, ?string $note = null): StaffSalaryAdjustment
+    {
+        if (($adjustment->status ?? 'pending') !== 'pending') {
+            throw new ApiException('ADJUSTMENT_NOT_PENDING', 'Only a pending adjustment can be rejected.', 422);
+        }
+        $adjustment->forceFill([
+            'status' => 'rejected',
+            'approved_by' => $actor->id,
+            'approved_at' => now(),
+            'note' => $note ?: $adjustment->note,
+        ])->save();
+        AuditLog::record('hr.salary_adjustment_rejected', 'staff_salary_adjustment', (int) $adjustment->id, []);
+
+        return $adjustment->fresh('user');
     }
 
     public function deleteSalaryAdjustment(StaffSalaryAdjustment $adjustment): void

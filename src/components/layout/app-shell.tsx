@@ -4,6 +4,7 @@ import { Sidebar } from './sidebar'
 import { Header } from './header'
 import { MobileNav } from './mobile-nav'
 import { ConnectivityIndicator } from './connectivity-indicator'
+import { AnnouncementTicker } from './announcement-ticker'
 import { useAppStore } from '@/stores/app'
 import { cn } from '@/lib/utils'
 
@@ -28,6 +29,7 @@ export function AppShell() {
         )}
       >
         <Header />
+        <AnnouncementTicker />
 
         <main
           className={cn(

@@ -573,6 +573,16 @@ export function SalaryManagementPage() {
     onSuccess: () => { toast.success('Salary adjustment removed'); reload() },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not remove adjustment'),
   })
+  const approveAdjustment = useMutation({
+    mutationFn: (id: number) => hrApi.approveSalaryAdjustment(id),
+    onSuccess: () => { toast.success('Adjustment approved by finance'); reload() },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not approve adjustment'),
+  })
+  const rejectAdjustment = useMutation({
+    mutationFn: (id: number) => hrApi.rejectSalaryAdjustment(id),
+    onSuccess: () => { toast.success('Adjustment rejected'); reload() },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not reject adjustment'),
+  })
   const exportPayslip = async (lineId: number) => {
     try { downloadPayslipPdf((await hrApi.payslip(lineId)).data); toast.success('Payslip PDF downloaded') }
     catch { toast.error('Could not export payslip') }
@@ -729,22 +739,43 @@ export function SalaryManagementPage() {
             subtitle="Recorded staff adjustments applied when payroll is generated"
             rows={adjustmentPages.pagedRows}
             columns={[
-              { key: 'staff', label: 'Staff', render: (a) => a.user_name ?? '—' },
-              { key: 'month', label: 'Month', render: (a) => a.month ?? '—' },
+              { key: 'staff', label: 'Staff', render: (a) => a.user_name ?? '-' },
+              { key: 'month', label: 'Month', render: (a) => a.month ?? '-' },
               { key: 'type', label: 'Type', render: (a) => <Badge variant={a.type === 'bonus' ? 'success' : 'destructive'}>{a.type}</Badge> },
               { key: 'label', label: 'Label', render: (a) => a.label },
               { key: 'amount', label: 'Amount', align: 'right', render: (a) => formatCurrency(a.amount) },
-              { key: 'actions', label: 'Actions', align: 'right', render: (a) => can('hr.payroll.run') ? (
-                <Button variant="ghost" size="sm" disabled={removeAdjustment.isPending} onClick={() => removeAdjustment.mutate(a.id)}>Remove</Button>
-              ) : '—' },
+              { key: 'status', label: 'Status', render: (a) => <Badge variant={a.status === 'approved' ? 'success' : a.status === 'rejected' ? 'destructive' : 'warning'}>{a.status ?? 'pending'}</Badge> },
+              { key: 'actions', label: 'Actions', align: 'right', render: (a) => (
+                <div className="flex justify-end gap-1">
+                  {(a.status ?? 'pending') === 'pending' && can('finance.payment_approve') && (
+                    <>
+                      <Button variant="ghost" size="sm" disabled={approveAdjustment.isPending} onClick={() => approveAdjustment.mutate(a.id)}>Approve</Button>
+                      <Button variant="ghost" size="sm" disabled={rejectAdjustment.isPending} onClick={() => rejectAdjustment.mutate(a.id)}>Reject</Button>
+                    </>
+                  )}
+                  {can('hr.payroll.run') && <Button variant="ghost" size="sm" disabled={removeAdjustment.isPending} onClick={() => removeAdjustment.mutate(a.id)}>Remove</Button>}
+                </div>
+              ) },
             ]}
             cardTitle={(a) => a.user_name ?? 'Staff'}
             cardSubtitle={(a) => `${a.type} · ${a.month ?? ''}`}
             cardMeta={(a) => <span className="font-mono text-sm font-bold">{formatCurrency(a.amount)}</span>}
-            cardFields={(a) => [{ label: 'Label', value: a.label }, ...(a.note ? [{ label: 'Note', value: a.note }] : [])]}
-            cardActions={(a) => can('hr.payroll.run') ? (
-              <Button variant="ghost" size="sm" disabled={removeAdjustment.isPending} onClick={() => removeAdjustment.mutate(a.id)}>Remove</Button>
-            ) : undefined}
+            cardFields={(a) => [
+              { label: 'Label', value: a.label },
+              { label: 'Status', value: <Badge variant={a.status === 'approved' ? 'success' : a.status === 'rejected' ? 'destructive' : 'warning'}>{a.status ?? 'pending'}</Badge> },
+              ...(a.note ? [{ label: 'Note', value: a.note }] : []),
+            ]}
+            cardActions={(a) => (
+              <div className="flex flex-wrap gap-1">
+                {(a.status ?? 'pending') === 'pending' && can('finance.payment_approve') && (
+                    <>
+                      <Button variant="ghost" size="sm" disabled={approveAdjustment.isPending} onClick={() => approveAdjustment.mutate(a.id)}>Approve</Button>
+                      <Button variant="ghost" size="sm" disabled={rejectAdjustment.isPending} onClick={() => rejectAdjustment.mutate(a.id)}>Reject</Button>
+                    </>
+                )}
+                {can('hr.payroll.run') && <Button variant="ghost" size="sm" disabled={removeAdjustment.isPending} onClick={() => removeAdjustment.mutate(a.id)}>Remove</Button>}
+              </div>
+            )}
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={adjustmentsQuery.isLoading}
             emptyTitle="No bonus or deduction entries"

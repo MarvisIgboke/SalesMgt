@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import {
-  ArrowUpRight,
   Bell,
   Building2,
   CalendarDays,
@@ -456,16 +455,24 @@ const DEFAULT_KIND_STYLE: KindStyle = {
 export function EngagementRecordCard({
   item,
   onOpenTask,
+  onOpen,
 }: {
   item: EngagementCardItem
   onOpenTask?: (taskId: number) => void
+  onOpen?: (item: EngagementCardItem) => void
 }) {
   const style = ENGAGEMENT_KIND_STYLES[item.kind] ?? DEFAULT_KIND_STYLE
   const KindIcon = style.icon
 
   return (
-    <PremiumCardShell>
-      <div className="flex flex-1 flex-col p-4">
+    <PremiumCardShell className={onOpen ? 'cursor-pointer' : undefined}>
+      <div
+        className="flex flex-1 flex-col p-4"
+        role={onOpen ? 'button' : undefined}
+        tabIndex={onOpen ? 0 : undefined}
+        onClick={onOpen ? () => onOpen(item) : undefined}
+        onKeyDown={onOpen ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(item) } } : undefined}
+      >
         <div className="flex items-start gap-3">
           <span
             className={cn(
@@ -492,13 +499,13 @@ export function EngagementRecordCard({
             {item.taskId != null ? (
               <button
                 type="button"
-                onClick={() => onOpenTask?.(item.taskId as number)}
+                onClick={(e) => { e.stopPropagation(); onOpenTask?.(item.taskId as number) }}
                 className="mt-1.5 block max-w-full truncate text-left text-[15px] font-bold leading-snug tracking-tight text-foreground underline-offset-2 transition-colors hover:text-primary hover:underline"
               >
                 {item.title}
               </button>
             ) : (
-              <h4 className="mt-1.5 truncate text-[15px] font-bold leading-snug tracking-tight text-foreground" title={item.title}>
+              <h4 className="mt-1.5 truncate text-[15px] font-bold leading-snug tracking-tight text-foreground underline-offset-2 transition-colors group-hover:text-primary group-hover:underline" title={item.title}>
                 {item.title}
               </h4>
             )}
@@ -537,21 +544,30 @@ export function EngagementRecordCard({
           </div>
         ) : null}
 
-        {item.taskId != null ? (
-          <div className="mt-auto pt-4">
+        <div className="mt-auto flex items-center gap-2 pt-4">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-9 flex-1 gap-1.5 rounded-xl text-xs font-semibold transition-colors hover:border-primary/50 hover:bg-primary/5 hover:text-primary"
+            onClick={(e) => { e.stopPropagation(); onOpen?.(item) }}
+          >
+            <Eye className="h-3.5 w-3.5" />
+            View details
+          </Button>
+          {item.taskId != null ? (
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className="h-9 w-full gap-1.5 rounded-xl text-xs font-semibold transition-colors hover:border-primary/50 hover:bg-primary/5 hover:text-primary"
-              onClick={() => onOpenTask?.(item.taskId as number)}
+              className="h-9 gap-1.5 rounded-xl text-xs font-semibold transition-colors hover:border-primary/50 hover:bg-primary/5 hover:text-primary"
+              onClick={(e) => { e.stopPropagation(); onOpenTask?.(item.taskId as number) }}
             >
               <ListChecks className="h-3.5 w-3.5" />
               Open task
-              <ArrowUpRight className="h-3.5 w-3.5" />
             </Button>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </div>
     </PremiumCardShell>
   )

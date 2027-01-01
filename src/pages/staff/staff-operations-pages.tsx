@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Activity, Download, Eye, FileImage, FileSpreadsheet, FileText, FolderOpen, Image as ImageIcon, Layers, Plus, Printer, Search, ShieldCheck, Table2, Trash2, Users, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -6,6 +6,7 @@ import { CardActions } from '@/components/common/card-actions'
 import { Pagination } from '@/components/common/pagination'
 import { EmptyState } from '@/components/common/empty-state'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -606,16 +607,26 @@ export function StaffDocumentsPage() {
 
 export function StaffEodReportsPage() {
   const analytics = useStaffAnalytics()
+  const { can } = usePermissions()
+  const queryClient = useQueryClient()
   const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   const [staffId, setStaffId] = useState('')
   const [date, setDate] = useState(() => localDate(new Date()))
-  const staffList = useQuery({ queryKey: ['staff-eod', 'picker'], queryFn: () => staffEodApi.staff() })
+  const [note, setNote] = useState('')
+  const canViewAll = can('staff_eod.view_all')
+  const staffList = useQuery({ queryKey: ['staff-eod', 'picker'], queryFn: () => staffEodApi.staff(), enabled: canViewAll })
   const eod = useQuery({
     queryKey: ['staff-eod', staffId, date],
     queryFn: () => staffEodApi.get({ user_id: staffId ? Number(staffId) : undefined, date }),
     placeholderData: (prev) => prev,
   })
   const doc = eod.data?.data
+  useEffect(() => { setNote(doc?.note ?? '') }, [doc?.note, doc?.reference])
+  const saveNote = useMutation({
+    mutationFn: () => staffEodApi.saveNote({ user_id: staffId ? Number(staffId) : undefined, date, note }),
+    onSuccess: () => { toast.success('EOD note saved'); void queryClient.invalidateQueries({ queryKey: ['staff-eod'] }) },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Could not save note'),
+  })
   const rows = doc?.sections.reduce((sum, section) => sum + section.rows.length, 0) ?? 0
   const metrics = doc?.sections.reduce((sum, section) => sum + section.kpis.length, 0) ?? 0
   const ribbon = [
@@ -663,7 +674,7 @@ export function StaffEodReportsPage() {
               <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Staff &amp; role</span>
               <select value={staffId} onChange={(e) => setStaffId(e.target.value)} className="h-10 rounded-xl border border-input bg-background px-3 text-xs">
                 <option value="">My EOD</option>
-                {(staffList.data?.data ?? []).map((s) => (
+                {canViewAll && (staffList.data?.data ?? []).map((s) => (
                   <option key={s.id} value={s.id}>{s.name}{s.position ? ` · ${s.position}` : ''}</option>
                 ))}
               </select>
@@ -691,7 +702,21 @@ export function StaffEodReportsPage() {
               <div className="shimmer h-64 rounded-2xl border border-border/70 bg-card" />
             </div>
           )}
-          {!eod.isLoading && doc && <StaffEodView document={doc} />}
+          {!eod.isLoading && doc && (
+            <div className="space-y-4">
+              <StaffEodView document={doc} />
+              <div className="rounded-2xl border border-border/70 bg-card p-4 shadow-card">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-foreground">EOD Note</h3>
+                    <p className="mt-0.5 text-xs text-muted-foreground">Add a note to this end-of-day report for record keeping.</p>
+                  </div>
+                  <Button size="sm" loading={saveNote.isPending} onClick={() => saveNote.mutate()}>Save note</Button>
+                </div>
+                <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={4} className="mt-3" placeholder="Write a note about this EOD report..." />
+              </div>
+            </div>
+          )}
           {!eod.isLoading && !doc && <EmptyState title="No EOD report for this date" />}
         </>
       )}

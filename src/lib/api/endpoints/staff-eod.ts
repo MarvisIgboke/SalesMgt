@@ -23,6 +23,7 @@ export interface StaffEodDocument {
   generated_at: string
   sections: StaffEodSection[]
   audit_hash: string
+  note?: string | null
 }
 
 export const staffEodApi = {
@@ -30,4 +31,7 @@ export const staffEodApi = {
     http.get<ApiEnvelope<StaffEodDocument>>('/staff/eod', { params }),
 
   staff: () => http.get<ApiEnvelope<Array<{ id: number; name: string; position?: string | null }>>>('/staff/eod/staff'),
+
+  saveNote: (input: { user_id?: number; date: string; note?: string | null }) =>
+    http.post<ApiEnvelope<{ note?: string | null; date: string }>>('/staff/eod/note', input),
 }
