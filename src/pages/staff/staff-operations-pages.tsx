@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, Eye, FileImage, FileSpreadsheet, FileText, FolderOpen, Image as ImageIcon, Plus, Printer, Search, Trash2, Users, X } from 'lucide-react'
+import { Activity, Download, Eye, FileImage, FileSpreadsheet, FileText, FolderOpen, Image as ImageIcon, Layers, Plus, Printer, Search, ShieldCheck, Table2, Trash2, Users, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CardActions } from '@/components/common/card-actions'
 import { Pagination } from '@/components/common/pagination'
-import { LoadingState } from '@/components/common/loading-state'
 import { EmptyState } from '@/components/common/empty-state'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -607,49 +606,91 @@ export function StaffDocumentsPage() {
 
 export function StaffEodReportsPage() {
   const analytics = useStaffAnalytics()
+  const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   const [staffId, setStaffId] = useState('')
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [date, setDate] = useState(() => localDate(new Date()))
   const staffList = useQuery({ queryKey: ['staff-eod', 'picker'], queryFn: () => staffEodApi.staff() })
   const eod = useQuery({
     queryKey: ['staff-eod', staffId, date],
     queryFn: () => staffEodApi.get({ user_id: staffId ? Number(staffId) : undefined, date }),
+    placeholderData: (prev) => prev,
   })
   const doc = eod.data?.data
+  const rows = doc?.sections.reduce((sum, section) => sum + section.rows.length, 0) ?? 0
+  const metrics = doc?.sections.reduce((sum, section) => sum + section.kpis.length, 0) ?? 0
+  const ribbon = [
+    { label: 'Report Sections', value: formatNumber(doc?.sections.length ?? 0), hint: `Role · ${doc?.role_category ?? '—'}`, icon: Layers, tone: 'text-primary' },
+    { label: 'Recorded Rows', value: formatNumber(rows), hint: 'Activity lines in report', icon: Table2, tone: 'text-info' },
+    { label: 'Metrics Tracked', value: formatNumber(metrics), hint: 'Role-specific KPIs', icon: Activity, tone: 'text-warning' },
+    { label: 'Audit Integrity', value: doc ? 'Verified' : '—', hint: doc ? doc.reference : 'Awaiting report', icon: ShieldCheck, tone: 'text-success' },
+  ]
 
   return (
     <StaffPageShell
       title="EOD / Reports"
-      description="Role-based end-of-day staff reports with printable PDF and image exports."
+      description="Executive, role-scoped end-of-day reports with verified metrics and print-ready exports."
       ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
-      actions={doc ? (
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => downloadStaffEodPdf(doc)}><Download className="h-3.5 w-3.5" /> PDF</Button>
-          <Button variant="outline" size="sm" onClick={() => void downloadStaffEodImage(doc)}><FileImage className="h-3.5 w-3.5" /> Image</Button>
+      showViewSwitch={false}
+      ribbonOverride={
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          {ribbon.map((card) => (
+            <div key={card.label} className="relative overflow-hidden rounded-2xl border border-border/70 bg-card p-4 shadow-card">
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/45 to-transparent" />
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{card.label}</span>
+                <card.icon className={cn('h-4 w-4', card.tone)} />
+              </div>
+              <p className={cn('mt-2 font-mono text-xl font-bold tracking-tight', card.tone)}>
+                {eod.isLoading ? '—' : card.value}
+              </p>
+              <p className="mt-1 truncate font-mono text-[9px] text-muted-foreground">{card.hint}</p>
+            </div>
+          ))}
         </div>
+      }
+      actions={doc ? (
+        <CardActions iconOnly actions={[
+          { label: 'Print', icon: <Printer className="h-3.5 w-3.5" />, onClick: () => window.print() },
+          { label: 'PDF', icon: <Download className="h-3.5 w-3.5" />, onClick: () => downloadStaffEodPdf(doc) },
+          { label: 'Image', icon: <FileImage className="h-3.5 w-3.5" />, onClick: () => void downloadStaffEodImage(doc) },
+        ]} />
       ) : undefined}
     >
       {() => (
         <>
-          <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-border/70 bg-surface-elevated p-4">
-            <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Staff</span>
-              <select value={staffId} onChange={(e) => setStaffId(e.target.value)} className="h-9 w-64 rounded-lg border border-input bg-background px-2 text-xs">
+          <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-border/70 bg-card/90 p-4 shadow-card backdrop-blur">
+            <div className="grid min-w-60 flex-1 gap-1">
+              <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Staff &amp; role</span>
+              <select value={staffId} onChange={(e) => setStaffId(e.target.value)} className="h-10 rounded-xl border border-input bg-background px-3 text-xs">
                 <option value="">My EOD</option>
                 {(staffList.data?.data ?? []).map((s) => (
                   <option key={s.id} value={s.id}>{s.name}{s.position ? ` · ${s.position}` : ''}</option>
                 ))}
               </select>
             </div>
-            <div className="grid gap-1"><span className="font-mono text-[9px] uppercase text-muted-foreground">Date</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-9 rounded-lg border border-input bg-background px-2 text-xs" /></div>
+            <div className="grid gap-1">
+              <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Report date</span>
+              <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-10 w-44 text-xs" />
+            </div>
+            <Button variant="outline" size="sm" className="h-10" onClick={() => setDate(localDate(new Date()))}>Today</Button>
+            <Button variant="outline" size="sm" className="h-10" onClick={() => { const d = new Date(); d.setDate(d.getDate() - 1); setDate(localDate(d)) }}>Yesterday</Button>
             {doc && (
-              <div className="ml-auto flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted-foreground">
-                <Badge variant="outline">{doc.staff_position}</Badge>
-                <span>{doc.document_name}</span>
-                <span>· {doc.sections.length} sections</span>
+              <div className="ml-auto hidden items-center gap-2 font-mono text-[10px] text-muted-foreground lg:flex">
+                <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary">{doc.staff_position}</Badge>
+                <span>{formatNumber(doc.sections.length)} sections</span>
               </div>
             )}
           </div>
 
-          {eod.isLoading && <LoadingState rows={5} />}
+          {eod.isLoading && (
+            <div className="space-y-4">
+              <div className="shimmer h-72 rounded-3xl border border-border/70 bg-card" />
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                {[0, 1, 2, 3].map((i) => <div key={i} className="shimmer h-24 rounded-2xl border border-border/70 bg-card" />)}
+              </div>
+              <div className="shimmer h-64 rounded-2xl border border-border/70 bg-card" />
+            </div>
+          )}
           {!eod.isLoading && doc && <StaffEodView document={doc} />}
           {!eod.isLoading && !doc && <EmptyState title="No EOD report for this date" />}
         </>

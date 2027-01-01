@@ -235,6 +235,47 @@
   }
 }
 
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  .staff-eod-print,
+  .staff-eod-print * {
+    visibility: visible !important;
+  }
+  .staff-eod-print {
+    color-scheme: light;
+    --foreground: 222 47% 11%;
+    --muted-foreground: 215 16% 40%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --surface-sunken: 210 20% 96%;
+    --surface-elevated: 0 0% 100%;
+    --border: 214 20% 85%;
+    --primary: 262 83% 45%;
+    --success: 152 72% 34%;
+    --info: 199 92% 38%;
+    --warning: 30 95% 45%;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-width: none;
+    padding: 0;
+    background: #fff !important;
+    color: #111 !important;
+  }
+  .staff-eod-print .sticky {
+    position: static !important;
+  }
+  .staff-eod-print button {
+    display: none !important;
+  }
+  @page {
+    margin: 12mm;
+  }
+}
+
 @layer utilities {
   .safe-bottom {
     padding-bottom: env(safe-area-inset-bottom);

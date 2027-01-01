@@ -12,6 +12,7 @@ export function StaffPageShell({
   ribbonOverride,
   actions,
   defaultViewMode = 'cards',
+  showViewSwitch = true,
   children,
 }: {
   title: string
@@ -21,6 +22,7 @@ export function StaffPageShell({
   ribbonOverride?: ReactNode
   actions?: ReactNode
   defaultViewMode?: 'cards' | 'table'
+  showViewSwitch?: boolean
   children: (view: { viewMode: 'cards' | 'table'; setViewMode: (mode: 'cards' | 'table') => void }) => ReactNode
 }) {
   const [viewMode, setViewMode] = useState<'cards' | 'table'>(defaultViewMode)
@@ -29,7 +31,7 @@ export function StaffPageShell({
     <div className="animate-fade-in space-y-4 pb-20">
       <PageHeader eyebrow="Staffs Mgt" title={title} description={description}>
         {actions}
-        <ViewSwitch value={viewMode} onChange={setViewMode} />
+        {showViewSwitch && <ViewSwitch value={viewMode} onChange={setViewMode} />}
       </PageHeader>
       {ribbonOverride ?? <StaffRibbonStats data={ribbon} loading={ribbonLoading} />}
       <div className="space-y-3">{children({ viewMode, setViewMode })}</div>
