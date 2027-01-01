@@ -11,6 +11,7 @@ export function StaffPageShell({
   ribbonLoading = false,
   ribbonOverride,
   actions,
+  defaultViewMode = 'cards',
   children,
 }: {
   title: string
@@ -19,9 +20,10 @@ export function StaffPageShell({
   ribbonLoading?: boolean
   ribbonOverride?: ReactNode
   actions?: ReactNode
+  defaultViewMode?: 'cards' | 'table'
   children: (view: { viewMode: 'cards' | 'table'; setViewMode: (mode: 'cards' | 'table') => void }) => ReactNode
 }) {
-  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>(defaultViewMode)
 
   return (
     <div className="animate-fade-in space-y-4 pb-20">

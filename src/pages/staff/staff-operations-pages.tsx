@@ -6,6 +6,7 @@ import { CardActions } from '@/components/common/card-actions'
 import { Pagination } from '@/components/common/pagination'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { StatusBadge } from '@/components/common/status-badge'
 import { StaffPageShell } from '@/features/staff/staff-page-shell'
@@ -140,6 +141,7 @@ export function StaffSalesShiftsPage() {
       title="Staff Sales / Shifts"
       description="Sales, shifts and POS sale sessions across the workforce."
       ribbon={analytics.ribbon} ribbonLoading={analytics.loading}
+      defaultViewMode="table"
       ribbonOverride={
         <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           {ribbon.map((card) => (
@@ -203,6 +205,16 @@ export function StaffSalesShiftsPage() {
             <Button variant="outline" size="sm" onClick={reset}>All dates</Button>
           </div>
 
+          <Tabs defaultValue="sales">
+            <div className="visible-x-scrollbar overflow-x-auto rounded-xl border border-border bg-surface-elevated px-2 pt-2">
+              <TabsList className="w-max min-w-full justify-start">
+                <TabsTrigger value="sales">Approved Sales <span className="ml-1.5 rounded-full bg-surface-sunken px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">{formatNumber(saleRows.length)}</span></TabsTrigger>
+                <TabsTrigger value="shifts">Shifts <span className="ml-1.5 rounded-full bg-surface-sunken px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">{formatNumber(shiftRows.length)}</span></TabsTrigger>
+                <TabsTrigger value="sessions">Sale Sessions <span className="ml-1.5 rounded-full bg-surface-sunken px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">{formatNumber(sessionRows.length)}</span></TabsTrigger>
+              </TabsList>
+            </div>
+
+          <TabsContent value="sales" className="m-0 space-y-3">
           <StaffDataPanel
             title="Approved Sales"
             subtitle={`${saleRows.length} approved sales · ${formatCurrency(saleRows.reduce((s, r) => s + Number(r.total ?? 0), 0))}`}
@@ -231,7 +243,9 @@ export function StaffSalesShiftsPage() {
             emptyTitle="No approved sales"
           />
           <Pagination page={salePage.page} lastPage={salePage.lastPage} total={saleRows.length} totalLabel="sales" onPageChange={salePage.onPageChange} />
+          </TabsContent>
 
+          <TabsContent value="shifts" className="m-0 space-y-3">
           <StaffDataPanel
             title="Shifts"
             subtitle={`${shiftRows.length} shifts`}
@@ -260,7 +274,9 @@ export function StaffSalesShiftsPage() {
             emptyTitle="No shifts"
           />
           <Pagination page={shiftPage.page} lastPage={shiftPage.lastPage} total={shiftRows.length} totalLabel="shifts" onPageChange={shiftPage.onPageChange} />
+          </TabsContent>
 
+          <TabsContent value="sessions" className="m-0 space-y-3">
           <StaffDataPanel
             title="Sale Sessions"
             subtitle={`${sessionRows.length} POS sessions`}
@@ -288,6 +304,8 @@ export function StaffSalesShiftsPage() {
             emptyTitle="No POS sessions"
           />
           <Pagination page={sessionPage.page} lastPage={sessionPage.lastPage} total={sessionRows.length} totalLabel="sessions" onPageChange={sessionPage.onPageChange} />
+          </TabsContent>
+          </Tabs>
         </>
       )}
     </StaffPageShell>
