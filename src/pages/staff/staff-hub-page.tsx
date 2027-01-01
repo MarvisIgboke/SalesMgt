@@ -154,7 +154,7 @@ export function StaffHubPage() {
     queryKey: ['staff-hub', 'staff', page, search, role, departmentFilter, sex],
     queryFn: () => staffApi.list({
       page,
-      per_page: 15,
+      per_page: 20,
       search: search || undefined,
       role: role || undefined,
       department_id: departmentFilter ? Number(departmentFilter) : undefined,
