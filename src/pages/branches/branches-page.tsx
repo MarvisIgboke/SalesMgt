@@ -164,7 +164,7 @@ export function BranchesPage() {
   const summaryQuery = useQuery({
     queryKey: ['branch-summary', { business_id: activeBusinessId }],
     queryFn: () => businessApi.branchSummary({ business_id: activeBusinessId }),
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
   })
 
   const summary = summaryQuery.data?.data

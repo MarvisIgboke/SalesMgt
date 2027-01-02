@@ -155,7 +155,7 @@ export function ShiftDetailPage() {
     queryKey: ['shifts', 'detail', shiftId],
     queryFn: () => shiftApi.detail(shiftId),
     enabled: !!shiftId,
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
     placeholderData: (prev) => prev,
   })
 

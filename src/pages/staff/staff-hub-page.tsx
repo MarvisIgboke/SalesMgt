@@ -12,6 +12,7 @@ import {
   FileSpreadsheet,
   FileText,
   KeyRound,
+  Loader2,
   MessageSquare,
   Plus,
   Printer,
@@ -178,6 +179,8 @@ export function StaffHubPage() {
   const isSuperAdmin = useAuthStore((s) => s.session?.user.roles.includes('Super Admin') ?? false)
   const branches = useAppStore((s) => s.branches)
   const activeBranchId = useAppStore((s) => s.context?.branch?.id ?? null)
+  const switchBranch = useAppStore((s) => s.switchBranch)
+  const [branchPending, setBranchPending] = useState(false)
   const canEdit = canAny('staff.edit', 'staff.create')
   const canManageDept = canAny('departments.manage')
   const canComplete = can('staff.edit')
@@ -525,12 +528,27 @@ export function StaffHubPage() {
     }
   })()
 
+  const onBranchScopeChange = async (branchId: number | null) => {
+    if (branchId === activeBranchId || branchPending) return
+    setBranchPending(true)
+    try {
+      await switchBranch(branchId)
+      queryClient.clear()
+      // Full reload guarantees every statistic, chart, table and list on this
+      // page recomputes against the newly selected branch.
+      window.location.reload()
+    } catch (error) {
+      setBranchPending(false)
+      toast.error(error instanceof ApiError ? error.message : 'Could not switch branch')
+    }
+  }
+
   return (
     <div className="animate-fade-in space-y-5">
       <PageHeader title="Staff & Departments" description="Workforce performance, directory and engagement.">
         <div className="flex flex-wrap items-center gap-2">
           {canManageDept && (
-            <Button variant="outline" size="sm" onClick={() => { setDeptForm(EMPTY_DEPT); setDeptOpen(true) }}><Plus className="h-4 w-4" /> Department</Button>
+            <Button variant="outline" size="sm" onClick={() => { setDeptForm({ ...EMPTY_DEPT, branch_ids: activeBranchId ? [activeBranchId] : [] }); setDeptOpen(true) }}><Plus className="h-4 w-4" /> Department</Button>
           )}
           {canEdit && (
             <Button size="sm" onClick={() => {
@@ -543,6 +561,57 @@ export function StaffHubPage() {
           )}
         </div>
       </PageHeader>
+
+      {/* Page-level branch scope: reloads all stats, charts, tables & lists */}
+      <div className="relative flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-2xl border border-border/70 bg-gradient-to-r from-surface-elevated via-card to-surface-elevated/60 px-4 py-3 shadow-[0_10px_30px_-24px_rgba(0,0,0,0.45)]">
+        <div aria-hidden="true" className="pointer-events-none absolute -left-8 -top-8 h-20 w-20 rounded-full bg-primary/10 blur-2xl" />
+        <div className="relative flex min-w-0 items-center gap-3">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
+            <Building2 className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Branch scope</p>
+            <p className="truncate text-xs font-semibold text-foreground">
+              {branches.find((b) => b.id === activeBranchId)?.name ?? 'All branches'}
+              <span className="ml-1.5 font-normal text-muted-foreground">· stats &amp; directory filtered</span>
+            </p>
+          </div>
+        </div>
+
+        <div className="relative flex flex-wrap items-center gap-1.5">
+          {branchPending && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
+          <button
+            type="button"
+            disabled={branchPending}
+            onClick={() => void onBranchScopeChange(null)}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-colors disabled:opacity-60',
+              activeBranchId == null
+                ? 'border-primary/50 bg-primary/15 text-primary'
+                : 'border-border/70 bg-background/70 text-muted-foreground hover:text-foreground',
+            )}
+          >
+            All branches
+          </button>
+          {branches.filter((b) => b.is_active).map((branch) => (
+            <button
+              key={branch.id}
+              type="button"
+              disabled={branchPending}
+              onClick={() => void onBranchScopeChange(branch.id)}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-colors disabled:opacity-60',
+                activeBranchId === branch.id
+                  ? 'border-primary/50 bg-primary/15 text-primary'
+                  : 'border-border/70 bg-background/70 text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {activeBranchId === branch.id && <BadgeCheck className="h-3.5 w-3.5" />}
+              {branch.name}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {dashboard.isLoading && <LoadingState rows={5} />}
       {dashboard.isError && <ErrorState error={dashboard.error} onRetry={() => dashboard.refetch()} />}
@@ -767,7 +836,7 @@ export function StaffHubPage() {
               { key: 'actions', label: 'Actions', align: 'right', render: (d) => (
                 <div className="flex justify-end"><CardActions iconOnly actions={[
                   { label: 'Details', icon: <Settings2 className="h-3.5 w-3.5" />, onClick: () => {
-                    setDeptForm({ name: d.name, code: d.code ?? '', description: d.description ?? '' })
+                    setDeptForm({ name: d.name, code: d.code ?? '', description: d.description ?? '', branch_ids: d.branch_ids ?? [] })
                     setDrawer({ kind: 'dept-edit', department: d })
                   } },
                   { label: 'Staff', icon: <Users className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'dept-staff', department: d }) },
@@ -783,7 +852,7 @@ export function StaffHubPage() {
                 onViewStaff={() => setDrawer({ kind: 'dept-staff', department: d })}
                 actions={[
                   { label: 'Details', icon: <Settings2 className="h-3.5 w-3.5" />, onClick: () => {
-                    setDeptForm({ name: d.name, code: d.code ?? '', description: d.description ?? '' })
+                    setDeptForm({ name: d.name, code: d.code ?? '', description: d.description ?? '', branch_ids: d.branch_ids ?? [] })
                     setDrawer({ kind: 'dept-edit', department: d })
                   } },
                   { label: 'Staff', icon: <Users className="h-3.5 w-3.5" />, onClick: () => setDrawer({ kind: 'dept-staff', department: d }) },
@@ -800,7 +869,7 @@ export function StaffHubPage() {
             viewMode={viewMode} onViewModeChange={setViewMode} showSwitch={false}
             loading={departments.isLoading}
             headerExtra={canManageDept ? (
-              <Button size="sm" onClick={() => { setDeptForm(EMPTY_DEPT); setDeptOpen(true) }}><Plus className="h-4 w-4" /> New department</Button>
+              <Button size="sm" onClick={() => { setDeptForm({ ...EMPTY_DEPT, branch_ids: activeBranchId ? [activeBranchId] : [] }); setDeptOpen(true) }}><Plus className="h-4 w-4" /> New department</Button>
             ) : undefined}
           />
           <Pagination page={deptSafePage} lastPage={deptLastPage} total={deptRows.length} totalLabel="departments" onPageChange={setPage} />
@@ -891,9 +960,9 @@ export function StaffHubPage() {
       </Tabs>
 
       <Dialog open={staffOpen} onOpenChange={setStaffOpen}>
-        <DialogContent className="max-h-[92vh] max-w-4xl gap-0 overflow-hidden rounded-3xl border border-border/70 bg-card p-0 shadow-[0_36px_90px_-48px_rgba(0,0,0,0.85)]">
+        <DialogContent className="flex max-h-[92vh] max-w-4xl flex-col gap-0 overflow-hidden rounded-3xl border border-border/70 bg-card p-0 shadow-[0_36px_90px_-48px_rgba(0,0,0,0.85)]">
           {/* Premium header */}
-          <div className="relative border-b border-border/70 bg-gradient-to-r from-primary/[0.10] via-surface-elevated to-background px-6 py-5 pr-12">
+          <div className="relative shrink-0 border-b border-border/70 bg-gradient-to-r from-primary/[0.10] via-surface-elevated to-background px-6 py-5 pr-12">
             <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-12 h-32 w-32 rounded-full bg-primary/10 blur-3xl" />
             <div className="relative flex items-center gap-3">
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary shadow-sm">
@@ -910,7 +979,7 @@ export function StaffHubPage() {
           </div>
 
           {/* Scrollable body */}
-          <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto p-6 md:grid-cols-[232px_1fr]">
+          <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto overscroll-contain p-6 md:grid-cols-[232px_1fr] [scrollbar-width:thin] [scrollbar-color:hsl(var(--border))_transparent]">
             {/* Identity rail */}
             <div className="space-y-3">
               <ProfilePhotoField
@@ -1041,7 +1110,7 @@ export function StaffHubPage() {
           </div>
 
           {/* Sticky footer */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 bg-surface-elevated/60 px-6 py-4">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border/70 bg-surface-elevated/60 px-6 py-4">
             <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
               Fields marked <span className="text-primary">*</span> are required
             </p>
@@ -1065,26 +1134,26 @@ export function StaffHubPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={deptOpen} onOpenChange={setDeptOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Add department</DialogTitle></DialogHeader>
-          <div className="grid gap-3">
-            <div className="grid gap-1.5"><Label>Name</Label><Input value={deptForm.name} onChange={(event) => setDeptForm({ ...deptForm, name: event.target.value })} /></div>
-            <div className="grid gap-1.5"><Label>Code</Label><Input value={deptForm.code ?? ''} onChange={(event) => setDeptForm({ ...deptForm, code: event.target.value })} /></div>
-            <div className="grid gap-1.5"><Label>Description</Label><Input value={deptForm.description ?? ''} onChange={(event) => setDeptForm({ ...deptForm, description: event.target.value })} /></div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeptOpen(false)}>Cancel</Button>
-            <Button loading={createDepartment.isPending} disabled={!deptForm.name} onClick={() => createDepartment.mutate()}>Add department</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {drawer?.kind === 'staff-edit' && (
+        <Dialog open onOpenChange={(open) => !open && setDrawer(null)}>
+          <DialogContent className="flex max-h-[92vh] max-w-4xl flex-col gap-0 overflow-hidden rounded-3xl border border-border/70 bg-card p-0 shadow-[0_36px_90px_-48px_rgba(0,0,0,0.85)]">
+            <div className="relative shrink-0 border-b border-border/70 bg-gradient-to-r from-primary/[0.10] via-surface-elevated to-background px-6 py-5 pr-12">
+              <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-12 h-32 w-32 rounded-full bg-primary/10 blur-3xl" />
+              <div className="relative flex items-center gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary shadow-sm">
+                  <UserRound className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-primary">Staff directory · edit record</p>
+                  <DialogTitle className="mt-0.5 text-lg font-black tracking-tight text-foreground">{drawer.staff.name}</DialogTitle>
+                  <DialogDescription className="mt-0.5 text-xs text-muted-foreground">
+                    Update employment, identity, guarantor, branch and access details.
+                  </DialogDescription>
+                </div>
+              </div>
+            </div>
 
-      <Dialog open={drawer !== null} onOpenChange={(open) => !open && setDrawer(null)}>
-        <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
-          <DialogHeader><DialogTitle>{drawerTitle}</DialogTitle></DialogHeader>
-          {drawer?.kind === 'staff-edit' && (
-            <div className="grid gap-5 md:grid-cols-[200px_1fr]">
+            <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto overscroll-contain p-6 md:grid-cols-[232px_1fr] [scrollbar-width:thin] [scrollbar-color:hsl(var(--border))_transparent]">
               <div className="space-y-3">
                 <ProfilePhotoField
                   file={staffForm.image}
@@ -1092,47 +1161,108 @@ export function StaffHubPage() {
                   name={staffForm.name}
                   onChange={(file) => setStaffForm({ ...staffForm, image: file })}
                 />
-                <div className="grid gap-1.5"><Label>Email</Label><Input type="email" value={staffForm.email} onChange={(event) => setStaffForm({ ...staffForm, email: event.target.value })} /></div>
+                <div className="rounded-2xl border border-border/70 bg-surface-sunken/40 p-3.5">
+                  <p className="flex items-center gap-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-primary">
+                    <Sparkles className="h-3 w-3" /> Profile snapshot
+                  </p>
+                  <div className="mt-2.5 space-y-2 text-[11px]">
+                    <div className="flex items-center justify-between gap-2"><span className="text-muted-foreground">Email</span><span className="truncate font-medium text-foreground">{staffForm.email || '—'}</span></div>
+                    <div className="flex items-center justify-between gap-2"><span className="text-muted-foreground">Salary</span><span className="font-mono font-semibold text-foreground">₦{new Intl.NumberFormat('en-NG').format(staffForm.salary)}</span></div>
+                    <div className="flex items-center justify-between gap-2"><span className="text-muted-foreground">Branches</span><span className="font-semibold text-foreground">{staffForm.branch_ids?.length ?? 0}</span></div>
+                    <div className="flex items-center justify-between gap-2"><span className="text-muted-foreground">Roles</span><span className="font-semibold text-foreground">{staffForm.roles?.length ?? 0}</span></div>
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-info/25 bg-info/[0.06] p-3.5 text-[10px] leading-relaxed text-muted-foreground">
+                  <p className="mb-1 flex items-center gap-1.5 font-semibold text-info"><ShieldCheck className="h-3.5 w-3.5" /> Payroll note</p>
+                  Attach a finance-verified bank account on the staff profile to include them in the bank payment instruction.
+                </div>
               </div>
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="grid gap-1.5"><Label>Name</Label><Input value={staffForm.name} onChange={(event) => setStaffForm({ ...staffForm, name: event.target.value })} /></div>
-                  <div className="grid gap-1.5"><Label>Phone</Label><Input value={staffForm.phone ?? ''} onChange={(event) => setStaffForm({ ...staffForm, phone: event.target.value })} /></div>
-                </div>
-                <FormSection title="Employment" />
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="grid gap-1.5">
-                    <Label>Salary</Label>
-                    <SalaryInput
-                      key={drawer?.kind === 'staff-edit' ? `edit-salary-${drawer.staff.id}` : 'edit-closed'}
-                      value={staffForm.salary}
-                      onChange={(salary) => setStaffForm((prev) => ({ ...prev, salary }))}
-                    />
+
+              <div className="space-y-5">
+                <div className="space-y-3">
+                  <PremiumSection icon={<KeyRound className="h-3.5 w-3.5" />} title="Account" hint="Login credentials & contact" />
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <PremiumField label="Full name" required>
+                      <Input className={FIELD_CLASS} value={staffForm.name} onChange={(event) => setStaffForm({ ...staffForm, name: event.target.value })} placeholder="e.g. Ada Okafor" />
+                    </PremiumField>
+                    <PremiumField label="Phone">
+                      <Input className={FIELD_CLASS} value={staffForm.phone ?? ''} onChange={(event) => setStaffForm({ ...staffForm, phone: event.target.value })} placeholder="e.g. 080 1234 5678" />
+                    </PremiumField>
+                    <PremiumField label="Email address" required className="sm:col-span-2">
+                      <Input className={FIELD_CLASS} type="email" value={staffForm.email} onChange={(event) => setStaffForm({ ...staffForm, email: event.target.value })} placeholder="name@company.com" />
+                    </PremiumField>
+                    <PremiumField label="New password" hint="Leave blank to keep the current password.">
+                      <Input className={FIELD_CLASS} type="password" value={staffForm.password ?? ''} onChange={(event) => setStaffForm({ ...staffForm, password: event.target.value })} placeholder="Minimum 8 characters" />
+                      {(staffForm.password ?? '').length > 0 && (staffForm.password ?? '').length < 8 && (
+                        <p className="text-[11px] font-medium text-destructive">Password must be at least 8 characters.</p>
+                      )}
+                    </PremiumField>
                   </div>
-                  <div className="grid gap-1.5">
-                    <Label>Sex</Label>
-                    <Select value={staffForm.sex || 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, sex: value === 'none' ? undefined : value })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent><SelectItem value="none">Not set</SelectItem><SelectItem value="male">Male</SelectItem><SelectItem value="female">Female</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent>
-                    </Select>
+                </div>
+
+                <div className="space-y-3">
+                  <PremiumSection icon={<BriefcaseBusiness className="h-3.5 w-3.5" />} title="Employment" hint="Department, placement & monthly compensation" />
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <PremiumField label="Department">
+                      <Select value={staffForm.department_id ? String(staffForm.department_id) : 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, department_id: value === 'none' ? null : Number(value) })}>
+                        <SelectTrigger className={TRIGGER_CLASS}><SelectValue /></SelectTrigger>
+                        <SelectContent><SelectItem value="none">Unassigned</SelectItem>{deptRows.map((item) => <SelectItem key={item.id} value={String(item.id)}>{item.name}</SelectItem>)}</SelectContent>
+                      </Select>
+                    </PremiumField>
+                    <PremiumField label="Monthly salary">
+                      <SalaryInput
+                        key={`edit-salary-${drawer.staff.id}`}
+                        value={staffForm.salary}
+                        onChange={(salary) => setStaffForm((prev) => ({ ...prev, salary }))}
+                      />
+                    </PremiumField>
+                    <PremiumField label="Sex">
+                      <Select value={staffForm.sex || 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, sex: value === 'none' ? undefined : value })}>
+                        <SelectTrigger className={TRIGGER_CLASS}><SelectValue /></SelectTrigger>
+                        <SelectContent><SelectItem value="none">Not set</SelectItem><SelectItem value="male">Male</SelectItem><SelectItem value="female">Female</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent>
+                      </Select>
+                    </PremiumField>
+                    <PremiumField label="Marital status">
+                      <Select value={staffForm.marital_status || 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, marital_status: value === 'none' ? undefined : value })}>
+                        <SelectTrigger className={TRIGGER_CLASS}><SelectValue /></SelectTrigger>
+                        <SelectContent><SelectItem value="none">Not set</SelectItem><SelectItem value="single">Single</SelectItem><SelectItem value="married">Married</SelectItem><SelectItem value="divorced">Divorced</SelectItem><SelectItem value="widowed">Widowed</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent>
+                      </Select>
+                    </PremiumField>
                   </div>
                 </div>
-                <FormSection title="Identity" />
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="grid gap-1.5"><Label>NIN</Label><Input value={staffForm.nin ?? ''} onChange={(event) => setStaffForm({ ...staffForm, nin: event.target.value })} /></div>
-                  <div className="grid gap-1.5"><Label>Date of birth</Label><Input type="date" value={staffForm.dob ?? ''} onChange={(event) => setStaffForm({ ...staffForm, dob: event.target.value })} /></div>
+
+                <div className="space-y-3">
+                  <PremiumSection icon={<BadgeCheck className="h-3.5 w-3.5" />} title="Identity" hint="Optional verification details" />
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <PremiumField label="NIN / ID number">
+                      <Input className={FIELD_CLASS} value={staffForm.nin ?? ''} onChange={(event) => setStaffForm({ ...staffForm, nin: event.target.value })} placeholder="Optional" />
+                    </PremiumField>
+                    <PremiumField label="Date of birth">
+                      <Input className={FIELD_CLASS} type="date" value={staffForm.dob ?? ''} onChange={(event) => setStaffForm({ ...staffForm, dob: event.target.value })} />
+                    </PremiumField>
+                  </div>
+                  <PremiumField label="Residential address">
+                    <Input className={FIELD_CLASS} value={staffForm.address ?? ''} onChange={(event) => setStaffForm({ ...staffForm, address: event.target.value })} placeholder="Street, city, state" />
+                  </PremiumField>
                 </div>
-                <div className="grid gap-1.5"><Label>Marital status</Label><Select value={staffForm.marital_status || 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, marital_status: value === 'none' ? undefined : value })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Not set</SelectItem><SelectItem value="single">Single</SelectItem><SelectItem value="married">Married</SelectItem><SelectItem value="divorced">Divorced</SelectItem><SelectItem value="widowed">Widowed</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent></Select></div>
-                <div className="grid gap-1.5"><Label>Address</Label><Input value={staffForm.address ?? ''} onChange={(event) => setStaffForm({ ...staffForm, address: event.target.value })} /></div>
-                <FormSection title="Guarantor" />
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="grid gap-1.5"><Label>Name</Label><Input value={staffForm.guarantor_name ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_name: event.target.value })} /></div>
-                  <div className="grid gap-1.5"><Label>Phone</Label><Input value={staffForm.guarantor_phone ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_phone: event.target.value })} /></div>
+
+                <div className="space-y-3">
+                  <PremiumSection icon={<Shield className="h-3.5 w-3.5" />} title="Guarantor" hint="Emergency / guarantor contact" />
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <PremiumField label="Guarantor name">
+                      <Input className={FIELD_CLASS} value={staffForm.guarantor_name ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_name: event.target.value })} placeholder="Full name" />
+                    </PremiumField>
+                    <PremiumField label="Guarantor phone">
+                      <Input className={FIELD_CLASS} value={staffForm.guarantor_phone ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_phone: event.target.value })} placeholder="Phone number" />
+                    </PremiumField>
+                  </div>
+                  <PremiumField label="Guarantor address">
+                    <Input className={FIELD_CLASS} value={staffForm.guarantor_address ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_address: event.target.value })} placeholder="Street, city, state" />
+                  </PremiumField>
                 </div>
-                <div className="grid gap-1.5"><Label>Address</Label><Input value={staffForm.guarantor_address ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_address: event.target.value })} /></div>
-                <FormSection title="Assigned branches" />
-                <div className="grid gap-1.5">
-                  <Label>Branch access</Label>
+
+                <div className="space-y-3">
+                  <PremiumSection icon={<Building2 className="h-3.5 w-3.5" />} title="Assigned branches" hint="Branch access for this staff member" />
                   <BranchPicker
                     branches={branches}
                     selected={staffForm.branch_ids ?? []}
@@ -1140,9 +1270,8 @@ export function StaffHubPage() {
                   />
                 </div>
 
-                <FormSection title="Access & roles" />
-                <div className="grid gap-1.5">
-                  <Label>Assigned roles</Label>
+                <div className="space-y-3">
+                  <PremiumSection icon={<Users className="h-3.5 w-3.5" />} title="Access & roles" hint="Select one or more roles for this staff member" />
                   <RolePicker
                     roles={rolesQuery.data?.data ?? []}
                     selected={staffForm.roles ?? []}
@@ -1150,12 +1279,130 @@ export function StaffHubPage() {
                     onChange={(roles) => setStaffForm((prev) => ({ ...prev, roles }))}
                   />
                   {(staffForm.roles ?? []).includes('Sales Representative') && !staffForm.department_id && (
-                    <p className="text-[11px] text-destructive">Assign this staff member to a department before saving a Sales Representative role.</p>
+                    <p className="text-[11px] font-medium text-destructive">Sales Representatives must be assigned to a department above.</p>
                   )}
                 </div>
               </div>
             </div>
-          )}
+
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border/70 bg-surface-elevated/60 px-6 py-4">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Fields marked <span className="text-primary">*</span> are required</p>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" className="rounded-xl" onClick={() => setDrawer(null)}>Cancel</Button>
+                <Button
+                  className="rounded-xl px-5 shadow-[0_10px_24px_-12px_rgba(139,92,246,0.8)]"
+                  loading={updateStaff.isPending}
+                  disabled={
+                    !staffForm.name.trim()
+                    || !staffForm.email.trim()
+                    || ((staffForm.password ?? '').length > 0 && (staffForm.password ?? '').length < 8)
+                    || ((staffForm.roles ?? []).includes('Sales Representative') && !staffForm.department_id)
+                  }
+                  onClick={() => updateStaff.mutate()}
+                >
+                  Save changes
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {(deptOpen || drawer?.kind === 'dept-edit') && (() => {
+        const editingDept = drawer?.kind === 'dept-edit' ? drawer.department : null
+        const isEdit = editingDept !== null
+        return (
+          <Dialog open={isEdit || deptOpen} onOpenChange={(open) => {
+            if (!open) { setDeptOpen(false); setDrawer(null) }
+          }}>
+            <DialogContent className="flex max-h-[90vh] max-w-xl flex-col gap-0 overflow-hidden rounded-3xl border border-border/70 bg-card p-0 shadow-[0_36px_90px_-48px_rgba(0,0,0,0.85)]">
+              <div className="relative shrink-0 border-b border-border/70 bg-gradient-to-r from-primary/[0.10] via-surface-elevated to-background px-6 py-5 pr-12">
+                <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-10 h-28 w-28 rounded-full bg-primary/10 blur-3xl" />
+                <div className="relative flex items-center gap-3">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary shadow-sm">
+                    <Building2 className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <p className="font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-primary">
+                      {isEdit ? 'Department directory · edit' : 'Department directory · new record'}
+                    </p>
+                    <DialogTitle className="mt-0.5 text-lg font-black tracking-tight text-foreground">
+                      {isEdit ? 'Edit department' : 'Add department'}
+                    </DialogTitle>
+                    <DialogDescription className="mt-0.5 text-xs text-muted-foreground">
+                      Organise teams, staff and products by department and branch.
+                    </DialogDescription>
+                  </div>
+                </div>
+              </div>
+
+              <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-6 [scrollbar-width:thin]">
+                <div className="space-y-3">
+                  <PremiumSection icon={<Building2 className="h-3.5 w-3.5" />} title="Details" hint="Name, short code & description" />
+                  <div className="grid gap-3 sm:grid-cols-[1fr_140px]">
+                    <PremiumField label="Department name" required>
+                      <Input className={FIELD_CLASS} value={deptForm.name} onChange={(event) => setDeptForm({ ...deptForm, name: event.target.value })} placeholder="e.g. Retail Operations" />
+                    </PremiumField>
+                    <PremiumField label="Code" hint="Short identifier">
+                      <Input className={cn(FIELD_CLASS, 'font-mono uppercase')} value={deptForm.code ?? ''} onChange={(event) => setDeptForm({ ...deptForm, code: event.target.value })} placeholder="e.g. RET" />
+                    </PremiumField>
+                  </div>
+                  <PremiumField label="Description">
+                    <Textarea
+                      value={deptForm.description ?? ''}
+                      onChange={(event) => setDeptForm({ ...deptForm, description: event.target.value })}
+                      placeholder="Optional notes about this department"
+                      className="min-h-[76px] rounded-xl border-border/70 bg-surface-sunken/50 text-sm shadow-sm focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20"
+                    />
+                  </PremiumField>
+                </div>
+
+                <div className="space-y-3">
+                  <PremiumSection icon={<ShieldCheck className="h-3.5 w-3.5" />} title="Assigned branches" hint="Leave all unselected to share across every branch" />
+                  <BranchPicker
+                    branches={branches}
+                    selected={deptForm.branch_ids ?? []}
+                    onChange={(branch_ids) => setDeptForm((prev) => ({ ...prev, branch_ids }))}
+                  />
+                  <p className="text-[10px] leading-4 text-muted-foreground">
+                    Departments assigned to a branch appear only when that branch is active; unassigned departments are available business-wide.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/70 bg-surface-elevated/60 px-6 py-4">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Fields marked <span className="text-primary">*</span> are required</p>
+                <div className="flex items-center gap-2">
+                  <Button variant="outline" className="rounded-xl" onClick={() => { setDeptOpen(false); setDrawer(null) }}>Cancel</Button>
+                  {isEdit ? (
+                    <Button
+                      className="rounded-xl px-5"
+                      loading={updateDepartment.isPending}
+                      disabled={!deptForm.name.trim()}
+                      onClick={() => updateDepartment.mutate()}
+                    >
+                      Save changes
+                    </Button>
+                  ) : (
+                    <Button
+                      className="rounded-xl px-5"
+                      loading={createDepartment.isPending}
+                      disabled={!deptForm.name.trim()}
+                      onClick={() => createDepartment.mutate()}
+                    >
+                      <Plus className="h-4 w-4" /> Create department
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
+        )
+      })()}
+
+      <Dialog open={drawer !== null} onOpenChange={(open) => !open && setDrawer(null)}>
+        <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
+          <DialogHeader><DialogTitle>{drawerTitle}</DialogTitle></DialogHeader>
           {drawer?.kind === 'staff-department' && (
             <div className="grid gap-3">
               <p className="text-sm text-muted-foreground">Current: {drawer.staff.department ?? 'Unassigned'}</p>
@@ -1200,13 +1447,6 @@ export function StaffHubPage() {
                   </div>
                 </div>
               ))}
-            </div>
-          )}
-          {drawer?.kind === 'dept-edit' && (
-            <div className="grid gap-3">
-              <div className="grid gap-1.5"><Label>Name</Label><Input value={deptForm.name} onChange={(event) => setDeptForm({ ...deptForm, name: event.target.value })} /></div>
-              <div className="grid gap-1.5"><Label>Description</Label><Input value={deptForm.description ?? ''} onChange={(event) => setDeptForm({ ...deptForm, description: event.target.value })} /></div>
-              <Button loading={updateDepartment.isPending} onClick={() => updateDepartment.mutate()}>Save changes</Button>
             </div>
           )}
           {(drawer?.kind === 'dept-staff' || drawer?.kind === 'dept-products' || drawer?.kind === 'dept-transactions') && (
@@ -1664,6 +1904,7 @@ function RolePicker({
   onChange: (next: string[]) => void
 }) {
   const options = roles.filter((role) => allowSuperAdmin || role.name !== 'Super Admin')
+
   if (options.length === 0) {
     return <p className="text-xs text-muted-foreground">No roles available.</p>
   }
@@ -1673,7 +1914,7 @@ function RolePicker({
   }
 
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="grid gap-1.5 sm:grid-cols-2">
       {options.map((role) => {
         const active = selected.includes(role.name)
         return (
@@ -1683,27 +1924,22 @@ function RolePicker({
             onClick={() => toggle(role.name)}
             aria-pressed={active}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-all',
+              'flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-medium transition-colors',
               active
-                ? 'border-primary/50 bg-primary/15 text-primary shadow-[0_0_0_1px_rgba(139,92,246,0.15)]'
+                ? 'border-primary/50 bg-primary/10 text-primary'
                 : 'border-border/70 bg-surface-sunken/40 text-muted-foreground hover:border-primary/30 hover:text-foreground',
             )}
           >
-            {active && <BadgeCheck className="h-3.5 w-3.5" />}
-            {role.name}
+            <span className={cn(
+              'grid h-4 w-4 shrink-0 place-items-center rounded border transition-colors',
+              active ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background',
+            )}>
+              {active && <BadgeCheck className="h-3 w-3" />}
+            </span>
+            <span className="truncate">{role.name}</span>
           </button>
         )
       })}
-    </div>
-  )
-}
-
-function FormSection({ title }: { title: string }) {
-  return (
-    <div className="flex items-center gap-3 pt-1">
-      <span className="h-px flex-1 bg-border" />
-      <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">{title}</span>
-      <span className="h-px flex-1 bg-border" />
     </div>
   )
 }

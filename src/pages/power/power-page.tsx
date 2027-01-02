@@ -149,7 +149,7 @@ export function PowerPage() {
   const todayQuery = useQuery({
     queryKey: ['power', 'today'],
     queryFn: () => powerApi.today(),
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
   })
   const sourcesQuery = useQuery({
     queryKey: ['power', 'sources'],

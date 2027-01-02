@@ -13,6 +13,7 @@ class Department extends Model
 
     protected $fillable = [
         'business_id',
+        'branch_ids',
         'name',
         'code',
         'description',
@@ -23,6 +24,7 @@ class Department extends Model
     {
         return [
             'is_active' => 'boolean',
+            'branch_ids' => 'array',
         ];
     }
 
@@ -45,6 +47,7 @@ class Department extends Model
     {
         $data = [
             'id' => (int) $this->id,
+            'branch_ids' => array_values(array_map('intval', $this->branch_ids ?? [])),
             'name' => $this->name,
             'code' => $this->code ?? '',
             'description' => $this->description,

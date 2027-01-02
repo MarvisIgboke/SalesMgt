@@ -127,7 +127,7 @@ function ManagerView() {
   const openShifts = useQuery({
     queryKey: ['shifts', 'open', branchId],
     queryFn: () => shiftApi.history({ status: 'open', branch_id: branchId, per_page: 100 }),
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
     placeholderData: (prev) => prev,
   })
 
@@ -662,7 +662,7 @@ function RepView() {
   const shiftQuery = useQuery({
     queryKey: ['shifts', 'open', branchId],
     queryFn: () => shiftApi.history({ status: 'open', branch_id: branchId, per_page: 100 }),
-    refetchInterval: 20_000,
+    refetchInterval: 60_000,
     placeholderData: (prev) => prev,
   })
 
@@ -736,7 +736,7 @@ function MySalePanel({ shift }: { shift: Shift }) {
   const sessionQuery = useQuery({
     queryKey: ['sale-sessions', 'current', branchId],
     queryFn: () => saleSessionApi.current({ branch_id: branchId }),
-    refetchInterval: 20_000,
+    refetchInterval: 60_000,
     placeholderData: (prev) => prev,
   })
 

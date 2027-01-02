@@ -54,7 +54,7 @@ export function CustomerSessionDetailPage() {
   const detail = useQuery({
     queryKey: ['customer-session', sessionId],
     queryFn: () => customerSessionApi.get(sessionId),
-    refetchInterval: 20_000,
+    refetchInterval: 60_000,
   })
   const eligible = useQuery({
     queryKey: ['customer-session', sessionId, 'eligible'],

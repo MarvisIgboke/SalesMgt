@@ -3,6 +3,7 @@ import type { ApiEnvelope } from '../types'
 
 export interface Department {
   id: number
+  branch_ids?: number[]
   name: string
   code: string
   description?: string | null
@@ -21,6 +22,7 @@ export interface Department {
 
 export interface DepartmentInput {
   name: string
+  branch_ids?: number[]
   code?: string
   description?: string
   is_active?: boolean

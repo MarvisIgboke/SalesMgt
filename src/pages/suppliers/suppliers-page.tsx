@@ -213,7 +213,7 @@ export function SuppliersPage() {
   const summaryQuery = useQuery({
     queryKey: ['suppliers-summary'],
     queryFn: () => suppliersApi.summary(),
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
   })
 
   const rows = listQuery.data?.data ?? []

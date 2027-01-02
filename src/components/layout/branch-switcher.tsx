@@ -34,8 +34,9 @@ export function BranchSwitcher({ variant = 'header' }: BranchSwitcherProps) {
     try {
       if (context.branch?.id !== branchId) {
         await switchBranch(branchId)
-        // Every module is branch-scoped via X-Branch-Id; drop cached responses
-        // from the previous branch so all active views refetch immediately.
+        // Every module is branch-scoped via X-Branch-Id; refresh active views
+        // and drop cached responses from the previous branch immediately.
+        void queryClient.invalidateQueries()
         queryClient.clear()
       }
     } catch (error) {

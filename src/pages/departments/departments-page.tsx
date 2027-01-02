@@ -64,7 +64,7 @@ export function DepartmentsPage() {
   const query = useQuery({
     queryKey: ['departments', { with_counts: true }],
     queryFn: () => departmentsApi.list({ with_counts: true }),
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
   })
 
   const departments = useMemo(() => query.data?.data ?? [], [query.data])

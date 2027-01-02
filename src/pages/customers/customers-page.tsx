@@ -166,7 +166,7 @@ export function CustomersPage() {
   const summaryQuery = useQuery({
     queryKey: ['customers', 'summary'],
     queryFn: () => customersApi.summary(),
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
   })
 
   const dashboardQuery = useQuery({

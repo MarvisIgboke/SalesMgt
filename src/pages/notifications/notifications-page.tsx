@@ -120,7 +120,7 @@ export function NotificationsPage() {
   const summaryQuery = useQuery({
     queryKey: ['notifications', 'summary'],
     queryFn: () => notificationsApi.summary(),
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
   })
 
   const listQuery = useQuery({

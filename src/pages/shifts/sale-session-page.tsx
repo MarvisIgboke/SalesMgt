@@ -59,7 +59,7 @@ export function SaleSessionPage() {
     queryKey: ['sale-sessions', 'detail', sessionId],
     queryFn: () => saleSessionApi.detail(sessionId),
     enabled: !!sessionId,
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
     placeholderData: (prev) => prev,
   })
 

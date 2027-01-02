@@ -270,7 +270,7 @@ export function PurchasingPage() {
   const summaryQuery = useQuery({
     queryKey: ['purchasing', 'summary'],
     queryFn: () => purchasingApi.summary(),
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
   })
 
   const ordersQuery = useQuery({

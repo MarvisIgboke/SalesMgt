@@ -179,7 +179,7 @@ export function StaffPage() {
   const summaryQuery = useQuery({
     queryKey: ['staff', 'summary', departmentFilter],
     queryFn: () => staffApi.summary({ department_id: departmentFilter ?? undefined }),
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
   })
 
   const departmentsQuery = useQuery({

@@ -17,9 +17,14 @@ class DepartmentController extends Controller
 
         $includeCounts = $request->boolean('with_counts');
 
-        $departments = Department::query()
-            ->orderBy('name')
-            ->get()
+        $query = Department::query()->orderBy('name');
+        if (\App\Support\TenantContext::hasBranch()) {
+            $bid = \App\Support\TenantContext::branchId();
+            $query->where(fn ($q) => $q->whereJsonContains('branch_ids', $bid)
+                ->orWhereNull('branch_ids')
+                ->orWhere('branch_ids', '[]'));
+        }
+        $departments = $query->get()
             ->map(fn (Department $department) => $department->toApi($includeCounts));
 
         return ApiResponse::success($departments);
@@ -34,10 +39,13 @@ class DepartmentController extends Controller
             'code' => ['nullable', 'string', 'max:20'],
             'description' => ['nullable', 'string', 'max:255'],
             'is_active' => ['nullable', 'boolean'],
+            'branch_ids' => ['nullable', 'array'],
+            'branch_ids.*' => ['integer', 'exists:branches,id'],
         ]);
 
         $department = Department::query()->create([
             'business_id' => $request->user()->business_id,
+            'branch_ids' => $data['branch_ids'] ?? (\App\Support\TenantContext::hasBranch() ? [\App\Support\TenantContext::branchId()] : []),
             'name' => trim($data['name']),
             'code' => $data['code'] ?? null,
             'description' => $data['description'] ?? null,
@@ -58,9 +66,12 @@ class DepartmentController extends Controller
             'code' => ['nullable', 'string', 'max:20'],
             'description' => ['nullable', 'string', 'max:255'],
             'is_active' => ['nullable', 'boolean'],
+            'branch_ids' => ['nullable', 'array'],
+            'branch_ids.*' => ['integer', 'exists:branches,id'],
         ]);
 
         $department->fill([
+            'branch_ids' => array_key_exists('branch_ids', $data) ? ($data['branch_ids'] ?? []) : $department->branch_ids,
             'name' => isset($data['name']) ? trim($data['name']) : $department->name,
             'code' => array_key_exists('code', $data) ? $data['code'] : $department->code,
             'description' => array_key_exists('description', $data) ? $data['description'] : $department->description,
