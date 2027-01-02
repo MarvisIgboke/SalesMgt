@@ -26,6 +26,7 @@ class RoleAndPermissionSeeder extends Seeder
             'Business Admin' => PermissionCatalog::businessAdmin(),
             'Purchase Officer' => PermissionCatalog::purchaseOfficer(),
             'Store Manager' => PermissionCatalog::storeManager(),
+            'Supervisor' => PermissionCatalog::supervisor(),
             'Branch Manager' => PermissionCatalog::branchManager(),
             'HR Officer' => PermissionCatalog::hrOfficer(),
             'Finance Officer' => PermissionCatalog::financeOfficer(),

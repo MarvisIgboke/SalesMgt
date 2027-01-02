@@ -20,6 +20,7 @@ export interface UserStats {
   total: number
   business_admin: number
   store_manager: number
+  supervisor: number
   sales_rep: number
 }
 

@@ -677,7 +677,7 @@ class StaffController extends Controller
         if (in_array('Super Admin', $roles, true)) {
             return 'Command';
         }
-        if (in_array('Store Manager', $roles, true)) {
+        if (in_array('Store Manager', $roles, true) || in_array('Supervisor', $roles, true)) {
             return 'Supervisor';
         }
         if (in_array('Finance Officer', $roles, true)) {

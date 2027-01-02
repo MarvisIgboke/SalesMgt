@@ -91,7 +91,7 @@ class UserController extends Controller
     }
 
     /**
-     * @return array{total: int, business_admin: int, store_manager: int, sales_rep: int}
+     * @return array{total: int, business_admin: int, store_manager: int, supervisor: int, sales_rep: int}
      */
     private function stats(): array
     {
@@ -99,6 +99,7 @@ class UserController extends Controller
             'total' => User::query()->count(),
             'business_admin' => $this->roleCount('Business Admin'),
             'store_manager' => $this->roleCount('Store Manager'),
+            'supervisor' => $this->roleCount('Supervisor'),
             'sales_rep' => $this->roleCount('Sales Representative'),
         ];
     }

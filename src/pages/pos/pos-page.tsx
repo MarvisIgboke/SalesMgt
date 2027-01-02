@@ -104,7 +104,7 @@ export function PosPage() {
   const userDepartmentId = useAuthStore((s) => s.session?.user.department_id ?? null)
   const isAdmin = roles.includes('Business Admin') || roles.includes('Super Admin')
   const canSell = isAdmin || roles.includes('Sales Representative')
-  const canBrowseAllDepartments = isAdmin || roles.includes('Store Manager')
+  const canBrowseAllDepartments = isAdmin || roles.includes('Store Manager') || roles.includes('Supervisor')
   const { can } = usePermissions()
   const canOpenSession = can('customer_session.open')
   const canViewSessions = can('customer_session.view')

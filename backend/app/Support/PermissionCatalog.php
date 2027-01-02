@@ -256,6 +256,34 @@ final class PermissionCatalog
         ];
     }
 
+    /** Oversees daily sales, shifts, stock and staff EOD without finance/payroll approval powers. */
+    public static function supervisor(): array
+    {
+        return [
+            'dashboard.view',
+            'sales.view', 'sales.create', 'sales.edit', 'sales.cancel', 'sales.discount', 'sales.session',
+            'products.view',
+            'customers.view', 'customers.create', 'customers.edit',
+            'customer_session.open', 'customer_session.view', 'customer_session.operate', 'customer_session.close',
+            'customer_deposit.view', 'customer_deposit.create', 'customer_deposit.deduct',
+            'customer_invoice.view', 'customer_invoice.issue', 'customer_ledger.view',
+            'inventory.view', 'inventory.adjust',
+            'store.view', 'store.request', 'store.manage', 'store.approve',
+            'vault.view', 'vault.transfer.request',
+            'shifts.view', 'shifts.operate', 'shifts.reconcile',
+            'staff.view',
+            'hr.view', 'hr.attendance', 'hr.attendance.manage', 'hr.leave.request',
+            'expenses.create',
+            'power.view', 'power.record',
+            'reports.view',
+            'report.view', 'report.generate', 'report.export',
+            'staff_eod.view', 'staff_eod.view_all',
+            'audit.view',
+            'search.view',
+            'notifications.view',
+        ];
+    }
+
     public static function branchManager(): array
     {
         return [

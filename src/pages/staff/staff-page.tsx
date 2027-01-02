@@ -1024,7 +1024,11 @@ function MemberDialog({
   const [name, setName] = useState(member?.name ?? '')
   const [email, setEmail] = useState(member?.email ?? '')
   const [phone, setPhone] = useState(member?.phone ?? '')
-  const [salary, setSalary] = useState(member ? String(member.salary ?? 0) : '')
+  const [salary, setSalary] = useState(() =>
+    member && Number(member.salary ?? 0) > 0
+      ? new Intl.NumberFormat('en-NG').format(Number(member.salary))
+      : '',
+  )
   const [image, setImage] = useState<File | null>(null)
   const [password, setPassword] = useState('')
   const [isActive, setIsActive] = useState(member?.is_active ?? true)
@@ -1053,9 +1057,12 @@ function MemberDialog({
       onSaved()
     },
     onError: (err) => {
-      toast.error(member ? 'Could not update member' : 'Could not create member', {
-        description: err instanceof ApiError ? err.message : undefined,
-      })
+      const description = err instanceof ApiError
+        ? (err.errors
+            ? (err.firstError ?? Object.entries(err.errors).flatMap(([field, msgs]) => msgs.map((m) => `${field}: ${m}`)).join(' • '))
+            : err.message)
+        : undefined
+      toast.error(member ? 'Could not update member' : 'Could not create member', { description })
     },
   })
 
@@ -1081,7 +1088,7 @@ function MemberDialog({
       name: name.trim(),
       email: email.trim(),
       phone: phone.trim() || undefined,
-      salary: Number(salary) || 0,
+      salary: Number(salary.replace(/[^\d]/g, '')) || 0,
       roles: selectedRoles,
       branch_ids: selectedBranches,
       department_id: departmentId,
@@ -1113,7 +1120,7 @@ function MemberDialog({
   const canSave =
     name.trim().length > 0 &&
     email.trim().length > 0 &&
-    Number(salary) >= 0 &&
+    Number(salary.replace(/[^\d]/g, '')) >= 0 &&
     (!needsDepartment || departmentId != null)
 
   return (
@@ -1168,13 +1175,13 @@ function MemberDialog({
             <Label htmlFor="staff-salary">Monthly salary</Label>
             <Input
               id="staff-salary"
-              type="number"
-              min={0}
-              step="0.01"
+              inputMode="numeric"
               value={salary}
-              onChange={(e) => setSalary(e.target.value)}
-              placeholder="0.00"
-              required
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, '').slice(0, 12)
+                setSalary(digits ? new Intl.NumberFormat('en-NG').format(Number(digits)) : '')
+              }}
+              placeholder="e.g. 150,000"
             />
             <p className="text-xs text-muted-foreground">
               Used when creating salary expenses in Accounting.

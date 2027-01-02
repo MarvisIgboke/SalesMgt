@@ -19,6 +19,12 @@ class PosInvoiceController extends Controller
     ) {
     }
 
+    private function authorize(Request $request, array $permissions): void
+    {
+        $user = $request->user();
+        abort_unless(collect($permissions)->contains(fn (string $permission) => $user->can($permission)), 403);
+    }
+
     public function index(Request $request)
     {
         $this->authorize($request, ['sales.create', 'sales.view', 'finance.view']);

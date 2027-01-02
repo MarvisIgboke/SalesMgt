@@ -108,7 +108,7 @@ class StaffEodService
                 return 'inventory';
             }
         }
-        foreach (['Store Manager', 'Branch Manager'] as $role) {
+        foreach (['Store Manager', 'Branch Manager', 'Supervisor'] as $role) {
             if (in_array($role, $roles, true)) {
                 return 'manager';
             }

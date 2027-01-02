@@ -110,7 +110,7 @@ function ManagerView() {
   const canConfigure = can('shifts.reconcile')
   const branchId = useAppStore((s) => s.context?.branch?.id)
   const roles = useAuthStore((s) => s.session?.user.roles ?? [])
-  const canOpenShift = roles.includes('Store Manager') || roles.includes('Business Admin') || roles.includes('Super Admin')
+  const canOpenShift = roles.includes('Store Manager') || roles.includes('Supervisor') || roles.includes('Business Admin') || roles.includes('Super Admin')
   const navigate = useNavigate()
 
   const [openDialog, setOpenDialog] = useState(false)
@@ -264,7 +264,7 @@ function ManagerView() {
             description={
               canOpenShift
                 ? 'Open the store shift and assign the sales reps registered to this branch.'
-                : 'Only a Store Manager or Business Admin can open a shift for this store.'
+                : 'Only a Store Manager, Supervisor or Business Admin can open a shift for this store.'
             }
             icon={<Store className="h-6 w-6" />}
             action={

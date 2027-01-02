@@ -38,12 +38,12 @@ import { toast } from '@/components/ui/sonner'
 
 const PER_PAGE = LIST_PAGE_SIZE
 
-const emptyStats: UserStats = { total: 0, business_admin: 0, store_manager: 0, sales_rep: 0 }
+const emptyStats: UserStats = { total: 0, business_admin: 0, store_manager: 0, supervisor: 0, sales_rep: 0 }
 
 function roleVariant(role: string) {
   if (role === 'Super Admin') return 'default' as const
   if (role === 'Business Admin') return 'success' as const
-  if (role === 'Store Manager') return 'warning' as const
+  if (role === 'Store Manager' || role === 'Supervisor') return 'warning' as const
   return 'secondary' as const
 }
 
@@ -125,6 +125,7 @@ export function UsersPage() {
     { label: 'Total Users', value: stats.total, icon: <Users className="h-4 w-4" />, tone: 'text-primary', glow: 'from-primary/20', hint: 'All login credentials' },
     { label: 'Business Admins', value: stats.business_admin, icon: <ShieldCheck className="h-4 w-4" />, tone: 'text-success', glow: 'from-success/20', hint: 'Tenant administrators' },
     { label: 'Store Managers', value: stats.store_manager, icon: <Store className="h-4 w-4" />, tone: 'text-warning', glow: 'from-warning/20', hint: 'Branch operators' },
+    { label: 'Supervisors', value: stats.supervisor, icon: <ShieldCheck className="h-4 w-4" />, tone: 'text-warning', glow: 'from-warning/15', hint: 'Floor & shift oversight' },
     { label: 'Sales Reps', value: stats.sales_rep, icon: <BadgeDollarSign className="h-4 w-4" />, tone: 'text-info', glow: 'from-info/20', hint: 'POS operators' },
   ]
 
@@ -179,6 +180,7 @@ export function UsersPage() {
                 <option value="Super Admin">Super Admin</option>
                 <option value="Business Admin">Business Admin</option>
                 <option value="Store Manager">Store Manager</option>
+                <option value="Supervisor">Supervisor</option>
                 <option value="Sales Representative">Sales Representative</option>
                 <option value="Finance Officer">Finance Officer</option>
                 <option value="Financial Auditor">Financial Auditor</option>

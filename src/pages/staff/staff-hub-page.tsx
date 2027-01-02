@@ -60,12 +60,57 @@ import { usePermissions } from '@/lib/use-permissions'
 import { useAuthStore } from '@/stores/auth'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
-import { formatCurrency, formatDate, formatDateTime } from '@/lib/utils'
+import { cn, formatCurrency, formatDate, formatDateTime } from '@/lib/utils'
 
 const EMPTY_STAFF: StaffInput = {
   name: '', email: '', password: '', phone: '', sex: '', salary: 0, roles: [], department_id: null,
 }
 const EMPTY_DEPT: DepartmentInput = { name: '', code: '', description: '' }
+
+/** Send photo as multipart FormData; JSON.stringify(File) produces {} and fails Laravel's image rule. */
+function buildStaffPayload(form: StaffInput): StaffInput | FormData {
+  if (!form.image) {
+    const { image: _image, ...rest } = form
+    return rest
+  }
+
+  const data = new FormData()
+  Object.entries(form).forEach(([key, value]) => {
+    if (value === null || value === undefined || value === '' || key === 'image') return
+    if (Array.isArray(value)) {
+      value.forEach((item) => data.append(`${key}[]`, String(item)))
+      return
+    }
+    data.append(key, typeof value === 'boolean' ? (value ? '1' : '0') : String(value))
+  })
+  data.append('image', form.image)
+  return data
+}
+
+/** Currency-formatted salary field: stores a numeric value, displays comma-grouped digits. */
+function SalaryInput({
+  value,
+  onChange,
+}: {
+  value: number
+  onChange: (next: number) => void
+}) {
+  const [text, setText] = useState(() => (value > 0 ? new Intl.NumberFormat('en-NG').format(value) : ''))
+
+  return (
+    <Input
+      inputMode="numeric"
+      value={text}
+      placeholder="e.g. 150,000"
+      onChange={(event) => {
+        const digits = event.target.value.replace(/\D/g, '').slice(0, 12)
+        const next = digits ? Number(digits) : 0
+        setText(digits ? new Intl.NumberFormat('en-NG').format(next) : '')
+        onChange(next)
+      }}
+    />
+  )
+}
 
 type Drawer =
   | { kind: 'staff-edit'; staff: StaffMember }
@@ -83,6 +128,7 @@ export function StaffHubPage() {
   const queryClient = useQueryClient()
   const { can, canAny } = usePermissions()
   const currentUserId = useAuthStore((s) => s.session?.user.id)
+  const isSuperAdmin = useAuthStore((s) => s.session?.user.roles.includes('Super Admin') ?? false)
   const canEdit = canAny('staff.edit', 'staff.create')
   const canManageDept = canAny('departments.manage')
   const canComplete = can('staff.edit')
@@ -149,6 +195,10 @@ export function StaffHubPage() {
     queryFn: () => staffApi.dashboard({ from, to }),
     placeholderData: (prev) => prev,
   })
+  const rolesQuery = useQuery({
+    queryKey: ['staff', 'roles'],
+    queryFn: () => staffApi.roles(),
+  })
   const staff = useQuery({
     queryKey: ['staff-hub', 'staff', page, search, role, departmentFilter, sex],
     queryFn: () => staffApi.list({
@@ -201,12 +251,21 @@ export function StaffHubPage() {
     },
   })
 
-  const onError = (error: unknown) => toast.error('Action failed', {
-    description: error instanceof ApiError ? error.message : undefined,
-  })
+  const onError = (error: unknown) => {
+    if (error instanceof ApiError) {
+      const details = error.errors
+        ? Object.entries(error.errors)
+            .flatMap(([field, messages]) => messages.map((message) => `${field}: ${message}`))
+            .join(' • ')
+        : error.message
+      toast.error('Action failed', { description: details || error.message })
+      return
+    }
+    toast.error('Action failed', { description: 'Unable to reach the server. Please try again.' })
+  }
 
   const createStaff = useMutation({
-    mutationFn: () => staffApi.create(staffForm),
+    mutationFn: () => staffApi.create(buildStaffPayload(staffForm)),
     onSuccess: () => { toast.success('Staff member created'); setStaffOpen(false); setStaffForm(EMPTY_STAFF); reload() },
     onError,
   })
@@ -226,7 +285,7 @@ export function StaffHubPage() {
     onError,
   })
   const updateStaff = useMutation({
-    mutationFn: () => staffApi.update(drawer && 'staff' in drawer ? drawer.staff.id : 0, staffForm),
+    mutationFn: () => staffApi.update(drawer && 'staff' in drawer ? drawer.staff.id : 0, buildStaffPayload(staffForm)),
     onSuccess: () => { toast.success('Staff updated'); setDrawer(null); reload() },
     onError,
   })
@@ -795,7 +854,10 @@ export function StaffHubPage() {
               </div>
               <div className="grid gap-1.5">
                 <Label>Password</Label>
-                <Input type="password" value={staffForm.password ?? ''} onChange={(event) => setStaffForm({ ...staffForm, password: event.target.value })} />
+                <Input type="password" value={staffForm.password ?? ''} onChange={(event) => setStaffForm({ ...staffForm, password: event.target.value })} placeholder="Leave blank to auto-generate" />
+                {(staffForm.password ?? '').length > 0 && (staffForm.password ?? '').length < 8 && (
+                  <p className="text-[11px] text-destructive">Password must be at least 8 characters.</p>
+                )}
               </div>
             </div>
             <div className="space-y-4">
@@ -806,7 +868,14 @@ export function StaffHubPage() {
 
               <FormSection title="Employment" />
               <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-1.5"><Label>Salary</Label><Input type="number" min="0" value={staffForm.salary} onChange={(event) => setStaffForm({ ...staffForm, salary: Number(event.target.value) })} /></div>
+                <div className="grid gap-1.5">
+                  <Label>Salary</Label>
+                  <SalaryInput
+                    key={staffOpen ? 'create-salary' : 'create-closed'}
+                    value={staffForm.salary}
+                    onChange={(salary) => setStaffForm((prev) => ({ ...prev, salary }))}
+                  />
+                </div>
                 <div className="grid gap-1.5">
                   <Label>Department</Label>
                   <Select value={staffForm.department_id ? String(staffForm.department_id) : 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, department_id: value === 'none' ? null : Number(value) })}>
@@ -845,11 +914,36 @@ export function StaffHubPage() {
                 <div className="grid gap-1.5"><Label>Phone</Label><Input value={staffForm.guarantor_phone ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_phone: event.target.value })} /></div>
               </div>
               <div className="grid gap-1.5"><Label>Address</Label><Input value={staffForm.guarantor_address ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_address: event.target.value })} /></div>
+
+              <FormSection title="Access & roles" />
+              <div className="grid gap-1.5">
+                <Label>Assigned roles</Label>
+                <RolePicker
+                  roles={rolesQuery.data?.data ?? []}
+                  selected={staffForm.roles ?? []}
+                  allowSuperAdmin={isSuperAdmin}
+                  onChange={(roles) => setStaffForm((prev) => ({ ...prev, roles }))}
+                />
+                {(staffForm.roles ?? []).includes('Sales Representative') && !staffForm.department_id && (
+                  <p className="text-[11px] text-destructive">Sales Representatives must be assigned to a department above.</p>
+                )}
+              </div>
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setStaffOpen(false)}>Cancel</Button>
-            <Button loading={createStaff.isPending} disabled={!staffForm.name || !staffForm.email} onClick={() => createStaff.mutate()}>Add staff</Button>
+            <Button
+              loading={createStaff.isPending}
+              disabled={
+                !staffForm.name.trim()
+                || !staffForm.email.trim()
+                || ((staffForm.password ?? '').length > 0 && (staffForm.password ?? '').length < 8)
+                || ((staffForm.roles ?? []).includes('Sales Representative') && !staffForm.department_id)
+              }
+              onClick={() => createStaff.mutate()}
+            >
+              Add staff
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -890,7 +984,14 @@ export function StaffHubPage() {
                 </div>
                 <FormSection title="Employment" />
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="grid gap-1.5"><Label>Salary</Label><Input type="number" value={staffForm.salary} onChange={(event) => setStaffForm({ ...staffForm, salary: Number(event.target.value) })} /></div>
+                  <div className="grid gap-1.5">
+                    <Label>Salary</Label>
+                    <SalaryInput
+                      key={drawer?.kind === 'staff-edit' ? `edit-salary-${drawer.staff.id}` : 'edit-closed'}
+                      value={staffForm.salary}
+                      onChange={(salary) => setStaffForm((prev) => ({ ...prev, salary }))}
+                    />
+                  </div>
                   <div className="grid gap-1.5">
                     <Label>Sex</Label>
                     <Select value={staffForm.sex || 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, sex: value === 'none' ? undefined : value })}>
@@ -912,6 +1013,19 @@ export function StaffHubPage() {
                   <div className="grid gap-1.5"><Label>Phone</Label><Input value={staffForm.guarantor_phone ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_phone: event.target.value })} /></div>
                 </div>
                 <div className="grid gap-1.5"><Label>Address</Label><Input value={staffForm.guarantor_address ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_address: event.target.value })} /></div>
+                <FormSection title="Access & roles" />
+                <div className="grid gap-1.5">
+                  <Label>Assigned roles</Label>
+                  <RolePicker
+                    roles={rolesQuery.data?.data ?? []}
+                    selected={staffForm.roles ?? []}
+                    allowSuperAdmin={isSuperAdmin}
+                    onChange={(roles) => setStaffForm((prev) => ({ ...prev, roles }))}
+                  />
+                  {(staffForm.roles ?? []).includes('Sales Representative') && !staffForm.department_id && (
+                    <p className="text-[11px] text-destructive">Assign this staff member to a department before saving a Sales Representative role.</p>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -984,7 +1098,13 @@ export function StaffHubPage() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setDrawer(null)}>Close</Button>
             {drawer?.kind === 'staff-edit' && (
-              <Button loading={updateStaff.isPending} onClick={() => updateStaff.mutate()}>Save changes</Button>
+              <Button
+                loading={updateStaff.isPending}
+                disabled={(staffForm.roles ?? []).includes('Sales Representative') && !staffForm.department_id}
+                onClick={() => updateStaff.mutate()}
+              >
+                Save changes
+              </Button>
             )}
           </DialogFooter>
         </DialogContent>
@@ -1351,6 +1471,51 @@ function ProfilePhotoField({
         />
       </label>
       <p className="font-mono text-[10px] text-muted-foreground">JPG / PNG · max 4 MB</p>
+    </div>
+  )
+}
+
+function RolePicker({
+  roles,
+  selected,
+  allowSuperAdmin,
+  onChange,
+}: {
+  roles: import('@/lib/api/endpoints/staff').Role[]
+  selected: string[]
+  allowSuperAdmin: boolean
+  onChange: (next: string[]) => void
+}) {
+  const options = roles.filter((role) => allowSuperAdmin || role.name !== 'Super Admin')
+  if (options.length === 0) {
+    return <p className="text-xs text-muted-foreground">No roles available.</p>
+  }
+
+  const toggle = (name: string) => {
+    onChange(selected.includes(name) ? selected.filter((r) => r !== name) : [...selected, name])
+  }
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {options.map((role) => {
+        const active = selected.includes(role.name)
+        return (
+          <button
+            key={role.id}
+            type="button"
+            onClick={() => toggle(role.name)}
+            aria-pressed={active}
+            className={cn(
+              'rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
+              active
+                ? 'border-primary bg-primary/15 text-primary'
+                : 'border-border bg-background text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {role.name}
+          </button>
+        )
+      })}
     </div>
   )
 }
