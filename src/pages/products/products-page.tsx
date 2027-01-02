@@ -97,6 +97,7 @@ const VAULT_TABS: Array<{ key: VaultKey; short: string }> = [
 
 interface ProductFormState {
   name: string
+  type: 'product' | 'service'
   sku: string
   brand: string
   category: string
@@ -116,6 +117,7 @@ interface ProductFormState {
 
 const EMPTY_FORM: ProductFormState = {
   name: '',
+  type: 'product',
   sku: '',
   brand: '',
   category: '',
@@ -136,6 +138,7 @@ const EMPTY_FORM: ProductFormState = {
 function toForm(product: Product): ProductFormState {
   return {
     name: product.name,
+    type: product.type === 'service' || product.is_service ? 'service' : 'product',
     sku: product.sku ?? '',
     brand: product.brand ?? '',
     category: product.category ?? '',
@@ -757,8 +760,9 @@ export function ProductsPage() {
                   variant="ghost"
                   size="sm"
                   onClick={() => {
-                    const csv = 'name,sku,barcode,category,brand,unit,department,cost_price,selling_price,tax_rate,low_stock_threshold,requires_expiry,expiry_date,freshness_days,is_active\n'
-                      + 'Example Notebook,NB-100,1234567890123,Stationery,Acme,pcs,Main Store,150,300,0,5,no,,0,yes\n'
+                    const csv = 'name,type,sku,barcode,category,brand,unit,department,cost_price,selling_price,tax_rate,low_stock_threshold,requires_expiry,expiry_date,freshness_days,is_active\n'
+                      + 'Example Notebook,product,NB-100,1234567890123,Stationery,Acme,pcs,Main Store,150,300,0,5,no,,0,yes\n'
+                      + 'Home Delivery,service,SRV-001,,Services,Acme,job,Main Store,0,1500,0,,,no,,yes\n'
                     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
                     const url = URL.createObjectURL(blob)
                     const link = document.createElement('a')
@@ -1151,6 +1155,11 @@ function ProductCard({
             <span className="truncate font-mono text-[11px] text-primary">
               {product.sku || `#${product.id}`}
             </span>
+            {(product.type === 'service' || product.is_service) && (
+              <span className="shrink-0 rounded-full border border-info/30 bg-info/10 px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-info">
+                Service · No stock
+              </span>
+            )}
           </div>
           <p className="mt-0.5 truncate text-sm font-semibold text-foreground">{product.name}</p>
           <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -1179,6 +1188,14 @@ function ProductCard({
         </button>
       </div>
 
+      {(product.type === 'service' || product.is_service) ? (
+        <div className="rounded-lg border border-info/25 bg-info/5 p-3">
+          <p className="font-mono text-[9px] uppercase tracking-wider text-info">Service item</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Billable by quantity with no stock deduction. Never appears in vault counts, expiry or variance reports.
+          </p>
+        </div>
+      ) : (
       <div className="rounded-lg bg-surface-sunken p-3">
         <div className="mb-2 flex items-center justify-between gap-2">
           <span className="truncate font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
@@ -1206,6 +1223,7 @@ function ProductCard({
           ))}
         </div>
       </div>
+      )}
 
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-lg bg-muted p-2 text-center">
@@ -1407,6 +1425,7 @@ function ProductEditorDialog({
   const submit = () => {
     const input: ProductInput = {
       name: form.name.trim(),
+      type: form.type,
       sku: form.sku.trim() || undefined,
       brand: form.brand || undefined,
       category: form.category || undefined,
@@ -1463,6 +1482,35 @@ function ProductEditorDialog({
               placeholder="e.g. Peak Milk 850g"
               autoFocus
             />
+          </div>
+
+          <div className="grid gap-2">
+            <Label>Item type</Label>
+            <div className="grid grid-cols-2 gap-2">
+              {(['product', 'service'] as const).map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  onClick={() => set({ type: kind })}
+                  className={cn(
+                    'rounded-xl border px-3 py-2 text-left transition-colors',
+                    form.type === kind
+                      ? 'border-primary bg-primary/10 text-primary'
+                      : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <p className="text-xs font-semibold capitalize">{kind}</p>
+                  <p className="mt-0.5 text-[10px] opacity-80">
+                    {kind === 'product' ? 'Stock tracked & deducted' : 'No stock · sellable anytime'}
+                  </p>
+                </button>
+              ))}
+            </div>
+            {form.type === 'service' && (
+              <p className="text-xs text-muted-foreground">
+                Services are sold without quantity deduction. Set an optional direct cost below to reflect delivery cost in profit reports.
+              </p>
+            )}
           </div>
 
           <div className="grid gap-2">
@@ -1608,6 +1656,7 @@ function ProductEditorDialog({
             </div>
           </div>
 
+          {form.type === 'product' && (
           <div className="grid gap-2">
             <Label htmlFor="product-low-stock">Low stock threshold</Label>
             <Input
@@ -1624,8 +1673,10 @@ function ProductEditorDialog({
               leave blank to disable low stock alerts for this product.
             </p>
           </div>
+          )}
 
           <div className="space-y-3">
+            {form.type === 'product' && (
             <div className="flex items-center justify-between gap-4 rounded-xl border border-border/70 px-4 py-3">
               <div>
                 <p className="text-sm font-medium text-foreground">Requires expiry tracking</p>
@@ -1636,6 +1687,7 @@ function ProductEditorDialog({
                 onCheckedChange={(next) => set({ requires_expiry: next })}
               />
             </div>
+            )}
             <div className="flex items-center justify-between gap-4 rounded-xl border border-border/70 px-4 py-3">
               <div>
                 <p className="text-sm font-medium text-foreground">Active</p>

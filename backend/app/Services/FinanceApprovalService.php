@@ -225,6 +225,9 @@ class FinanceApprovalService
 
         if (! ($approval->new_values['finalized_at_request'] ?? false)) {
             foreach ($sale->items as $item) {
+                if (! empty($item->is_service)) {
+                    continue;
+                }
                 $cost = $this->inventory->consumeFefo(
                     (int) $sale->branch_id,
                     (int) $item->product_id,

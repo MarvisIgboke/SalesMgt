@@ -3,7 +3,7 @@ import { useQueries, useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft, BadgeCheck, Bell, CalendarDays, ClipboardCheck,
-  Download, FileImage, MapPin, Printer, Shield, UserRound, Wallet,
+  Download, FileImage, Landmark, MapPin, Printer, Shield, UserRound, Wallet,
 } from 'lucide-react'
 import { PageHeader } from '@/components/common/page-header'
 import { LoadingState } from '@/components/common/loading-state'
@@ -22,6 +22,7 @@ import { StaffDataPanel } from '@/features/staff/staff-data-panel'
 import { StaffGpsClock } from '@/features/staff/staff-gps-clock'
 import { StaffEodView } from '@/components/staff/staff-eod-view'
 import { StaffPaymentsPanel } from '@/features/staff/staff-payments-panel'
+import { StaffBankAccountTab } from '@/features/staff/staff-bank-account-tab'
 import { downloadStaffEodImage, downloadStaffEodPdf } from '@/features/staff/staff-eod-document'
 import { staffApi, type StaffEngagementItem } from '@/lib/api/endpoints/staff'
 import { hrApi, type HrPayrollLine } from '@/lib/api/endpoints/hr'
@@ -33,7 +34,7 @@ import { useAuthStore } from '@/stores/auth'
 import { usePermissions } from '@/lib/use-permissions'
 import { usePagedRows } from '@/features/staff/use-paged-rows'
 import { Pagination } from '@/components/common/pagination'
-import { formatCurrency, formatDate, formatDateTime, formatNumber, initials } from '@/lib/utils'
+import { cn, formatCurrency, formatDate, formatDateTime, formatNumber, initials } from '@/lib/utils'
 import { businessApi } from '@/lib/api/endpoints/business'
 
 const APPROVED = ['completed', 'verified', 'partially_refunded']
@@ -90,15 +91,12 @@ export function StaffDetailsPage() {
     })),
   })
 
-  if (!enabled) return <EmptyState title="Invalid staff" description="Select a staff member from the Staff directory." />
-  if (profile.isLoading) return <LoadingState rows={5} />
-  if (profile.isError || !profile.data) return <ErrorState error={profile.error} onRetry={() => profile.refetch()} />
 
-  const member = profile.data.data
+  const member = profile.data?.data
   const hr = hrEmployee.data?.data
-  const employeeCode = hr?.employee_code ?? `EMP-${String(member.id).padStart(3, '0')}`
+  const employeeCode = hr?.employee_code ?? `EMP-${String(staffId).padStart(3, '0')}`
   const branchNames = (branches.data?.data ?? [])
-    .filter((b) => member.branch_ids.includes(b.id))
+    .filter((b) => (member?.branch_ids ?? []).includes(b.id))
     .map((b) => b.name)
     .join(', ') || 'No branch'
   const payrollLines = runDetails
@@ -115,28 +113,19 @@ export function StaffDetailsPage() {
   const attendanceRows = (attendance.data?.data ?? []).filter((r) => inRange(r.date))
   const leaveRows = (leave.data?.data ?? []).filter((r) => inRange(r.created_at) || inRange(r.from_date))
   const taskRows = (tasks.data?.data ?? []).filter((r: StaffEngagementItem) =>
-    (r.staff_id === staffId || r.staff_name === member.name) &&
+    (r.staff_id === staffId || r.staff_name === member?.name) &&
     (inRange(r.created_at) || inRange(r.due_date)),
   )
   const commentRows = (comments.data?.data ?? []).filter((r: StaffEngagementItem) =>
-    (r.staff_id === staffId || r.staff_name === member.name) && inRange(r.created_at),
+    (r.staff_id === staffId || r.staff_name === member?.name) && inRange(r.created_at),
   )
   const queryRows = (queries.data?.data ?? []).filter((r: StaffEngagementItem) =>
-    (r.staff_id === staffId || r.staff_name === member.name) && inRange(r.created_at),
+    (r.staff_id === staffId || r.staff_name === member?.name) && inRange(r.created_at),
   )
   const notificationRows = isSelf
     ? (notifications.data?.data ?? []).filter((n) => inRange(n.created_at))
     : []
   const activityRows = (activity.data?.data ?? []).filter((r) => inRange(r.created_at))
-  const perm = permissions.data?.data
-
-  const ribbon = {
-    sales: saleRows.reduce((s, r) => s + Number(r.total ?? 0), 0),
-    shifts: shiftRows.length + sessionRows.length,
-    hours: attendanceRows.reduce((s, r) => s + Number(r.hours ?? 0), 0),
-    payroll: payrollLines.reduce((s, r) => s + Number(r.net ?? 0), 0),
-  }
-
   const salePage = usePagedRows(saleRows)
   const shiftPage = usePagedRows(shiftRows)
   const sessionPage = usePagedRows(sessionRows)
@@ -150,6 +139,19 @@ export function StaffDetailsPage() {
   const activityPage = usePagedRows(activityRows)
   const announcementRows = (announcements.data?.data ?? []).filter((a) => inRange(a.created_at))
   const announcementPage = usePagedRows(announcementRows)
+
+  if (!enabled) return <EmptyState title="Invalid staff" description="Select a staff member from the Staff directory." />
+  if (profile.isLoading) return <LoadingState rows={5} />
+  if (profile.isError || !member) return <ErrorState error={profile.error} onRetry={() => profile.refetch()} />
+
+  const perm = permissions.data?.data
+
+  const ribbon = {
+    sales: saleRows.reduce((s, r) => s + Number(r.total ?? 0), 0),
+    shifts: shiftRows.length + sessionRows.length,
+    hours: attendanceRows.reduce((s, r) => s + Number(r.hours ?? 0), 0),
+    payroll: payrollLines.reduce((s, r) => s + Number(r.net ?? 0), 0),
+  }
 
   return (
     <div className="animate-fade-in space-y-4 pb-20">
@@ -201,20 +203,56 @@ export function StaffDetailsPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-border/70 bg-card/90 p-4 shadow-card backdrop-blur">
-        <div className="grid gap-1">
-          <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">From</span>
-          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-40 text-xs" />
+      <div className="relative flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-2xl border border-border/70 bg-gradient-to-r from-surface-elevated via-card to-surface-elevated/60 px-4 py-3 shadow-[0_10px_30px_-24px_rgba(0,0,0,0.45)]">
+        <div aria-hidden="true" className="pointer-events-none absolute -left-10 -top-10 h-24 w-24 rounded-full bg-primary/10 blur-2xl" />
+        <div className="relative flex min-w-0 items-center gap-3">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
+            <CalendarDays className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Reporting period</p>
+            <p className="truncate text-xs font-semibold text-foreground">
+              {from || to ? `${from || 'Start'} → ${to || 'Today'}` : 'All dates'}
+            </p>
+          </div>
         </div>
-        <div className="grid gap-1">
-          <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">To</span>
-          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-40 text-xs" />
+
+        <div className="relative flex flex-wrap items-center gap-2">
+          <div className="inline-flex h-9 items-center rounded-xl border border-border/70 bg-background/70 p-0.5 shadow-sm">
+            <button
+              type="button"
+              onClick={() => { setFrom(localDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1))); setTo(localDate(new Date())) }}
+              className={cn('h-8 rounded-lg px-3 text-[11px] font-semibold transition-colors', from || to ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-foreground')}
+            >
+              This month
+            </button>
+            <button
+              type="button"
+              onClick={() => { setFrom(''); setTo('') }}
+              className={cn('h-8 rounded-lg px-3 text-[11px] font-semibold transition-colors', !from && !to ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-foreground')}
+            >
+              All dates
+            </button>
+          </div>
+
+          <div className="inline-flex h-9 items-center gap-1 rounded-xl border border-border/70 bg-background/70 px-2 shadow-sm">
+            <Input
+              type="date"
+              aria-label="From date"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+              className="h-7 w-[126px] border-0 bg-transparent p-0 text-[11px] shadow-none focus-visible:ring-0"
+            />
+            <span className="font-mono text-[10px] text-muted-foreground">→</span>
+            <Input
+              type="date"
+              aria-label="To date"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+              className="h-7 w-[126px] border-0 bg-transparent p-0 text-[11px] shadow-none focus-visible:ring-0"
+            />
+          </div>
         </div>
-        <Button variant="outline" size="sm" className="h-9" onClick={() => { setFrom(localDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1))); setTo(localDate(new Date())) }}>This month</Button>
-        <Button variant="outline" size="sm" className="h-9" onClick={() => { setFrom(''); setTo('') }}>All dates</Button>
-        <span className="ml-auto font-mono text-[10px] text-muted-foreground">
-          {from || to ? `${from || 'Start'} → ${to || 'Today'}` : 'All dates · filters sales, shifts, attendance, leave & activity'}
-        </span>
       </div>
 
       <StaffRibbonStats data={ribbon} loading={profile.isLoading} />
@@ -227,6 +265,7 @@ export function StaffDetailsPage() {
             <TabsTrigger value="activity"><Shield className="mr-1.5 h-3.5 w-3.5" /> Activity Log</TabsTrigger>
             <TabsTrigger value="eod"><ClipboardCheck className="mr-1.5 h-3.5 w-3.5" /> EOD Reports</TabsTrigger>
             <TabsTrigger value="permissions"><Bell className="mr-1.5 h-3.5 w-3.5" /> Permissions</TabsTrigger>
+            <TabsTrigger value="bank-account"><Landmark className="mr-1.5 h-3.5 w-3.5" /> Bank account</TabsTrigger>
           </TabsList>
         </div>
 
@@ -581,6 +620,10 @@ export function StaffDetailsPage() {
             loading={permissions.isLoading}
             emptyTitle="No permissions"
           />
+        </TabsContent>
+
+        <TabsContent value="bank-account" className="mt-3 space-y-3">
+          <StaffBankAccountTab staffId={staffId} staffName={member.name} />
         </TabsContent>
       </Tabs>
     </div>

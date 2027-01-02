@@ -131,7 +131,7 @@ export function PowerPage() {
   const [sourceType, setSourceType] = useState('generator')
   const [sourceCost, setSourceCost] = useState('')
   const [editSource, setEditSource] = useState<PowerSource | null>(null)
-  const [sourceForm, setSourceForm] = useState({ name: '', code: '', type: 'generator', description: '', hourly_cost: '' })
+  const [sourceForm, setSourceForm] = useState<{ name: string; code: string; type: 'mains' | 'generator' | 'inverter' | 'solar' | 'other'; description: string; hourly_cost: string }>({ name: '', code: '', type: 'generator', description: '', hourly_cost: '' })
   const [deleteSource, setDeleteSource] = useState<PowerSource | null>(null)
 
   const [dailyFrom, setDailyFrom] = useState('')
@@ -602,7 +602,7 @@ export function PowerPage() {
               <Label>Type</Label>
               <select
                 value={sourceForm.type}
-                onChange={(e) => setSourceForm((p) => ({ ...p, type: e.target.value }))}
+                onChange={(e) => setSourceForm((p) => ({ ...p, type: e.target.value as typeof p.type }))}
                 className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
               >
                 <option value="mains">Mains</option>

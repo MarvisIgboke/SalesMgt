@@ -4,6 +4,8 @@ import type { ApiEnvelope, Paginated } from '../types'
 export interface Product {
   id: number
   name: string
+  type?: 'product' | 'service'
+  is_service?: boolean
   sku: string
   brand?: string | null
   category?: string | null
@@ -25,7 +27,7 @@ export interface Product {
   stock_tracked?: boolean
   stock_qty?: number
   low_stock_threshold?: number | null
-  stock_status?: 'in_stock' | 'low' | 'out_of_stock' | 'untracked'
+  stock_status?: 'in_stock' | 'low' | 'out_of_stock' | 'untracked' | 'service'
   stock_value?: number
   created_at?: string
   updated_at?: string
@@ -43,6 +45,7 @@ export interface ProductVariant {
 
 export interface ProductInput {
   name: string
+  type?: 'product' | 'service'
   sku?: string
   brand?: string
   category?: string

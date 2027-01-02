@@ -17,6 +17,8 @@ export interface SellableVariant {
 export interface SellableProduct {
   id: number
   name: string
+  type: 'product' | 'service'
+  is_service?: boolean
   sku: string
   brand?: string | null
   category?: string | null
@@ -28,7 +30,7 @@ export interface SellableProduct {
   cost_price: number
   discount?: number | null
   tax_rate?: number | null
-  stock_qty: number
+  stock_qty: number | null
   low_stock_threshold?: number | null
   is_sellable: boolean
   reason?: string | null
@@ -44,6 +46,7 @@ export interface SellableProduct {
 export interface CartItem {
   id: number
   product_id: number
+  is_service?: boolean
   variant_id?: number | null
   product_name: string
   variant_name?: string | null
@@ -57,7 +60,7 @@ export interface CartItem {
   discount: number
   tax: number
   line_total: number
-  stock_qty: number
+  stock_qty: number | null
   stock_warning?: string | null
   expiry_warning?: string | null
   requires_approval?: boolean

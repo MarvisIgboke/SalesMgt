@@ -15,6 +15,7 @@ class Product extends Model
         'business_id',
         'department_id',
         'name',
+        'type',
         'sku',
         'category_id',
         'brand_id',
@@ -44,6 +45,11 @@ class Product extends Model
             'has_variants' => 'boolean',
             'low_stock_threshold' => 'float',
         ];
+    }
+
+    public function isService(): bool
+    {
+        return ($this->type ?? 'product') === 'service';
     }
 
     public function category(): BelongsTo
@@ -86,6 +92,8 @@ class Product extends Model
         $data = [
             'id' => $this->id,
             'name' => $this->name,
+            'type' => $this->type ?? 'product',
+            'is_service' => $this->isService(),
             'sku' => $this->sku ?? '',
             'brand' => $this->brand?->name,
             'category' => $this->category?->name,

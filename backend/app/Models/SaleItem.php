@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class SaleItem extends Model
 {
     protected $fillable = [
-        'sale_id', 'product_id', 'variant_id', 'name', 'variant_name', 'sku',
+        'sale_id', 'product_id', 'is_service', 'variant_id', 'name', 'variant_name', 'sku',
         'quantity', 'unit_price', 'cost_price', 'discount', 'tax', 'line_total',
         'unit_name', 'unit_quantity', 'conversion_factor',
     ];
@@ -17,6 +17,7 @@ class SaleItem extends Model
     protected function casts(): array
     {
         return [
+            'is_service' => 'boolean',
             'quantity' => 'float',
             'unit_price' => 'float',
             'cost_price' => 'float',

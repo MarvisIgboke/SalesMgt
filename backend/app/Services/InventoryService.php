@@ -195,6 +195,8 @@ class InventoryService
         ?string $vault = 'pos_sale',
         bool $recordTransaction = true,
     ): InventoryTransaction {
+        $this->assertStockTracked($productId);
+
         return DB::transaction(function () use ($branchId, $productId, $variantId, $quantity, $type, $reason, $reference, $batchId, $userId, $vault, $recordTransaction) {
             $balance = $this->balance($branchId, $productId, $variantId, true);
 
@@ -263,6 +265,7 @@ class InventoryService
         ?Carbon $manufacturing = null,
         bool $updateBalance = true,
     ): StockBatch {
+        $this->assertStockTracked($productId);
         if ($quantity <= 0) {
             throw new ApiException('validation_error', 'Received quantity must be greater than zero.', 422);
         }
@@ -323,6 +326,7 @@ class InventoryService
         string $vault = 'pos_sale',
         ?int $batchId = null,
     ): StockAdjustment {
+        $this->assertStockTracked($productId);
         if ($quantity === 0.0) {
             throw new ApiException('validation_error', 'Adjustment quantity cannot be zero.', 422);
         }
@@ -623,6 +627,7 @@ class InventoryService
         ?string $reference,
         ?int $userId,
     ): float {
+        $this->assertStockTracked($productId);
         if ($quantity <= 0) {
             return 0.0;
         }
@@ -676,5 +681,18 @@ class InventoryService
 
             return round($cost, 2);
         });
+    }
+
+    /** Services are billed without stock; block any inventory movement on them. */
+    private function assertStockTracked(int $productId): void
+    {
+        $product = Product::query()->whereKey($productId)->first(['id', 'type']);
+        if ($product !== null && $product->isService()) {
+            throw new ApiException(
+                'SERVICE_NOT_STOCK_TRACKED',
+                'Services do not track inventory and cannot be received, adjusted or transferred.',
+                422,
+            );
+        }
     }
 }

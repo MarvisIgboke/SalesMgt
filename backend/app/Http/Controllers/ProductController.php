@@ -80,10 +80,12 @@ class ProductController extends Controller
         abort_unless($request->user()->can('products.create'), 403);
 
         $data = $this->validated($request);
+        $isService = ($data['type'] ?? 'product') === 'service';
 
         $product = Product::create([
             'business_id' => TenantContext::businessId(),
             'name' => $data['name'],
+            'type' => $isService ? 'service' : 'product',
             'sku' => $data['sku'] ?? null,
             'category_id' => $this->resolveCategory($data['category'] ?? null),
             'brand_id' => $this->resolveBrand($data['brand'] ?? null),
@@ -93,10 +95,10 @@ class ProductController extends Controller
             'cost_price' => $data['cost_price'] ?? 0,
             'selling_price' => $data['selling_price'] ?? 0,
             'tax_rate' => $data['tax_rate'] ?? 0,
-            'low_stock_threshold' => $data['low_stock_threshold'] ?? null,
-            'requires_expiry' => (bool) ($data['requires_expiry'] ?? false),
-            'expiry_date' => $data['expiry_date'] ?? null,
-            'freshness_days' => $data['freshness_days'] ?? null,
+            'low_stock_threshold' => $isService ? null : ($data['low_stock_threshold'] ?? null),
+            'requires_expiry' => $isService ? false : (bool) ($data['requires_expiry'] ?? false),
+            'expiry_date' => $isService ? null : ($data['expiry_date'] ?? null),
+            'freshness_days' => $isService ? null : ($data['freshness_days'] ?? null),
             'is_active' => (bool) ($data['is_active'] ?? true),
         ]);
 
@@ -219,8 +221,13 @@ class ProductController extends Controller
             }
         }
 
+        $isService = array_key_exists('type', $data)
+            ? $data['type'] === 'service'
+            : $product->isService();
+
         $product->fill([
             'name' => $data['name'] ?? $product->name,
+            'type' => $isService ? 'service' : 'product',
             'sku' => $data['sku'] ?? $product->sku,
             'cost_price' => $priceFields !== [] && FinanceApprovalService::isFullGate()
                 ? $product->cost_price
@@ -231,10 +238,10 @@ class ProductController extends Controller
             'tax_rate' => $priceFields !== [] && FinanceApprovalService::isFullGate()
                 ? $product->tax_rate
                 : ($data['tax_rate'] ?? $product->tax_rate),
-            'low_stock_threshold' => array_key_exists('low_stock_threshold', $data) ? $data['low_stock_threshold'] : $product->low_stock_threshold,
-            'requires_expiry' => $data['requires_expiry'] ?? $product->requires_expiry,
-            'expiry_date' => array_key_exists('expiry_date', $data) ? $data['expiry_date'] : $product->expiry_date,
-            'freshness_days' => array_key_exists('freshness_days', $data) ? $data['freshness_days'] : $product->freshness_days,
+            'low_stock_threshold' => $isService ? null : (array_key_exists('low_stock_threshold', $data) ? $data['low_stock_threshold'] : $product->low_stock_threshold),
+            'requires_expiry' => $isService ? false : ($data['requires_expiry'] ?? $product->requires_expiry),
+            'expiry_date' => $isService ? null : (array_key_exists('expiry_date', $data) ? $data['expiry_date'] : $product->expiry_date),
+            'freshness_days' => $isService ? null : (array_key_exists('freshness_days', $data) ? $data['freshness_days'] : $product->freshness_days),
             'is_active' => $data['is_active'] ?? $product->is_active,
         ]);
 
@@ -366,6 +373,16 @@ class ProductController extends Controller
     {
         $threshold = $product->low_stock_threshold === null ? null : (float) $product->low_stock_threshold;
 
+        if ($product->isService()) {
+            return [
+                'stock_tracked' => false,
+                'stock_qty' => null,
+                'low_stock_threshold' => null,
+                'stock_status' => 'service',
+                'stock_value' => 0,
+            ];
+        }
+
         if (! array_key_exists($product->id, $totals)) {
             return [
                 'stock_tracked' => false,
@@ -396,6 +413,7 @@ class ProductController extends Controller
 
         return $request->validate([
             'name' => [$required, 'string', 'max:200'],
+            'type' => ['nullable', 'in:product,service'],
             'sku' => ['nullable', 'string', 'max:100'],
             'brand' => ['nullable', 'string', 'max:120'],
             'category' => ['nullable', 'string', 'max:120'],

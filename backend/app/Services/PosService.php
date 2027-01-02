@@ -140,6 +140,7 @@ class PosService
     public function presentProduct(Product $product, ?int $branchId): array
     {
         $requiresExpiry = (bool) $product->requires_expiry;
+        $isService = $product->isService();
 
         $variants = $product->relationLoaded('variants')
             ? $product->variants->map(function (ProductVariant $variant) use ($branchId, $requiresExpiry) {
@@ -160,6 +161,33 @@ class PosService
             })->values()->all()
             : [];
 
+        if ($isService) {
+            return [
+                'id' => $product->id,
+                'name' => $product->name,
+                'type' => 'service',
+                'is_service' => true,
+                'sku' => $product->sku ?? '',
+                'brand' => $product->brand?->name,
+                'category' => $product->category?->name,
+                'department' => $product->relationLoaded('department') ? $product->department?->name : null,
+                'unit' => $product->unit?->name,
+                'image_url' => $product->image_url,
+                'category_image_url' => $product->category?->image_url,
+                'price' => (float) $product->selling_price,
+                'cost_price' => (float) $product->cost_price,
+                'discount' => 0.0,
+                'tax_rate' => (float) $product->tax_rate,
+                'stock_qty' => null,
+                'low_stock_threshold' => null,
+                'is_sellable' => (bool) $product->is_active,
+                'reason' => $product->is_active ? null : 'Inactive service',
+                'requires_expiry' => false,
+                'expiry_warning' => null,
+                'variants' => [],
+            ];
+        }
+
         if ($product->has_variants && $variants !== []) {
             $stock = array_sum(array_column($variants, 'stock_qty'));
             $warning = null;
@@ -177,6 +205,8 @@ class PosService
         return [
             'id' => $product->id,
             'name' => $product->name,
+            'type' => $product->type ?? 'product',
+            'is_service' => $isService,
             'sku' => $product->sku ?? '',
             'brand' => $product->brand?->name,
             'category' => $product->category?->name,
@@ -280,12 +310,17 @@ class PosService
         $warnings = [];
 
         foreach ($cart->items ?? [] as $line) {
-            $stock = $cart->branch_id === null ? 0.0 : $this->stockFor((int) $cart->branch_id, (int) $line['product_id'], $line['variant_id'] ?? null);
-            $warning = $cart->branch_id === null ? null : $this->expiryWarning((int) $cart->branch_id, (int) $line['product_id'], $line['variant_id'] ?? null);
+            $isService = (bool) ($line['is_service'] ?? false);
+            $stock = $isService
+                ? null
+                : ($cart->branch_id === null ? 0.0 : $this->stockFor((int) $cart->branch_id, (int) $line['product_id'], $line['variant_id'] ?? null));
+            $warning = $isService || $cart->branch_id === null
+                ? null
+                : $this->expiryWarning((int) $cart->branch_id, (int) $line['product_id'], $line['variant_id'] ?? null);
 
             $baseQty = (float) ($line['base_quantity'] ?? $line['quantity']);
             $lineReasons = [];
-            if ($baseQty > $stock) {
+            if (! $isService && $stock !== null && $baseQty > $stock) {
                 $lineReasons[] = 'Insufficient stock';
                 $warnings[] = ['code' => 'insufficient_stock', 'message' => "{$line['product_name']}: only {$stock} in stock."];
             }
@@ -298,6 +333,7 @@ class PosService
                 'id' => (int) $line['id'],
                 'product_id' => (int) $line['product_id'],
                 'variant_id' => $line['variant_id'] ?? null,
+                'is_service' => $isService,
                 'product_name' => $line['product_name'],
                 'variant_name' => $line['variant_name'] ?? null,
                 'sku' => $line['sku'] ?? '',
@@ -311,7 +347,7 @@ class PosService
                 'tax' => (float) ($line['tax'] ?? 0),
                 'line_total' => (float) ($line['line_total'] ?? 0),
                 'stock_qty' => $stock,
-                'stock_warning' => $baseQty > $stock ? "Only {$stock} in stock" : null,
+                'stock_warning' => (! $isService && $stock !== null && $baseQty > $stock) ? "Only {$stock} in stock" : null,
                 'expiry_warning' => $warning !== null && $warning['status'] !== 'ok' ? $warning['message'] : null,
                 'requires_approval' => $lineReasons !== [],
                 'approval_reasons' => $lineReasons,
@@ -408,6 +444,7 @@ class PosService
                 'id' => $nextId,
                 'product_id' => $productId,
                 'variant_id' => $variantId,
+                'is_service' => $product->isService(),
                 'product_unit_id' => (int) $unit->id,
                 'unit_name' => $unitName,
                 'conversion_factor' => $factor,
@@ -588,6 +625,9 @@ class PosService
         }
 
         foreach ($items as $line) {
+            if (! empty($line['is_service'])) {
+                continue;
+            }
             $available = $cart->branch_id === null
                 ? 0.0
                 : $this->stockFor((int) $cart->branch_id, (int) $line['product_id'], $line['variant_id'] ?? null);
@@ -730,7 +770,10 @@ class PosService
 
             if ($deferFinalization) {
                 foreach ($items as $line) {
-                    $sale->items()->create($this->baseSaleItemAttributes($line, 0));
+                    $cost = ! empty($line['is_service'])
+                        ? (float) (Product::query()->whereKey((int) $line['product_id'])->value('cost_price') ?? 0)
+                        : 0.0;
+                    $sale->items()->create($this->baseSaleItemAttributes($line, $cost));
                 }
 
                 $this->salePayments->createPending($sale, $method, $input, $user, $clientRequestId);
@@ -763,6 +806,13 @@ class PosService
 
             foreach ($items as $line) {
                 $quantity = (float) ($line['base_quantity'] ?? $line['quantity']);
+                if (! empty($line['is_service'])) {
+                    // Services never consume vault stock; cost is the optional direct service cost.
+                    $directCost = (float) (Product::query()->whereKey((int) $line['product_id'])->value('cost_price') ?? 0);
+                    $sale->items()->create($this->baseSaleItemAttributes($line, $directCost));
+                    continue;
+                }
+
                 $cost = $this->inventory->consumeFefo(
                     (int) $cart->branch_id,
                     (int) $line['product_id'],
@@ -820,7 +870,8 @@ class PosService
 
     private function assertStockAvailable(PosCart $cart, Product $product, ?int $variantId, float $quantity): void
     {
-        if ($cart->branch_id === null) {
+        // Services are sold without inventory; quantity only affects billing.
+        if ($product->isService() || $cart->branch_id === null) {
             return;
         }
 
@@ -846,7 +897,7 @@ class PosService
             : (clone $query)->where('is_base', true)->first();
 
         if ($unit === null) {
-            $baseName = Product::query()->whereKey($productId)->value('unit') ?? 'Piece';
+            $baseName = Product::query()->whereKey($productId)->with('unit')->first()?->unit?->name ?? 'Piece';
             $unit = new \App\Models\ProductUnit([
                 'product_id' => $productId,
                 'name' => $baseName,
@@ -877,6 +928,7 @@ class PosService
 
         return [
             'product_id' => (int) $line['product_id'],
+            'is_service' => ! empty($line['is_service']),
             'variant_id' => $line['variant_id'] ?? null,
             'name' => $line['product_name'],
             'variant_name' => $line['variant_name'] ?? null,

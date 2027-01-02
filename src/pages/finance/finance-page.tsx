@@ -46,6 +46,7 @@ import {
 } from '@/components/ui/dialog'
 import { formatCurrency, formatDateTime, formatNumber, formatRelative, cn } from '@/lib/utils'
 import { PosInvoiceApprovals } from '@/features/finance/pos-invoice-approvals'
+import { BankPaymentInstructionPanel } from '@/features/staff/bank-payment-instruction'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import {
@@ -56,7 +57,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
-type FinanceSection = 'approvals' | 'pos-invoices' | 'staff-adjustments' | 'product-price-requests' | 'receivables' | 'reconciliation'
+type FinanceSection = 'approvals' | 'pos-invoices' | 'staff-adjustments' | 'bank-instruction' | 'product-price-requests' | 'receivables' | 'reconciliation'
 
 const KIND_LABEL: Record<string, string> = {
   credit: 'Credit Limit',
@@ -124,6 +125,7 @@ export function FinancePage() {
     { value: 'approvals', label: 'Approvals' },
     { value: 'pos-invoices', label: 'POS Invoice Approvals' },
     { value: 'staff-adjustments', label: 'Staff Bonuses & Deductions' },
+    { value: 'bank-instruction', label: 'Bank Payment Instruction' },
     { value: 'product-price-requests', label: 'Product Price Requests' },
     { value: 'receivables', label: 'Receivables & Payables' },
     { value: 'reconciliation', label: 'Reconciliation' },
@@ -154,6 +156,7 @@ export function FinancePage() {
       {section === 'approvals' && <ApprovalsDesk />}
       {section === 'pos-invoices' && <PosInvoiceApprovals />}
       {section === 'staff-adjustments' && <StaffAdjustmentsDesk />}
+      {section === 'bank-instruction' && <BankPaymentInstructionPanel />}
       {section === 'product-price-requests' && <ProductPriceRequestsDesk />}
       {section === 'receivables' && <ReceivablesPayablesTab />}
       {section === 'reconciliation' && (

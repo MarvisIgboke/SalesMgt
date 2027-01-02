@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, CalendarCheck2, CheckCircle2, ClipboardCheck, Clock3, Clock4, Download, FileImage, FileSpreadsheet, FileText, LogIn, LogOut, MapPin, Plus, Printer, X, XCircle } from 'lucide-react'
+import { AlertTriangle, CalendarCheck2, CheckCircle2, ClipboardCheck, Clock3, Clock4, Download, FileImage, FileSpreadsheet, FileText, Landmark, LogIn, LogOut, MapPin, Plus, Printer, X, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CardActions } from '@/components/common/card-actions'
 import { Badge } from '@/components/ui/badge'
@@ -24,6 +24,7 @@ import { usePermissions } from '@/lib/use-permissions'
 import { captureGps } from '@/lib/gps'
 import { downloadPayslipImage, downloadPayslipPdf } from '@/features/hr/payslip-document'
 import { PayrollDetailsModal, PayslipDetailsModal, SalaryAdjustmentModal } from '@/features/hr/salary-modals'
+import { BankPaymentInstructionPanel } from '@/features/staff/bank-payment-instruction'
 import { ApiError } from '@/lib/api/errors'
 import { cn, formatCurrency, formatDate, formatNumber } from '@/lib/utils'
 import { toast } from '@/components/ui/sonner'
@@ -519,6 +520,7 @@ export function SalaryManagementPage() {
   const [staffFilter, setStaffFilter] = useState('')
   const [adjustmentOpen, setAdjustmentOpen] = useState(false)
   const [payrollModalOpen, setPayrollModalOpen] = useState(false)
+  const [showBankInstruction, setShowBankInstruction] = useState(false)
   const [payrollMonth, setPayrollMonth] = useState(currentMonth)
   const [payrollNotes, setPayrollNotes] = useState('')
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null)
@@ -626,6 +628,11 @@ export function SalaryManagementPage() {
       }
       actions={
         <div className="flex flex-wrap items-center gap-2">
+          {(can('hr.view') || can('finance.view')) && (
+            <Button size="sm" variant="outline" onClick={() => setShowBankInstruction((v) => !v)}>
+              <Landmark className="h-3.5 w-3.5" /> Bank instruction
+            </Button>
+          )}
           {can('hr.payroll.run') && (
             <Button size="sm" variant="outline" onClick={() => setAdjustmentOpen(true)}><Plus className="h-3.5 w-3.5" /> Bonus / Deduction</Button>
           )}
@@ -784,6 +791,12 @@ export function SalaryManagementPage() {
         </>
       )}
     </StaffPageShell>
+
+    {showBankInstruction && (
+      <div className="mt-4">
+        <BankPaymentInstructionPanel />
+      </div>
+    )}
 
     <PayrollDetailsModal
       runId={selectedRunId}

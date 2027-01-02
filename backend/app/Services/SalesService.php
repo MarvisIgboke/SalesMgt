@@ -524,7 +524,7 @@ class SalesService
                 foreach ($refund->items as $entry) {
                     $item = $items->get($entry->sale_item_id);
 
-                    if ($item !== null && $item->product_id !== null) {
+                    if ($item !== null && $item->product_id !== null && empty($item->is_service)) {
                         $this->inventory->move(
                             (int) $sale->branch_id,
                             (int) $item->product_id,

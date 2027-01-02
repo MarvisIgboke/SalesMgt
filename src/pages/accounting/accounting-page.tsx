@@ -42,7 +42,7 @@ import {
 import { accountingApi, type AccountingEntry, type Income } from '@/lib/api/endpoints/accounting'
 import { expensesApi, type Expense } from '@/lib/api/endpoints/expenses'
 import { customerDepositApi, type CustomerDeposit } from '@/lib/api/endpoints/customer-deposits'
-import { pettyCashApi, type PettyCashTransaction } from '@/lib/api/endpoints/petty-cash'
+import { pettyCashApi } from '@/lib/api/endpoints/petty-cash'
 import { salesApi, type SaleListItem } from '@/lib/api/endpoints/sales'
 import { usePermissions } from '@/lib/use-permissions'
 import { toast } from '@/components/ui/sonner'
@@ -119,7 +119,7 @@ export function AccountingPage() {
   const [ledgerView, setLedgerView] = useState<ViewMode>('table')
   const [pettyView, setPettyView] = useState<ViewMode>('table')
 
-  const [incomePage, setIncomePage] = useState(1)
+  const [incomePage] = useState(1)
   const [depositPage, setDepositPage] = useState(1)
   const [expensePage, setExpensePage] = useState(1)
   const [ledgerPage, setLedgerPage] = useState(1)

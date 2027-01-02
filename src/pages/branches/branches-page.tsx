@@ -489,9 +489,9 @@ function MetricGrid({
       footer:
         summary && summary.nodes.by_type.length > 0
           ? [
-              `${titleCase(typeKey(summary.nodes.by_type[0]?.type))} Ã—${summary.nodes.by_type[0]?.count ?? 0}`,
+              `${titleCase(typeKey(summary.nodes.by_type[0]?.type))}  · ${summary.nodes.by_type[0]?.count ?? 0}`,
               summary.nodes.by_type[1]
-                ? `${titleCase(typeKey(summary.nodes.by_type[1]?.type))} Ã—${summary.nodes.by_type[1]?.count ?? 0}`
+                ? `${titleCase(typeKey(summary.nodes.by_type[1]?.type))}  · ${summary.nodes.by_type[1]?.count ?? 0}`
                 : '',
             ]
           : ['', ''],
@@ -694,9 +694,9 @@ function BranchCard({
               <span className="truncate">
                 {branch.address ?? 'No address on file'}
                 {branch.latitude != null && branch.longitude != null
-                  ? ` â€¢ Geofence ${branch.allowed_radius_m ?? 500}m`
-                  : ' â€¢ No GPS'}
-                {branch.manager ? ` â€¢ Mgr: ${branch.manager}` : ' â€¢ Unassigned'}
+                  ? ` • Geofence ${branch.allowed_radius_m ?? 500}m`
+                  : ' • No GPS'}
+                {branch.manager ? ` • Mgr: ${branch.manager}` : ' • Unassigned'}
               </span>
             </div>
           </div>
@@ -778,7 +778,7 @@ function BranchCard({
         {branch.is_active && variance < 0 && (
           <div className="mt-2.5 flex items-center gap-2 rounded-lg bg-warning/10 p-2">
             <span className="font-mono text-[11px] text-warning">
-              Till short by {formatCurrency(Math.abs(variance))} â€” reconcile before close.
+              Till short by {formatCurrency(Math.abs(variance))} — reconcile before close.
             </span>
           </div>
         )}
@@ -890,7 +890,7 @@ function BranchDialog({
               <Label>Business</Label>
               {branch ? (
                 <p className="text-sm text-muted-foreground">
-                  {businesses.find((b) => b.id === branch.business_id)?.name ?? 'â€”'}
+                  {businesses.find((b) => b.id === branch.business_id)?.name ?? '—'}
                 </p>
               ) : (
                 <Select
@@ -1016,7 +1016,7 @@ function DeleteBranchDialog({
         <DialogHeader>
           <DialogTitle>Delete branch?</DialogTitle>
           <DialogDescription>
-            This permanently removes â€œ{branch.name}â€. Branches with stock or sales history cannot
+            This permanently removes ”œ{branch.name}”. Branches with stock or sales history cannot
             be deleted.
           </DialogDescription>
         </DialogHeader>
@@ -1088,7 +1088,7 @@ function BranchGpsDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>GPS geofence â€” {branch.name}</DialogTitle>
+          <DialogTitle>GPS geofence — {branch.name}</DialogTitle>
           <DialogDescription>
             Auto-capture the branch location and set the allowed radius. Staff outside this radius cannot clock in or
             carry out sales operations. Business Admin is exempt.
@@ -1103,7 +1103,7 @@ function BranchGpsDialog({
                 {coords.latitude}, {coords.longitude}
               </p>
             ) : (
-              <p className="mt-1 text-xs text-muted-foreground">No GPS set â€” geofence disabled for this branch.</p>
+              <p className="mt-1 text-xs text-muted-foreground">No GPS set — geofence disabled for this branch.</p>
             )}
             <Button variant="outline" size="sm" className="mt-2" loading={capturing} onClick={() => void capture()}>
               <MapPin className="h-3.5 w-3.5" /> {coords ? 'Re-capture GPS' : 'Capture branch GPS'}

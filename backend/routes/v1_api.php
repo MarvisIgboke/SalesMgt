@@ -58,6 +58,7 @@ use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\ShiftController;
 use App\Http\Controllers\HrController;
 use App\Http\Controllers\StaffController;
+use App\Http\Controllers\StaffBankAccountController;
 use App\Http\Controllers\StaffEodController;
 use App\Http\Controllers\SubscriptionController;
 use App\Http\Controllers\SubscriptionInvoiceController;
@@ -181,6 +182,16 @@ Route::post('/hr/payroll/runs/{run}/verify', [HrController::class, 'verifyPayrol
 Route::post('/hr/payroll/runs/{run}/approve', [HrController::class, 'approvePayroll'])->whereNumber('run');
 Route::get('/hr/payroll/payslips/{line}', [HrController::class, 'payslip'])->whereNumber('line');
 Route::get('/hr/payroll/employees/{user}/payslip', [HrController::class, 'employeePayslip'])->whereNumber('user');
+
+Route::get('/staff-bank-accounts', [StaffBankAccountController::class, 'index']);
+Route::post('/staff-bank-accounts', [StaffBankAccountController::class, 'store']);
+Route::put('/staff-bank-accounts/{account}', [StaffBankAccountController::class, 'update'])->whereNumber('account');
+Route::post('/staff-bank-accounts/{account}/verify', [StaffBankAccountController::class, 'verify'])->whereNumber('account');
+Route::post('/staff-bank-accounts/{account}/reject', [StaffBankAccountController::class, 'reject'])->whereNumber('account');
+Route::post('/staff-bank-accounts/{account}/deactivate', [StaffBankAccountController::class, 'deactivate'])->whereNumber('account');
+Route::get('/staff-bank-accounts/instruction', [StaffBankAccountController::class, 'instruction']);
+Route::get('/staff-bank-accounts/instruction.xlsx', [StaffBankAccountController::class, 'instructionExcel']);
+Route::get('/staff-bank-accounts/exports', [StaffBankAccountController::class, 'exports']);
 
 Route::get('/staff', [StaffController::class, 'index']);
 Route::get('/staff/summary', [StaffController::class, 'summary']);

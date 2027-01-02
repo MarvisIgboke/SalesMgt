@@ -18,7 +18,7 @@ class CatalogController extends Controller
 
         $products = Product::query()
             ->orderBy('name')
-            ->get(['id', 'name', 'category_id', 'brand_id', 'cost_price', 'selling_price', 'tax_rate', 'requires_expiry', 'is_active']);
+            ->get(['id', 'name', 'type', 'category_id', 'brand_id', 'cost_price', 'selling_price', 'tax_rate', 'requires_expiry', 'is_active']);
 
         $balances = InventoryBalance::query()
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
@@ -29,6 +29,8 @@ class CatalogController extends Controller
         $rows = $products->map(fn (Product $product) => [
             'id' => $product->id,
             'name' => $product->name,
+            'type' => $product->type ?? 'product',
+            'is_service' => $product->isService(),
             'category_id' => $product->category_id,
             'brand_id' => $product->brand_id,
             'qty' => $balances->has($product->id) ? (float) $balances[$product->id] : null,
@@ -96,6 +98,9 @@ class CatalogController extends Controller
         $taxTally = [];
 
         foreach ($rows as $row) {
+            if (! empty($row['is_service'])) {
+                continue;
+            }
             if ($row['qty'] !== null) {
                 $valuation += (float) $row['qty'] * (float) $row['cost'];
             }

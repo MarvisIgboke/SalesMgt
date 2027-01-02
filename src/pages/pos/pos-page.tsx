@@ -1001,6 +1001,9 @@ function StockNote({ product, lowThreshold }: { product: SellableProduct; lowThr
   if (!product.is_sellable) {
     return <span className="font-mono text-[10px] text-destructive">Unavailable</span>
   }
+  if (product.is_service || product.type === 'service' || product.stock_qty === null) {
+    return <span className="font-mono text-[10px] font-semibold text-info">Service · No stock</span>
+  }
   if (product.stock_qty <= 0) {
     return <span className="font-mono text-[10px] text-destructive">Out of stock</span>
   }

@@ -26,6 +26,7 @@ class ProductImportService
         'category' => 'category', 'brand' => 'brand', 'unit' => 'unit',
         'department' => 'department', 'department name' => 'department', 'department id' => 'department',
         'cost price' => 'cost_price', 'cost' => 'cost_price',
+        'type' => 'type', 'item type' => 'type',
         'selling price' => 'selling_price', 'sell price' => 'selling_price', 'price' => 'selling_price',
         'tax rate' => 'tax_rate', 'tax' => 'tax_rate',
         'low stock threshold' => 'low_stock_threshold', 'reorder level' => 'low_stock_threshold',
@@ -96,9 +97,11 @@ class ProductImportService
                     $departmentId = $this->resolveDepartment($record['department'] ?? null, $defaultDepartmentId);
                     $barcode = (string) ($record['barcode'] ?? '');
 
+                    $isService = strtolower(trim((string) ($record['type'] ?? 'product'))) === 'service';
                     $product = Product::create([
                         'business_id' => TenantContext::businessId(),
                         'name' => $name,
+                        'type' => $isService ? 'service' : 'product',
                         'sku' => $this->nullable($record['sku'] ?? null, 100),
                         'category_id' => $this->resolveName(Category::class, $record['category'] ?? null),
                         'brand_id' => $this->resolveName(Brand::class, $record['brand'] ?? null),
@@ -107,12 +110,14 @@ class ProductImportService
                         'cost_price' => $this->amount($record['cost_price'] ?? null),
                         'selling_price' => $this->amount($record['selling_price'] ?? null),
                         'tax_rate' => $this->amount($record['tax_rate'] ?? null),
-                        'low_stock_threshold' => isset($record['low_stock_threshold']) && $record['low_stock_threshold'] !== ''
-                            ? $this->amount($record['low_stock_threshold'])
-                            : null,
-                        'requires_expiry' => $this->boolean($record['requires_expiry'] ?? null),
-                        'expiry_date' => $this->date($record['expiry_date'] ?? null),
-                        'freshness_days' => $this->positiveInt($record['freshness_days'] ?? null),
+                        'low_stock_threshold' => $isService
+                            ? null
+                            : (isset($record['low_stock_threshold']) && $record['low_stock_threshold'] !== ''
+                                ? $this->amount($record['low_stock_threshold'])
+                                : null),
+                        'requires_expiry' => $isService ? false : $this->boolean($record['requires_expiry'] ?? null),
+                        'expiry_date' => $isService ? null : $this->date($record['expiry_date'] ?? null),
+                        'freshness_days' => $isService ? null : $this->positiveInt($record['freshness_days'] ?? null),
                         'is_active' => $this->boolean($record['is_active'] ?? null, true),
                     ]);
 

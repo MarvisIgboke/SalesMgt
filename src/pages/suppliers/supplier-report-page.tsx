@@ -30,7 +30,7 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { suppliersApi, type SupplierReport } from '@/lib/api/endpoints/suppliers'
+import { suppliersApi } from '@/lib/api/endpoints/suppliers'
 import {
   downloadAccountingImage,
   downloadAccountingPdf,

@@ -438,6 +438,7 @@ class StockConfirmationService
     {
         $products = Product::query()
             ->where('business_id', TenantContext::businessId())
+            ->where('type', '!=', 'service')
             ->with(['variants', 'unit:id,name', 'department:id,name'])
             // Inactive products are hidden unless stock is still on hand.
             ->where(function ($query) use ($branchId) {
