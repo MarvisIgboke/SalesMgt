@@ -18,14 +18,15 @@ class StockAuditController extends Controller
     {
         abort_unless($request->user()->can('audit.view'), 403);
 
-        $paginator = Audit::query()
+        $query = Audit::query()
             ->with(['branch', 'auditor', 'executor'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->query('status')))
             ->when($request->filled('vault'), fn ($q) => $q->where('vault', $request->query('vault')))
             ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', (int) $request->query('branch_id')))
             ->when($request->filled('from'), fn ($q) => $q->where('audit_date', '>=', $request->query('from')))
-            ->when($request->filled('to'), fn ($q) => $q->where('audit_date', '<=', $request->query('to')))
-            ->orderByDesc('id')
+            ->when($request->filled('to'), fn ($q) => $q->where('audit_date', '<=', $request->query('to')));
+        \App\Support\TenantContext::scopeToBranch($query);
+        $paginator = $query->orderByDesc('id')
             ->paginate(min(max((int) $request->query('per_page', 20), 1), 100));
 
         return ApiResponse::paginator($paginator, map: fn (Audit $audit) => $audit->present());

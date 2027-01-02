@@ -21,7 +21,10 @@ class FixedAssetService
 
     public function assets(): array
     {
-        return FixedAsset::query()
+        $query = FixedAsset::query();
+        TenantContext::scopeToBranch($query);
+
+        return $query
             ->with(['chartAccount', 'accumulatedAccount'])
             ->orderBy('asset_code')
             ->get()

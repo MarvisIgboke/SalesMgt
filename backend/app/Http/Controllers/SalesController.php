@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Sale;
 use App\Services\SalesService;
 use App\Support\ApiResponse;
+use App\Support\TenantContext;
 use Illuminate\Http\Request;
 
 class SalesController extends Controller
@@ -31,7 +32,9 @@ class SalesController extends Controller
     {
         $this->authorize($request, ['sales.view']);
 
-        $record = Sale::query()->findOrFail($sale);
+        $query = Sale::query();
+        TenantContext::scopeToBranch($query);
+        $record = $query->findOrFail($sale);
 
         return ApiResponse::success($this->sales->present($record, detailed: true));
     }
@@ -44,7 +47,9 @@ class SalesController extends Controller
             'reason' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $record = Sale::query()->findOrFail($sale);
+        $query = Sale::query();
+        TenantContext::scopeToBranch($query);
+        $record = $query->findOrFail($sale);
         $cancelled = $this->sales->cancel($record, $data['reason'] ?? null, $request->user()->id);
 
         return ApiResponse::success($this->sales->present($cancelled, detailed: true), 'Sale cancelled.');
@@ -62,7 +67,9 @@ class SalesController extends Controller
             'items.*.quantity' => ['required', 'numeric', 'gt:0'],
         ]);
 
-        $record = Sale::query()->findOrFail($sale);
+        $query = Sale::query();
+        TenantContext::scopeToBranch($query);
+        $record = $query->findOrFail($sale);
 
         $result = $this->sales->refund(
             $record,

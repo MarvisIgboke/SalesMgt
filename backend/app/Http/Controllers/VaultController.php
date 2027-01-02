@@ -31,8 +31,11 @@ class VaultController extends Controller
     {
         $this->authorize($request, 'vault.view', 'inventory.view');
 
+        $filters = $request->only(['status', 'branch_id', 'from', 'to']);
+        $filters['branch_id'] ??= $this->branchScope($request);
+
         return ApiResponse::paginator(
-            $this->vaults->transfers($request->only(['status', 'branch_id', 'from', 'to']), (int) $request->query('per_page', 15)),
+            $this->vaults->transfers($filters, (int) $request->query('per_page', 15)),
             map: fn (VaultTransfer $row) => $this->vaults->presentTransfer($row),
         );
     }
@@ -100,9 +103,11 @@ class VaultController extends Controller
             return $branchId;
         }
 
-        $branchIds = $user->branch_ids ?? [];
-        if (count($branchIds) === 1) {
-            return (int) $branchIds[0];
+        if (\App\Support\TenantContext::hasBranch()) {
+            $branchId = \App\Support\TenantContext::branchId();
+            abort_unless($user->hasBranchAccess($branchId), 403);
+
+            return $branchId;
         }
 
         return null;

@@ -953,8 +953,12 @@ class PosService
 
     public function paymentRecords(array $filters, int $perPage = 15): \Illuminate\Contracts\Pagination\LengthAwarePaginator
     {
-        return Payment::query()
-            ->with(['sale', 'customer', 'receipt'])
+        $query = Payment::query()
+            ->with(['sale', 'customer', 'receipt']);
+
+        TenantContext::scopeToBranch($query, 'payments.branch_id');
+
+        return $query
             ->when(! empty($filters['sale_id']), fn ($q) => $q->where('sale_id', (int) $filters['sale_id']))
             ->when(! empty($filters['status']), fn ($q) => $q->where('status', $filters['status']))
             ->when(! empty($filters['method']), fn ($q) => $q->where('method', $filters['method']))

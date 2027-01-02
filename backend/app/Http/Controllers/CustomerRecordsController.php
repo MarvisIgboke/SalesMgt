@@ -21,7 +21,7 @@ class CustomerRecordsController extends Controller
         $this->authorize($request, ['customers.view', 'sales.view', 'customer_deposit.view']);
 
         $customerId = $request->filled('customer_id') ? (int) $request->query('customer_id') : null;
-        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : \App\Support\TenantContext::branchId();
         $method = $request->query('method');
         $status = $request->query('status');
         $from = $request->query('from');
@@ -30,9 +30,11 @@ class CustomerRecordsController extends Controller
         $rows = collect();
 
         $effectiveStatus = $status ?: 'confirmed';
+        $branchId ??= \App\Support\TenantContext::branchId();
 
         $customerPayments = CustomerPayment::query()
             ->with(['customer', 'invoice'])
+            ->when($branchId !== null, fn ($q) => $q->whereHas('invoice', fn ($i) => $i->where('branch_id', $branchId)))
             ->when($customerId !== null, fn ($q) => $q->where('customer_id', $customerId))
             ->when($method, fn ($q) => $q->where('method', $method))
             ->where('status', $effectiveStatus)
@@ -172,14 +174,18 @@ class CustomerRecordsController extends Controller
     {
         $this->authorize($request, ['customers.view', 'finance.view']);
 
-        $paginator = CustomerTransaction::query()
+        $query = CustomerTransaction::query()
             ->with(['customer', 'sale', 'posPayment'])
             ->when($request->filled('customer_id'), fn ($q) => $q->where('customer_id', (int) $request->query('customer_id')))
             ->when($request->filled('type'), fn ($q) => $q->where('type', $request->query('type')))
             ->when($request->filled('from'), fn ($q) => $q->whereDate('created_at', '>=', $request->query('from')))
-            ->when($request->filled('to'), fn ($q) => $q->whereDate('created_at', '<=', $request->query('to')))
-            ->orderByDesc('id')
-            ->paginate($this->perPage($request));
+            ->when($request->filled('to'), fn ($q) => $q->whereDate('created_at', '<=', $request->query('to')));
+        if (\App\Support\TenantContext::hasBranch()) {
+            $bid = \App\Support\TenantContext::branchId();
+            $query->where(fn ($q) => $q->whereHas('sale', fn ($s) => $s->where('branch_id', $bid))
+                ->orWhereHas('session', fn ($s) => $s->where('branch_id', $bid)));
+        }
+        $paginator = $query->orderByDesc('id')->paginate($this->perPage($request));
 
         return ApiResponse::paginator($paginator, map: fn (CustomerTransaction $t) => [
             'id' => (int) $t->id,
@@ -207,7 +213,7 @@ class CustomerRecordsController extends Controller
 
         return ApiResponse::success(app(\App\Services\CustomerLedgerStatsService::class)->stats(
             $request->filled('customer_id') ? (int) $request->query('customer_id') : null,
-            $request->filled('branch_id') ? (int) $request->query('branch_id') : null,
+            $request->filled('branch_id') ? (int) $request->query('branch_id') : \App\Support\TenantContext::branchId(),
             $request->filled('from') ? (string) $request->query('from') : null,
             $request->filled('to') ? (string) $request->query('to') : null,
         ));

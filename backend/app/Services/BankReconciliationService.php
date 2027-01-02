@@ -23,7 +23,10 @@ class BankReconciliationService
     {
         $today = now()->toDateString();
 
-        return BankAccount::query()
+        $query = BankAccount::query();
+        TenantContext::scopeToBranchOrShared($query);
+
+        return $query
             ->with('chartAccount')
             ->orderBy('code')
             ->get()
@@ -70,7 +73,10 @@ class BankReconciliationService
 
     public function statementLines(array $filters, int $perPage = 15): LengthAwarePaginator
     {
-        return BankStatementLine::query()
+        $query = BankStatementLine::query();
+        TenantContext::scopeToBranch($query, 'bank_statement_lines.branch_id');
+
+        return $query
             ->with(['bankAccount', 'journalLine.entry'])
             ->when(! empty($filters['account_id']), fn ($q) => $q->where('bank_account_id', (int) $filters['account_id']))
             ->when(! empty($filters['status']), fn ($q) => $q->where('status', $filters['status']))
@@ -302,7 +308,9 @@ class BankReconciliationService
 
     public function reconciliations(array $filters, int $perPage = 15): LengthAwarePaginator
     {
-        return BankReconciliation::query()
+        $query = BankReconciliation::query()->whereHas('bankAccount', fn ($q) => TenantContext::scopeToBranch($q));
+
+        return $query
             ->with(['bankAccount', 'reconciler'])
             ->when(! empty($filters['account_id']), fn ($q) => $q->where('bank_account_id', (int) $filters['account_id']))
             ->when(! empty($filters['from']), fn ($q) => $q->whereDate('reconciliation_date', '>=', $filters['from']))

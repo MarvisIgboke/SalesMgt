@@ -201,7 +201,10 @@ class JournalService
 
     public function entries(array $filters, int $perPage = 15): LengthAwarePaginator
     {
-        return JournalEntry::query()
+        $query = JournalEntry::query();
+        TenantContext::scopeToBranch($query);
+
+        return $query
             ->with(['lines', 'creator'])
             ->when(! empty($filters['from']), fn ($q) => $q->whereDate('entry_date', '>=', $filters['from']))
             ->when(! empty($filters['to']), fn ($q) => $q->whereDate('entry_date', '<=', $filters['to']))

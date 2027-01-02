@@ -19,7 +19,7 @@ class PowerService
     {
         $source = PowerSource::create([
             'business_id' => TenantContext::businessId(),
-            'branch_id' => $data['branch_id'] ?? null,
+            'branch_id' => $data['branch_id'] ?? \App\Support\TenantContext::branchId(),
             'name' => trim((string) $data['name']),
             'code' => $data['code'] ?? null,
             'type' => $data['type'] ?? 'other',

@@ -325,8 +325,11 @@ class CustomerDepositService
 
     public function list(array $filters = [], int $perPage = 15): LengthAwarePaginator
     {
-        return CustomerDeposit::query()
-            ->with(['customer', 'branch', 'openedSession', 'creator'])
+        $query = CustomerDeposit::query()
+            ->with(['customer', 'branch', 'openedSession', 'creator']);
+        TenantContext::scopeToBranch($query);
+
+        return $query
             ->when(! empty($filters['customer_id']), fn (Builder $q) => $q->where('customer_id', (int) $filters['customer_id']))
             ->when(! empty($filters['branch_id']), fn (Builder $q) => $q->where('branch_id', (int) $filters['branch_id']))
             ->when(! empty($filters['opened_session_id']), fn (Builder $q) => $q->where('opened_session_id', (int) $filters['opened_session_id']))
@@ -345,8 +348,11 @@ class CustomerDepositService
 
     public function ledger(array $filters = [], int $perPage = 20): LengthAwarePaginator
     {
-        return CustomerDepositLedgerEntry::query()
+        $query = CustomerDepositLedgerEntry::query()
             ->with(['deposit', 'customer', 'session', 'receipt', 'creator'])
+            ->whereHas('deposit', fn (Builder $d) => TenantContext::scopeToBranch($d));
+
+        return $query
             ->when(! empty($filters['customer_deposit_id']), fn (Builder $q) => $q->where('customer_deposit_id', (int) $filters['customer_deposit_id']))
             ->when(! empty($filters['customer_id']), fn (Builder $q) => $q->where('customer_id', (int) $filters['customer_id']))
             ->when(! empty($filters['customer_session_id']), fn (Builder $q) => $q->where('customer_session_id', (int) $filters['customer_session_id']))
@@ -390,8 +396,9 @@ class CustomerDepositService
     /** @return array<string, float|int> */
     public function summary(array $filters = []): array
     {
-        $query = CustomerDeposit::query()
-            ->when(! empty($filters['customer_id']), fn (Builder $q) => $q->where('customer_id', (int) $filters['customer_id']))
+        $query = CustomerDeposit::query();
+        TenantContext::scopeToBranch($query);
+        $query->when(! empty($filters['customer_id']), fn (Builder $q) => $q->where('customer_id', (int) $filters['customer_id']))
             ->when(! empty($filters['branch_id']), fn (Builder $q) => $q->where('branch_id', (int) $filters['branch_id']))
             ->when(! empty($filters['opened_session_id']), fn (Builder $q) => $q->where('opened_session_id', (int) $filters['opened_session_id']));
 

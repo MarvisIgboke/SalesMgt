@@ -213,7 +213,10 @@ class HrService
     /** @param array<string, mixed> $filters */
     private function attendanceScope(array $filters): \Illuminate\Database\Eloquent\Builder
     {
-        return HrAttendance::query()
+        $query = HrAttendance::query();
+        TenantContext::scopeToBranch($query);
+
+        return $query
             ->when(! empty($filters['user_id']), fn ($q) => $q->where('user_id', (int) $filters['user_id']))
             ->when(! empty($filters['from']), fn ($q) => $q->whereDate('date', '>=', $filters['from']))
             ->when(! empty($filters['to']), fn ($q) => $q->whereDate('date', '<=', $filters['to']));

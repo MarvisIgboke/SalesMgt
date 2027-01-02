@@ -45,7 +45,9 @@ class FinanceController extends Controller
         $status = (string) $request->query('status', 'pending');
         $perPage = min(max((int) $request->query('per_page', 20), 1), 100);
 
-        $paginator = FinanceApproval::query()
+        $query = FinanceApproval::query();
+        \App\Support\TenantContext::scopeToBranch($query);
+        $paginator = $query
             ->with(['requester', 'approver'])
             ->when($status !== 'all', fn ($q) => $q->where('status', $status))
             ->orderByDesc('id')
@@ -370,7 +372,9 @@ class FinanceController extends Controller
     {
         $this->authorize($request, ['finance.view', 'finance.reconcile']);
 
-        $paginator = Payment::query()
+        $query = Payment::query();
+        \App\Support\TenantContext::scopeToBranch($query, 'payments.branch_id');
+        $paginator = $query
             ->with(['sale'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->query('status')))
             ->orderByDesc('id')

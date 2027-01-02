@@ -27,7 +27,7 @@ class SupplierReportController extends Controller
         $to = $request->filled('to')
             ? Carbon::parse($request->query('to'))->endOfDay()->toDateString()
             : now()->toDateString();
-        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : \App\Support\TenantContext::branchId();
 
         $business = Business::query()->findOrFail(TenantContext::businessId());
         $branch = $branchId !== null ? Branch::query()->find($branchId) : null;

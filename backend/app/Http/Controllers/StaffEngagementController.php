@@ -55,7 +55,7 @@ class StaffEngagementController extends Controller
     private function announcementScope(Request $request): \Illuminate\Database\Eloquent\Builder
     {
         $user = $request->user();
-        $branchIds = $user->branch_ids ?? [];
+        $branchIds = TenantContext::hasBranch() ? [TenantContext::branchId()] : ($user->branch_ids ?? []);
         $filters = $request->validate([
             'audience' => ['nullable', 'in:all,branch,department'],
             'from' => ['nullable', 'date'],

@@ -22,7 +22,10 @@ class PettyCashService
 
     public function accounts(): array
     {
-        return PettyCashAccount::query()
+        $query = PettyCashAccount::query();
+        TenantContext::scopeToBranchOrShared($query);
+
+        return $query
             ->with('custodian')
             ->orderBy('code')
             ->get()
@@ -70,7 +73,10 @@ class PettyCashService
 
     public function transactions(array $filters, int $perPage = 15): LengthAwarePaginator
     {
-        return PettyCashTransaction::query()
+        $query = PettyCashTransaction::query();
+        TenantContext::scopeToBranch($query);
+
+        return $query
             ->with(['account', 'creator'])
             ->when(! empty($filters['account_id']), fn ($q) => $q->where('petty_cash_account_id', (int) $filters['account_id']))
             ->when(! empty($filters['type']), fn ($q) => $q->where('type', $filters['type']))

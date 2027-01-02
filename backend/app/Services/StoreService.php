@@ -383,15 +383,17 @@ class StoreService
 
     public function requisitions(Store $store, array $filters, int $perPage = 15): LengthAwarePaginator
     {
-        return StoreRequisition::query()
+        $query = StoreRequisition::query()
             ->with(['branch', 'requester', 'items'])
             ->where('store_id', $store->id)
             ->when(! empty($filters['status']), fn ($q) => $q->where('status', $filters['status']))
             ->when(! empty($filters['branch_id']), fn ($q) => $q->where('branch_id', (int) $filters['branch_id']))
             ->when(! empty($filters['from']), fn ($q) => $q->whereDate('created_at', '>=', $filters['from']))
-            ->when(! empty($filters['to']), fn ($q) => $q->whereDate('created_at', '<=', $filters['to']))
-            ->orderByDesc('id')
-            ->paginate($perPage);
+            ->when(! empty($filters['to']), fn ($q) => $q->whereDate('created_at', '<=', $filters['to']));
+
+        \App\Support\TenantContext::scopeToBranch($query);
+
+        return $query->orderByDesc('id')->paginate($perPage);
     }
 
     public function receipts(Store $store, array $filters, int $perPage = 15): LengthAwarePaginator
@@ -408,29 +410,32 @@ class StoreService
 
     public function ledger(Store $store, array $filters, int $perPage = 15): LengthAwarePaginator
     {
-        return StoreLedgerEntry::query()
+        $query = StoreLedgerEntry::query()
             ->with('product')
             ->where('store_id', $store->id)
             ->when(! empty($filters['type']), fn ($q) => $q->where('type', $filters['type']))
             ->when(! empty($filters['from']), fn ($q) => $q->whereDate('entry_date', '>=', $filters['from']))
-            ->when(! empty($filters['to']), fn ($q) => $q->whereDate('entry_date', '<=', $filters['to']))
-            ->orderByDesc('entry_date')
-            ->orderByDesc('id')
-            ->paginate($perPage);
+            ->when(! empty($filters['to']), fn ($q) => $q->whereDate('entry_date', '<=', $filters['to']));
+
+        \App\Support\TenantContext::scopeToBranch($query);
+
+        return $query->orderByDesc('entry_date')->orderByDesc('id')->paginate($perPage);
     }
 
     public function eod(Store $store, string $date): array
     {
         $day = Carbon::parse($date)->startOfDay();
-        $entries = StoreLedgerEntry::query()
-            ->where('store_id', $store->id)
-            ->whereDate('entry_date', $date)
-            ->orderBy('id')
-            ->get();
+        $entriesQuery = StoreLedgerEntry::query()->where('store_id', $store->id)->whereDate('entry_date', $date);
+        \App\Support\TenantContext::scopeToBranch($entriesQuery);
+        $entries = $entriesQuery->orderBy('id')->get();
 
         $receipts = StoreReceipt::query()->where('store_id', $store->id)->whereDate('receipt_date', $date)->get();
-        $requests = StoreRequisition::query()->where('store_id', $store->id)->whereDate('created_at', $date)->get();
-        $issued = StoreRequisition::query()->where('store_id', $store->id)->whereDate('approved_at', $date)->get();
+        $requestsQuery = StoreRequisition::query()->where('store_id', $store->id)->whereDate('created_at', $date);
+        \App\Support\TenantContext::scopeToBranch($requestsQuery);
+        $requests = $requestsQuery->get();
+        $issuedQuery = StoreRequisition::query()->where('store_id', $store->id)->whereDate('approved_at', $date);
+        \App\Support\TenantContext::scopeToBranch($issuedQuery);
+        $issued = $issuedQuery->get();
         $stocks = StoreStock::query()->where('store_id', $store->id)->get();
 
         return [

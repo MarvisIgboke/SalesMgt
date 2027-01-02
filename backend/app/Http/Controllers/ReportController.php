@@ -27,7 +27,7 @@ class ReportController extends Controller
         ]);
 
         $date = $data['date'] ?? now()->toDateString();
-        $branchId = $data['branch_id'] ?? null;
+        $branchId = $data['branch_id'] ?? \App\Support\TenantContext::branchId();
         $report = $this->endOfDay->build($date, $branchId !== null ? (int) $branchId : null);
 
         AuditLog::record('report.end_of_day_generated', 'report', null, [

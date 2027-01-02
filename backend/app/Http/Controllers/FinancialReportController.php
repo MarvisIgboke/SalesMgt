@@ -29,7 +29,7 @@ class FinancialReportController extends Controller
         ]);
 
         $business = Business::query()->findOrFail(TenantContext::businessId());
-        $branchId = isset($validated['branch_id']) ? (int) $validated['branch_id'] : null;
+        $branchId = isset($validated['branch_id']) ? (int) $validated['branch_id'] : \App\Support\TenantContext::branchId();
 
         [$from, $to, $label] = $this->range($validated);
 

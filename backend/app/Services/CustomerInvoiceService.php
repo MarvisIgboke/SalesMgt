@@ -20,7 +20,10 @@ class CustomerInvoiceService
 {
     public function list(array $filters, int $perPage = 15): LengthAwarePaginator
     {
-        return CustomerInvoice::query()
+        $query = CustomerInvoice::query();
+        TenantContext::scopeToBranch($query);
+
+        return $query
             ->with(['customer', 'session', 'items'])
             ->when(! empty($filters['customer_id']), fn ($q) => $q->where('customer_id', (int) $filters['customer_id']))
             ->when(! empty($filters['status']), fn ($q) => $q->where('status', $filters['status']))
@@ -40,7 +43,10 @@ class CustomerInvoiceService
             ->pluck('source_id')
             ->all();
 
-        return Sale::query()
+        $query = Sale::query();
+        TenantContext::scopeToBranch($query);
+
+        return $query
             ->where('customer_id', $customer->id)
             ->where('payment_status', 'credit')
             ->whereIn('status', ['completed', 'verified'])

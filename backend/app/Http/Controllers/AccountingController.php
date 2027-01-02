@@ -161,6 +161,6 @@ class AccountingController extends Controller
 
     private function branchId(Request $request): ?int
     {
-        return $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+        return $request->filled('branch_id') ? (int) $request->query('branch_id') : \App\Support\TenantContext::branchId();
     }
 }

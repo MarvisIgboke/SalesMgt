@@ -55,8 +55,12 @@ class StaffActivityController extends Controller
     /** @param Builder<Sale> $query @param array{from: ?string, to: ?string, user_id: ?int} $filters */
     private function saleScope(array $filters): Builder
     {
-        return Sale::query()
-            ->whereIn('status', self::APPROVED_SALES)
+        $query = Sale::query()
+            ->whereIn('status', self::APPROVED_SALES);
+
+        \App\Support\TenantContext::scopeToBranch($query);
+
+        return $query
             ->when($filters['from'], fn ($q, $v) => $q->whereDate('created_at', '>=', $v))
             ->when($filters['to'], fn ($q, $v) => $q->whereDate('created_at', '<=', $v))
             ->when($filters['user_id'], fn ($q, $v) => $q->where('user_id', $v));
@@ -65,21 +69,29 @@ class StaffActivityController extends Controller
     /** @param Builder<Shift> $query @param array{from: ?string, to: ?string, user_id: ?int} $filters */
     private function shiftScope(array $filters): Builder
     {
-        return Shift::query()
+        $query = Shift::query()
             ->with(['branch', 'user', 'closedBy'])
             ->when($filters['from'], fn ($q, $v) => $q->whereDate('opened_at', '>=', $v))
             ->when($filters['to'], fn ($q, $v) => $q->whereDate('opened_at', '<=', $v))
             ->when($filters['user_id'], fn ($q, $v) => $q->where(fn ($inner) => $inner->where('user_id', $v)->orWhereJsonContains('assigned_user_ids', $v)));
+
+        \App\Support\TenantContext::scopeToBranch($query);
+
+        return $query;
     }
 
     /** @param Builder<SaleSession> $query @param array{from: ?string, to: ?string, user_id: ?int} $filters */
     private function sessionScope(array $filters): Builder
     {
-        return SaleSession::query()
+        $query = SaleSession::query()
             ->with(['shift', 'branch.business', 'user', 'closedBy', 'stockCounts'])
             ->when($filters['from'], fn ($q, $v) => $q->whereDate('opened_at', '>=', $v))
             ->when($filters['to'], fn ($q, $v) => $q->whereDate('opened_at', '<=', $v))
             ->when($filters['user_id'], fn ($q, $v) => $q->where('user_id', $v));
+
+        \App\Support\TenantContext::scopeToBranch($query);
+
+        return $query;
     }
 
     public function sales(Request $request)

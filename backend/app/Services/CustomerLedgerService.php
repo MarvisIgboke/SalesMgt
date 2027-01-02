@@ -308,7 +308,13 @@ class CustomerLedgerService
 
     public function ledger(Customer $customer, array $filters = [], int $perPage = 15): LengthAwarePaginator
     {
-        return CustomerTransaction::query()
+        $query = CustomerTransaction::query();
+        if (\App\Support\TenantContext::hasBranch()) {
+            $bid = \App\Support\TenantContext::branchId();
+            $query->where(fn ($q) => $q->whereHas('sale', fn ($s) => $s->where('branch_id', $bid))->orWhereHas('session', fn ($s) => $s->where('branch_id', $bid)));
+        }
+
+        return $query
             ->with(['session', 'invoice', 'payment', 'sale'])
             ->where('customer_id', $customer->id)
             ->when(! empty($filters['type']), fn ($q) => $q->where('type', $filters['type']))

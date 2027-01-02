@@ -27,7 +27,9 @@ class StaffController extends Controller
 
         $perPage = $this->perPage($request);
 
-        $paginator = User::query()
+        $query = User::query();
+        \App\Support\TenantContext::scopeUsersToBranch($query);
+        $paginator = $query
             ->where('business_id', TenantContext::businessId())
             // Platform operators are not part of the business workforce.
             ->whereDoesntHave('roles', fn ($q) => $q->where('name', 'Super Admin'))
@@ -544,7 +546,9 @@ class StaffController extends Controller
 
         $perPage = $this->perPage($request);
 
-        $paginator = AuditLog::query()
+        $query = AuditLog::query();
+        \App\Support\TenantContext::scopeToBranch($query);
+        $paginator = $query
             ->where('business_id', TenantContext::businessId())
             ->when($request->filled('user_id'), fn ($q) => $q->where('user_id', (int) $request->query('user_id')))
             ->with('user:id,name')

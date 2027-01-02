@@ -202,9 +202,11 @@ class InventoryController extends Controller
             'cost_price' => (float) $batch->cost_price,
         ])->values()->all();
 
-        $zones = InventoryBalance::query()
+        $zonesQuery = InventoryBalance::query()
             ->selectRaw('branch_id, SUM(quantity) AS quantity')
-            ->where('product_id', $record->id)
+            ->where('product_id', $record->id);
+        \App\Support\TenantContext::scopeToBranch($zonesQuery);
+        $zones = $zonesQuery
             ->groupBy('branch_id')
             ->with('branch:id,name')
             ->get()
@@ -218,16 +220,17 @@ class InventoryController extends Controller
             ->values()
             ->all();
 
-        $quarantine = (float) StockBatch::query()
+        $quarantineQuery = StockBatch::query()
             ->where('product_id', $record->id)
-            ->whereIn('status', ['damaged', 'expired'])
-            ->sum('quantity_available');
+            ->whereIn('status', ['damaged', 'expired']);
+        \App\Support\TenantContext::scopeToBranch($quarantineQuery);
+        $quarantine = (float) $quarantineQuery->sum('quantity_available');
 
-        $lastReceipt = GoodsReceipt::query()
+        $lastReceiptQuery = GoodsReceipt::query()
             ->with(['supplier:id,name'])
-            ->whereHas('items', fn ($q) => $q->where('product_id', $record->id))
-            ->orderByDesc('id')
-            ->first();
+            ->whereHas('items', fn ($q) => $q->where('product_id', $record->id));
+        \App\Support\TenantContext::scopeToBranch($lastReceiptQuery);
+        $lastReceipt = $lastReceiptQuery->orderByDesc('id')->first();
 
         $unitCost = (float) ($record->cost_price ?? 0);
 
@@ -368,11 +371,14 @@ class InventoryController extends Controller
     {
         $this->authorize($request, ['inventory.view']);
 
-        $paginator = StockTransfer::query()
+        $query = StockTransfer::query()
             ->with(['sourceBranch', 'destinationBranch'])
-            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->query('status')))
-            ->orderByDesc('id')
-            ->paginate($this->perPage($request));
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->query('status')));
+        if (\App\Support\TenantContext::hasBranch()) {
+            $bid = \App\Support\TenantContext::branchId();
+            $query->where(fn ($q) => $q->where('source_branch_id', $bid)->orWhere('destination_branch_id', $bid));
+        }
+        $paginator = $query->orderByDesc('id')->paginate($this->perPage($request));
 
         return ApiResponse::paginator($paginator, map: fn (StockTransfer $transfer) => [
             'id' => $transfer->id,
@@ -455,11 +461,11 @@ class InventoryController extends Controller
     {
         $this->authorize($request, ['inventory.view']);
 
-        $paginator = GoodsReceipt::query()
+        $query = GoodsReceipt::query()
             ->with(['branch', 'supplier'])
-            ->withCount('items')
-            ->orderByDesc('id')
-            ->paginate($this->perPage($request));
+            ->withCount('items');
+        \App\Support\TenantContext::scopeToBranch($query);
+        $paginator = $query->orderByDesc('id')->paginate($this->perPage($request));
 
         return ApiResponse::paginator($paginator, map: fn (GoodsReceipt $receipt) => [
             'id' => $receipt->id,
@@ -670,11 +676,11 @@ class InventoryController extends Controller
 
         $status = $request->query('status', 'pending');
 
-        $paginator = StockAdjustment::query()
+        $query = StockAdjustment::query()
             ->with(['product', 'variant', 'branch', 'creator', 'decider', 'batch:id,batch_number'])
-            ->when($status !== 'all', fn ($q) => $q->where('status', $status))
-            ->orderByDesc('id')
-            ->paginate($this->perPage($request));
+            ->when($status !== 'all', fn ($q) => $q->where('status', $status));
+        \App\Support\TenantContext::scopeToBranch($query);
+        $paginator = $query->orderByDesc('id')->paginate($this->perPage($request));
 
         return ApiResponse::paginator($paginator, map: fn (StockAdjustment $adjustment) => $this->presentAdjustment($adjustment));
     }

@@ -41,7 +41,7 @@ class FinancialAuditService
     {
         $from = Carbon::parse($data['period_from'])->startOfDay();
         $to = Carbon::parse($data['period_to'])->endOfDay();
-        $branchId = $data['branch_id'] ?? null;
+        $branchId = $data['branch_id'] ?? \App\Support\TenantContext::branchId();
         $categories = $this->resolveCategories($data['categories'] ?? null);
 
         if ($to->lt($from)) {

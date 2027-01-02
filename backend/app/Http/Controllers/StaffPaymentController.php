@@ -35,13 +35,17 @@ class StaffPaymentController extends Controller
      *  @return Builder<Payment> */
     private function posScope(int $staffId, array $filters): Builder
     {
-        return Payment::query()
+        $query = Payment::query()
             ->with(['sale', 'customer', 'receipt', 'creator'])
             ->where(fn ($q) => $q->where('created_by', $staffId)->orWhere('confirmed_by', $staffId))
             ->when($filters['from'], fn ($q, $v) => $q->whereDate('created_at', '>=', $v))
             ->when($filters['to'], fn ($q, $v) => $q->whereDate('created_at', '<=', $v))
             ->when($filters['method'], fn ($q, $v) => $q->where('method', $v))
             ->when($filters['status'], fn ($q, $v) => $q->where('status', $v));
+
+        \App\Support\TenantContext::scopeToBranch($query, 'payments.branch_id');
+
+        return $query;
     }
 
     /** @param array{from: ?string, to: ?string, method: ?string, status: ?string} $filters

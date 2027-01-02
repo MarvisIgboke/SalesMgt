@@ -19,6 +19,7 @@ class NotificationController extends Controller
             ->where('user_id', $request->user()->id)
             ->when($request->boolean('unread'), fn ($q) => $q->where('is_read', false))
             ->orderByDesc('id');
+        \App\Support\TenantContext::scopeToBranchOrShared($query);
 
         $perPage = $this->perPage($request);
         $category = (string) $request->query('category', '');

@@ -581,7 +581,10 @@ class SupplierPayableService
 
     public function ledger(Supplier $supplier, array $filters, int $perPage = 15): LengthAwarePaginator
     {
-        return SupplierLedgerEntry::query()
+        $query = SupplierLedgerEntry::query();
+        TenantContext::scopeToBranch($query);
+
+        return $query
             ->where('supplier_id', $supplier->id)
             ->when(! empty($filters['type']), fn ($q) => $q->where('type', $filters['type']))
             ->when(! empty($filters['from']), fn ($q) => $q->whereDate('entry_date', '>=', $filters['from']))

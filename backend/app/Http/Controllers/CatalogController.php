@@ -14,7 +14,7 @@ class CatalogController extends Controller
 {
     public function overview(Request $request)
     {
-        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : \App\Support\TenantContext::branchId();
 
         $products = Product::query()
             ->orderBy('name')

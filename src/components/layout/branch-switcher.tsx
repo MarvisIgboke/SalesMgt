@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Building2, ChevronsUpDown, Loader2, Store } from 'lucide-react'
 import { useAppStore } from '@/stores/app'
 import { Button } from '@/components/ui/button'
@@ -23,6 +24,7 @@ export function BranchSwitcher({ variant = 'header' }: BranchSwitcherProps) {
   const branches = useAppStore((s) => s.branches)
   const switchPending = useAppStore((s) => s.switchPending)
   const switchBranch = useAppStore((s) => s.switchBranch)
+  const queryClient = useQueryClient()
 
   if (!context) return null
 
@@ -30,7 +32,12 @@ export function BranchSwitcher({ variant = 'header' }: BranchSwitcherProps) {
 
   const handleSelect = async (branchId: number | null) => {
     try {
-      await switchBranch(branchId)
+      if (context.branch?.id !== branchId) {
+        await switchBranch(branchId)
+        // Every module is branch-scoped via X-Branch-Id; drop cached responses
+        // from the previous branch so all active views refetch immediately.
+        queryClient.clear()
+      }
     } catch (error) {
       const msg = error instanceof ApiError ? error.message : 'Failed to switch branch'
       toast.error(msg)

@@ -22,7 +22,10 @@ final class CustomerVirtualLedgerService
 {
     public function list(array $filters = [], int $perPage = 15): LengthAwarePaginator
     {
-        return CustomerVirtualLedger::query()
+        $query = CustomerVirtualLedger::query();
+        TenantContext::scopeToBranch($query);
+
+        return $query
             ->with(['customer', 'branch', 'creator'])
             ->when(! empty($filters['customer_id']), fn (Builder $q) => $q->where('customer_id', (int) $filters['customer_id']))
             ->when(! empty($filters['from']), fn (Builder $q) => $q->whereDate('created_at', '>=', $filters['from']))

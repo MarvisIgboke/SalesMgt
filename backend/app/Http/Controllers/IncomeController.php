@@ -124,6 +124,7 @@ class IncomeController extends Controller
             $request->filled('branch_id'),
             fn ($q) => $q->where('branch_id', (int) $request->query('branch_id')),
         );
+        \App\Support\TenantContext::scopeToBranch($query);
 
         return [
             'pending' => (float) (clone $query)->where('status', 'pending')->sum('amount'),

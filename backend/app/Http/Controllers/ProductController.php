@@ -33,7 +33,7 @@ class ProductController extends Controller
         abort_unless($request->user()->can('products.view') || $request->user()->can('sales.create'), 403);
 
         $perPage = min(max((int) $request->query('per_page', 20), 1), 100);
-        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : \App\Support\TenantContext::branchId();
 
         $products = Product::query()
             ->with(['category', 'brand', 'department', 'unit', 'barcodes', 'variants.barcodes'])
@@ -66,7 +66,7 @@ class ProductController extends Controller
     {
         abort_unless($request->user()->can('products.view') || $request->user()->can('sales.create'), 403);
 
-        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : \App\Support\TenantContext::branchId();
         $model = $this->find($product)->load(['category', 'brand', 'department', 'unit', 'barcodes', 'variants.barcodes']);
 
         return ApiResponse::success(array_merge(

@@ -23,7 +23,7 @@ class ProductProfitAnalysisController extends Controller
             : $to->copy()->subMonths(5)->startOfMonth();
         $productId = $request->filled('product_id') ? (int) $request->query('product_id') : null;
         $departmentId = $request->filled('department_id') ? (int) $request->query('department_id') : null;
-        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : TenantContext::branchId();
 
         $query = DB::table('sale_items')
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')

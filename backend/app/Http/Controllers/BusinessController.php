@@ -510,7 +510,7 @@ class BusinessController extends Controller
         ]);
 
         $user = $request->user();
-        $branchId = $data['branch_id'] ?? null;
+        $branchId = $data['branch_id'] ?? \App\Support\TenantContext::branchId();
 
         if ($branchId !== null) {
             $branch = Branch::query()->find($branchId);

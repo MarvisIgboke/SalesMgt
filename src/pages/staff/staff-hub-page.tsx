@@ -1,13 +1,17 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
+  BadgeCheck,
   Bell,
+  BriefcaseBusiness,
   Building2,
+  Camera,
   ClipboardCheck,
   Eye,
   FileSpreadsheet,
   FileText,
+  KeyRound,
   MessageSquare,
   Plus,
   Printer,
@@ -15,6 +19,9 @@ import {
   Search,
   Settings2,
   Shield,
+  ShieldCheck,
+  Sparkles,
+  UserRound,
   Users,
   Wallet,
 } from 'lucide-react'
@@ -58,6 +65,7 @@ import { departmentsApi, type Department, type DepartmentInput } from '@/lib/api
 import { exportEngagementExcel, exportEngagementPdf, printEngagementReport, type ExportConfig } from '@/features/staff/engagement-export'
 import { usePermissions } from '@/lib/use-permissions'
 import { useAuthStore } from '@/stores/auth'
+import { useAppStore } from '@/stores/app'
 import { toast } from '@/components/ui/sonner'
 import { ApiError } from '@/lib/api/errors'
 import { cn, formatCurrency, formatDate, formatDateTime } from '@/lib/utils'
@@ -66,6 +74,41 @@ const EMPTY_STAFF: StaffInput = {
   name: '', email: '', password: '', phone: '', sex: '', salary: 0, roles: [], department_id: null,
 }
 const EMPTY_DEPT: DepartmentInput = { name: '', code: '', description: '' }
+
+const FIELD_CLASS = 'h-10 rounded-xl border-border/70 bg-surface-sunken/50 text-sm text-foreground shadow-sm transition-colors placeholder:text-muted-foreground/60 focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20'
+const TRIGGER_CLASS = 'h-10 rounded-xl border-border/70 bg-surface-sunken/50 text-sm shadow-sm focus:ring-2 focus:ring-primary/20'
+
+function PremiumSection({ icon, title, hint }: { icon: ReactNode; title: string; hint?: string }) {
+  return (
+    <div className="flex items-center gap-2.5 border-b border-border/60 pb-2 pt-1">
+      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
+        {icon}
+      </span>
+      <div className="min-w-0">
+        <p className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-foreground">{title}</p>
+        {hint && <p className="truncate text-[10px] text-muted-foreground">{hint}</p>}
+      </div>
+    </div>
+  )
+}
+
+function PremiumField({ label, required, hint, className, children }: {
+  label: string
+  required?: boolean
+  hint?: string
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <div className={cn('grid gap-1.5', className)}>
+      <Label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        {label}{required && <span className="ml-0.5 text-primary">*</span>}
+      </Label>
+      {children}
+      {hint && <p className="text-[10px] leading-4 text-muted-foreground">{hint}</p>}
+    </div>
+  )
+}
 
 /** Send photo as multipart FormData; JSON.stringify(File) produces {} and fails Laravel's image rule. */
 function buildStaffPayload(form: StaffInput): StaffInput | FormData {
@@ -98,17 +141,21 @@ function SalaryInput({
   const [text, setText] = useState(() => (value > 0 ? new Intl.NumberFormat('en-NG').format(value) : ''))
 
   return (
-    <Input
-      inputMode="numeric"
-      value={text}
-      placeholder="e.g. 150,000"
-      onChange={(event) => {
-        const digits = event.target.value.replace(/\D/g, '').slice(0, 12)
-        const next = digits ? Number(digits) : 0
-        setText(digits ? new Intl.NumberFormat('en-NG').format(next) : '')
-        onChange(next)
-      }}
-    />
+    <div className="relative">
+      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-sm font-bold text-primary">₦</span>
+      <Input
+        inputMode="numeric"
+        value={text}
+        placeholder="e.g. 150,000"
+        className={cn(FIELD_CLASS, 'pl-7 font-mono tabular-nums')}
+        onChange={(event) => {
+          const digits = event.target.value.replace(/\D/g, '').slice(0, 12)
+          const next = digits ? Number(digits) : 0
+          setText(digits ? new Intl.NumberFormat('en-NG').format(next) : '')
+          onChange(next)
+        }}
+      />
+    </div>
   )
 }
 
@@ -129,6 +176,8 @@ export function StaffHubPage() {
   const { can, canAny } = usePermissions()
   const currentUserId = useAuthStore((s) => s.session?.user.id)
   const isSuperAdmin = useAuthStore((s) => s.session?.user.roles.includes('Super Admin') ?? false)
+  const branches = useAppStore((s) => s.branches)
+  const activeBranchId = useAppStore((s) => s.context?.branch?.id ?? null)
   const canEdit = canAny('staff.edit', 'staff.create')
   const canManageDept = canAny('departments.manage')
   const canComplete = can('staff.edit')
@@ -484,7 +533,13 @@ export function StaffHubPage() {
             <Button variant="outline" size="sm" onClick={() => { setDeptForm(EMPTY_DEPT); setDeptOpen(true) }}><Plus className="h-4 w-4" /> Department</Button>
           )}
           {canEdit && (
-            <Button size="sm" onClick={() => { setStaffForm(EMPTY_STAFF); setStaffOpen(true) }}><Plus className="h-4 w-4" /> Add staff</Button>
+            <Button size="sm" onClick={() => {
+              setStaffForm({
+                ...EMPTY_STAFF,
+                branch_ids: activeBranchId ? [activeBranchId] : [],
+              })
+              setStaffOpen(true)
+            }}><Plus className="h-4 w-4" /> Add staff</Button>
           )}
         </div>
       </PageHeader>
@@ -836,88 +891,142 @@ export function StaffHubPage() {
       </Tabs>
 
       <Dialog open={staffOpen} onOpenChange={setStaffOpen}>
-        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Add staff member</DialogTitle>
-            <DialogDescription>Create a staff profile with photo, contact and guarantor details.</DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-5 md:grid-cols-[220px_1fr]">
+        <DialogContent className="max-h-[92vh] max-w-4xl gap-0 overflow-hidden rounded-3xl border border-border/70 bg-card p-0 shadow-[0_36px_90px_-48px_rgba(0,0,0,0.85)]">
+          {/* Premium header */}
+          <div className="relative border-b border-border/70 bg-gradient-to-r from-primary/[0.10] via-surface-elevated to-background px-6 py-5 pr-12">
+            <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-12 h-32 w-32 rounded-full bg-primary/10 blur-3xl" />
+            <div className="relative flex items-center gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary shadow-sm">
+                <UserRound className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-primary">Staff directory · new record</p>
+                <DialogTitle className="mt-0.5 text-lg font-black tracking-tight text-foreground">Add staff member</DialogTitle>
+                <DialogDescription className="mt-0.5 text-xs text-muted-foreground">
+                  Create a profile with employment, identity, guarantor and access details.
+                </DialogDescription>
+              </div>
+            </div>
+          </div>
+
+          {/* Scrollable body */}
+          <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto p-6 md:grid-cols-[232px_1fr]">
+            {/* Identity rail */}
             <div className="space-y-3">
               <ProfilePhotoField
                 file={staffForm.image}
                 name={staffForm.name}
                 onChange={(file) => setStaffForm({ ...staffForm, image: file })}
               />
-              <div className="grid gap-1.5">
-                <Label>Email</Label>
-                <Input type="email" value={staffForm.email} onChange={(event) => setStaffForm({ ...staffForm, email: event.target.value })} />
+              <div className="rounded-2xl border border-border/70 bg-surface-sunken/40 p-3.5">
+                <p className="flex items-center gap-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-primary">
+                  <Sparkles className="h-3 w-3" /> Onboarding preview
+                </p>
+                <div className="mt-2.5 space-y-2 text-[11px]">
+                  <div className="flex items-center justify-between gap-2"><span className="text-muted-foreground">Email</span><span className="truncate font-medium text-foreground">{staffForm.email || '—'}</span></div>
+                  <div className="flex items-center justify-between gap-2"><span className="text-muted-foreground">Salary</span><span className="font-mono font-semibold text-foreground">₦{new Intl.NumberFormat('en-NG').format(staffForm.salary)}</span></div>
+                  <div className="flex items-center justify-between gap-2"><span className="text-muted-foreground">Roles</span><span className="font-semibold text-foreground">{staffForm.roles?.length ?? 0}</span></div>
+                </div>
               </div>
-              <div className="grid gap-1.5">
-                <Label>Password</Label>
-                <Input type="password" value={staffForm.password ?? ''} onChange={(event) => setStaffForm({ ...staffForm, password: event.target.value })} placeholder="Leave blank to auto-generate" />
-                {(staffForm.password ?? '').length > 0 && (staffForm.password ?? '').length < 8 && (
-                  <p className="text-[11px] text-destructive">Password must be at least 8 characters.</p>
-                )}
+              <div className="rounded-2xl border border-info/25 bg-info/[0.06] p-3.5 text-[10px] leading-relaxed text-muted-foreground">
+                <p className="mb-1 flex items-center gap-1.5 font-semibold text-info"><ShieldCheck className="h-3.5 w-3.5" /> Next steps</p>
+                Attach a verified bank account on the staff profile to include them in the monthly bank payment instruction.
               </div>
             </div>
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-1.5"><Label>Name</Label><Input value={staffForm.name} onChange={(event) => setStaffForm({ ...staffForm, name: event.target.value })} /></div>
-                <div className="grid gap-1.5"><Label>Phone</Label><Input value={staffForm.phone ?? ''} onChange={(event) => setStaffForm({ ...staffForm, phone: event.target.value })} /></div>
-              </div>
 
-              <FormSection title="Employment" />
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-1.5">
-                  <Label>Salary</Label>
-                  <SalaryInput
-                    key={staffOpen ? 'create-salary' : 'create-closed'}
-                    value={staffForm.salary}
-                    onChange={(salary) => setStaffForm((prev) => ({ ...prev, salary }))}
-                  />
-                </div>
-                <div className="grid gap-1.5">
-                  <Label>Department</Label>
-                  <Select value={staffForm.department_id ? String(staffForm.department_id) : 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, department_id: value === 'none' ? null : Number(value) })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectItem value="none">Unassigned</SelectItem>{deptRows.map((item) => <SelectItem key={item.id} value={String(item.id)}>{item.name}</SelectItem>)}</SelectContent>
-                  </Select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-1.5">
-                  <Label>Sex</Label>
-                  <Select value={staffForm.sex || 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, sex: value === 'none' ? undefined : value })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectItem value="none">Not set</SelectItem><SelectItem value="male">Male</SelectItem><SelectItem value="female">Female</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent>
-                  </Select>
-                </div>
-                <div className="grid gap-1.5">
-                  <Label>Marital status</Label>
-                  <Select value={staffForm.marital_status || 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, marital_status: value === 'none' ? undefined : value })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectItem value="none">Not set</SelectItem><SelectItem value="single">Single</SelectItem><SelectItem value="married">Married</SelectItem><SelectItem value="divorced">Divorced</SelectItem><SelectItem value="widowed">Widowed</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent>
-                  </Select>
+            {/* Form sections */}
+            <div className="space-y-5">
+              <div className="space-y-3">
+                <PremiumSection icon={<KeyRound className="h-3.5 w-3.5" />} title="Account" hint="Login credentials & contact" />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <PremiumField label="Full name" required>
+                    <Input className={FIELD_CLASS} value={staffForm.name} onChange={(event) => setStaffForm({ ...staffForm, name: event.target.value })} placeholder="e.g. Ada Okafor" />
+                  </PremiumField>
+                  <PremiumField label="Phone">
+                    <Input className={FIELD_CLASS} value={staffForm.phone ?? ''} onChange={(event) => setStaffForm({ ...staffForm, phone: event.target.value })} placeholder="e.g. 080 1234 5678" />
+                  </PremiumField>
+                  <PremiumField label="Email address" required>
+                    <Input className={FIELD_CLASS} type="email" value={staffForm.email} onChange={(event) => setStaffForm({ ...staffForm, email: event.target.value })} placeholder="name@company.com" />
+                  </PremiumField>
+                  <PremiumField label="Password" hint="Leave blank to auto-generate a secure password.">
+                    <Input className={FIELD_CLASS} type="password" value={staffForm.password ?? ''} onChange={(event) => setStaffForm({ ...staffForm, password: event.target.value })} placeholder="Minimum 8 characters" />
+                    {(staffForm.password ?? '').length > 0 && (staffForm.password ?? '').length < 8 && (
+                      <p className="text-[11px] font-medium text-destructive">Password must be at least 8 characters.</p>
+                    )}
+                  </PremiumField>
                 </div>
               </div>
 
-              <FormSection title="Identity" />
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-1.5"><Label>NIN</Label><Input value={staffForm.nin ?? ''} onChange={(event) => setStaffForm({ ...staffForm, nin: event.target.value })} /></div>
-                <div className="grid gap-1.5"><Label>Date of birth</Label><Input type="date" value={staffForm.dob ?? ''} onChange={(event) => setStaffForm({ ...staffForm, dob: event.target.value })} /></div>
+              <div className="space-y-3">
+                <PremiumSection icon={<BriefcaseBusiness className="h-3.5 w-3.5" />} title="Employment" hint="Role placement & monthly compensation" />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <PremiumField label="Department">
+                    <Select value={staffForm.department_id ? String(staffForm.department_id) : 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, department_id: value === 'none' ? null : Number(value) })}>
+                      <SelectTrigger className={TRIGGER_CLASS}><SelectValue /></SelectTrigger>
+                      <SelectContent><SelectItem value="none">Unassigned</SelectItem>{deptRows.map((item) => <SelectItem key={item.id} value={String(item.id)}>{item.name}</SelectItem>)}</SelectContent>
+                    </Select>
+                  </PremiumField>
+                  <PremiumField label="Monthly salary">
+                    <SalaryInput
+                      key={staffOpen ? 'create-salary' : 'create-closed'}
+                      value={staffForm.salary}
+                      onChange={(salary) => setStaffForm((prev) => ({ ...prev, salary }))}
+                    />
+                  </PremiumField>
+                  <PremiumField label="Assigned branches" className="sm:col-span-2" hint="Determines which branch data this staff member can access.">
+                    <BranchPicker
+                      branches={branches}
+                      selected={staffForm.branch_ids ?? []}
+                      onChange={(branch_ids) => setStaffForm((prev) => ({ ...prev, branch_ids }))}
+                    />
+                  </PremiumField>
+                  <PremiumField label="Sex">
+                    <Select value={staffForm.sex || 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, sex: value === 'none' ? undefined : value })}>
+                      <SelectTrigger className={TRIGGER_CLASS}><SelectValue /></SelectTrigger>
+                      <SelectContent><SelectItem value="none">Not set</SelectItem><SelectItem value="male">Male</SelectItem><SelectItem value="female">Female</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent>
+                    </Select>
+                  </PremiumField>
+                  <PremiumField label="Marital status">
+                    <Select value={staffForm.marital_status || 'none'} onValueChange={(value) => setStaffForm({ ...staffForm, marital_status: value === 'none' ? undefined : value })}>
+                      <SelectTrigger className={TRIGGER_CLASS}><SelectValue /></SelectTrigger>
+                      <SelectContent><SelectItem value="none">Not set</SelectItem><SelectItem value="single">Single</SelectItem><SelectItem value="married">Married</SelectItem><SelectItem value="divorced">Divorced</SelectItem><SelectItem value="widowed">Widowed</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent>
+                    </Select>
+                  </PremiumField>
+                </div>
               </div>
-              <div className="grid gap-1.5"><Label>Address</Label><Input value={staffForm.address ?? ''} onChange={(event) => setStaffForm({ ...staffForm, address: event.target.value })} /></div>
 
-              <FormSection title="Guarantor" />
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-1.5"><Label>Name</Label><Input value={staffForm.guarantor_name ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_name: event.target.value })} /></div>
-                <div className="grid gap-1.5"><Label>Phone</Label><Input value={staffForm.guarantor_phone ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_phone: event.target.value })} /></div>
+              <div className="space-y-3">
+                <PremiumSection icon={<BadgeCheck className="h-3.5 w-3.5" />} title="Identity" hint="Optional verification details" />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <PremiumField label="NIN / ID number">
+                    <Input className={FIELD_CLASS} value={staffForm.nin ?? ''} onChange={(event) => setStaffForm({ ...staffForm, nin: event.target.value })} placeholder="Optional" />
+                  </PremiumField>
+                  <PremiumField label="Date of birth">
+                    <Input className={FIELD_CLASS} type="date" value={staffForm.dob ?? ''} onChange={(event) => setStaffForm({ ...staffForm, dob: event.target.value })} />
+                  </PremiumField>
+                </div>
+                <PremiumField label="Residential address">
+                  <Input className={FIELD_CLASS} value={staffForm.address ?? ''} onChange={(event) => setStaffForm({ ...staffForm, address: event.target.value })} placeholder="Street, city, state" />
+                </PremiumField>
               </div>
-              <div className="grid gap-1.5"><Label>Address</Label><Input value={staffForm.guarantor_address ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_address: event.target.value })} /></div>
 
-              <FormSection title="Access & roles" />
-              <div className="grid gap-1.5">
-                <Label>Assigned roles</Label>
+              <div className="space-y-3">
+                <PremiumSection icon={<Shield className="h-3.5 w-3.5" />} title="Guarantor" hint="Emergency / guarantor contact" />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <PremiumField label="Guarantor name">
+                    <Input className={FIELD_CLASS} value={staffForm.guarantor_name ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_name: event.target.value })} placeholder="Full name" />
+                  </PremiumField>
+                  <PremiumField label="Guarantor phone">
+                    <Input className={FIELD_CLASS} value={staffForm.guarantor_phone ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_phone: event.target.value })} placeholder="Phone number" />
+                  </PremiumField>
+                </div>
+                <PremiumField label="Guarantor address">
+                  <Input className={FIELD_CLASS} value={staffForm.guarantor_address ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_address: event.target.value })} placeholder="Street, city, state" />
+                </PremiumField>
+              </div>
+
+              <div className="space-y-3">
+                <PremiumSection icon={<Users className="h-3.5 w-3.5" />} title="Access & roles" hint="Select one or more roles for this staff member" />
                 <RolePicker
                   roles={rolesQuery.data?.data ?? []}
                   selected={staffForm.roles ?? []}
@@ -925,26 +1034,34 @@ export function StaffHubPage() {
                   onChange={(roles) => setStaffForm((prev) => ({ ...prev, roles }))}
                 />
                 {(staffForm.roles ?? []).includes('Sales Representative') && !staffForm.department_id && (
-                  <p className="text-[11px] text-destructive">Sales Representatives must be assigned to a department above.</p>
+                  <p className="text-[11px] font-medium text-destructive">Sales Representatives must be assigned to a department above.</p>
                 )}
               </div>
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setStaffOpen(false)}>Cancel</Button>
-            <Button
-              loading={createStaff.isPending}
-              disabled={
-                !staffForm.name.trim()
-                || !staffForm.email.trim()
-                || ((staffForm.password ?? '').length > 0 && (staffForm.password ?? '').length < 8)
-                || ((staffForm.roles ?? []).includes('Sales Representative') && !staffForm.department_id)
-              }
-              onClick={() => createStaff.mutate()}
-            >
-              Add staff
-            </Button>
-          </DialogFooter>
+
+          {/* Sticky footer */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 bg-surface-elevated/60 px-6 py-4">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+              Fields marked <span className="text-primary">*</span> are required
+            </p>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" className="rounded-xl" onClick={() => setStaffOpen(false)}>Cancel</Button>
+              <Button
+                className="rounded-xl px-5 shadow-[0_10px_24px_-12px_rgba(139,92,246,0.8)]"
+                loading={createStaff.isPending}
+                disabled={
+                  !staffForm.name.trim()
+                  || !staffForm.email.trim()
+                  || ((staffForm.password ?? '').length > 0 && (staffForm.password ?? '').length < 8)
+                  || ((staffForm.roles ?? []).includes('Sales Representative') && !staffForm.department_id)
+                }
+                onClick={() => createStaff.mutate()}
+              >
+                <Plus className="h-4 w-4" /> Create staff member
+              </Button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
 
@@ -1013,6 +1130,16 @@ export function StaffHubPage() {
                   <div className="grid gap-1.5"><Label>Phone</Label><Input value={staffForm.guarantor_phone ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_phone: event.target.value })} /></div>
                 </div>
                 <div className="grid gap-1.5"><Label>Address</Label><Input value={staffForm.guarantor_address ?? ''} onChange={(event) => setStaffForm({ ...staffForm, guarantor_address: event.target.value })} /></div>
+                <FormSection title="Assigned branches" />
+                <div className="grid gap-1.5">
+                  <Label>Branch access</Label>
+                  <BranchPicker
+                    branches={branches}
+                    selected={staffForm.branch_ids ?? []}
+                    onChange={(branch_ids) => setStaffForm((prev) => ({ ...prev, branch_ids }))}
+                  />
+                </div>
+
                 <FormSection title="Access & roles" />
                 <div className="grid gap-1.5">
                   <Label>Assigned roles</Label>
@@ -1452,25 +1579,75 @@ function ProfilePhotoField({
   const src = preview ?? existingUrl ?? undefined
 
   return (
-    <div className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-surface-sunken p-5">
-      <Avatar className="h-28 w-28 border-4 border-primary/15 shadow-xl">
-        {src && <AvatarImage src={src} alt={name || 'Staff photo'} />}
-        <AvatarFallback className="text-2xl font-bold text-primary">{initials}</AvatarFallback>
-      </Avatar>
-      <div className="text-center">
-        <p className="text-sm font-semibold text-foreground">{name || 'New staff member'}</p>
-        <p className="text-xs text-muted-foreground">Profile photo</p>
+    <div className="relative overflow-hidden rounded-2xl border border-border/70 bg-gradient-to-b from-surface-elevated to-card p-5 shadow-[0_14px_36px_-28px_rgba(0,0,0,0.65)]">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-br from-primary/25 via-info/10 to-transparent" />
+      <div className="relative flex flex-col items-center gap-3">
+        <div className="relative mt-4">
+          <Avatar className="h-28 w-28 border-4 border-card shadow-[0_12px_30px_-12px_rgba(0,0,0,0.55)]">
+            {src && <AvatarImage src={src} alt={name || 'Staff photo'} className="object-cover" />}
+            <AvatarFallback className="bg-gradient-to-br from-primary to-primary/60 text-2xl font-black text-primary-foreground">{initials}</AvatarFallback>
+          </Avatar>
+          <span className="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full border-2 border-card bg-primary text-primary-foreground shadow-sm">
+            <Camera className="h-3.5 w-3.5" />
+          </span>
+        </div>
+        <div className="text-center">
+          <p className="truncate text-sm font-bold text-foreground">{name || 'New staff member'}</p>
+          <p className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">Profile photo</p>
+        </div>
+        <label className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary transition-all hover:border-primary/60 hover:bg-primary/15">
+          <Camera className="h-3.5 w-3.5" />
+          {file ? 'Change photo' : 'Upload photo'}
+          <input
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(event) => onChange(event.target.files?.[0] ?? null)}
+          />
+        </label>
+        <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">JPG / PNG · max 4 MB</p>
       </div>
-      <label className="cursor-pointer rounded-lg border border-input bg-background px-4 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-accent">
-        {file ? 'Change photo' : 'Upload photo'}
-        <input
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(event) => onChange(event.target.files?.[0] ?? null)}
-        />
-      </label>
-      <p className="font-mono text-[10px] text-muted-foreground">JPG / PNG · max 4 MB</p>
+    </div>
+  )
+}
+
+function BranchPicker({
+  branches,
+  selected,
+  onChange,
+}: {
+  branches: import('@/lib/api/endpoints/business').Branch[]
+  selected: number[]
+  onChange: (next: number[]) => void
+}) {
+  if (branches.length === 0) {
+    return <p className="text-xs text-muted-foreground">No branches available.</p>
+  }
+  const toggle = (id: number) => {
+    onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
+  }
+  return (
+    <div className="flex flex-wrap gap-2">
+      {branches.map((branch) => {
+        const active = selected.includes(branch.id)
+        return (
+          <button
+            key={branch.id}
+            type="button"
+            onClick={() => toggle(branch.id)}
+            aria-pressed={active}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-all',
+              active
+                ? 'border-primary/50 bg-primary/15 text-primary shadow-[0_0_0_1px_rgba(139,92,246,0.15)]'
+                : 'border-border/70 bg-surface-sunken/40 text-muted-foreground hover:border-primary/30 hover:text-foreground',
+            )}
+          >
+            {active ? <BadgeCheck className="h-3.5 w-3.5" /> : <Building2 className="h-3.5 w-3.5" />}
+            {branch.name}
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -1506,12 +1683,13 @@ function RolePicker({
             onClick={() => toggle(role.name)}
             aria-pressed={active}
             className={cn(
-              'rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
+              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-all',
               active
-                ? 'border-primary bg-primary/15 text-primary'
-                : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                ? 'border-primary/50 bg-primary/15 text-primary shadow-[0_0_0_1px_rgba(139,92,246,0.15)]'
+                : 'border-border/70 bg-surface-sunken/40 text-muted-foreground hover:border-primary/30 hover:text-foreground',
             )}
           >
+            {active && <BadgeCheck className="h-3.5 w-3.5" />}
             {role.name}
           </button>
         )

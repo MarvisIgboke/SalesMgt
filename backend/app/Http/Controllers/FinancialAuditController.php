@@ -19,7 +19,9 @@ class FinancialAuditController extends Controller
     {
         abort_unless($request->user()->can('finance_audit.view'), 403);
 
-        $paginator = FinancialAudit::query()
+        $query = FinancialAudit::query();
+        \App\Support\TenantContext::scopeToBranch($query);
+        $paginator = $query
             ->with(['auditor', 'finalizer'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->query('status')))
             ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', (int) $request->query('branch_id')))

@@ -83,8 +83,9 @@ class SearchController extends Controller
                 ->whereNotNull('reference')
                 ->where('reference', 'like', $like)
                 ->orderByDesc('id')
-                ->limit($limit)
-                ->get();
+                ->limit($limit);
+            TenantContext::scopeToBranch($sales);
+            $sales = $sales->get();
 
             $groups[] = [
                 'type' => 'sale',

@@ -26,7 +26,7 @@ class ReportService
         $type = (string) ($params['report_type'] ?? 'sales');
         $from = ! empty($params['from']) ? Carbon::parse($params['from'])->startOfDay() : now()->subDays(30)->startOfDay();
         $to = ! empty($params['to']) ? Carbon::parse($params['to'])->endOfDay() : now()->endOfDay();
-        $branchId = ! empty($params['branch_id']) ? (int) $params['branch_id'] : null;
+        $branchId = ! empty($params['branch_id']) ? (int) $params['branch_id'] : TenantContext::branchId();
         $groupBy = (string) ($params['group_by'] ?? '');
 
         $dataset = match ($type) {

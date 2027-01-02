@@ -29,7 +29,7 @@ class ShiftController extends Controller
     {
         abort_unless($request->user()->can('shifts.view') || $request->user()->can('shifts.operate'), 403);
 
-        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : TenantContext::branchId();
 
         return ApiResponse::success($this->shifts->config($branchId));
     }
@@ -275,6 +275,7 @@ class ShiftController extends Controller
     public function show(Request $request, Shift $shift)
     {
         abort_unless($request->user()->can('shifts.view') || $request->user()->can('shifts.operate'), 403);
+        abort_if(TenantContext::hasBranch() && (int) $shift->branch_id !== TenantContext::branchId(), 404);
 
         $shift->load(['branch.business', 'user', 'closedBy']);
 
@@ -328,15 +329,17 @@ class ShiftController extends Controller
             $userId = (int) $actor->id;
         }
 
-        $paginator = Shift::query()
+        $query = Shift::query()
             ->with(['branch', 'user', 'closedBy'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
             ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->integer('branch_id')))
             ->when($userId !== null, function ($q) use ($userId) {
                 $q->where(fn ($inner) => $inner->where('user_id', $userId)->orWhereJsonContains('assigned_user_ids', $userId));
-            })
-            ->orderByDesc('id')
-            ->paginate($this->perPage($request));
+            });
+
+        TenantContext::scopeToBranch($query);
+
+        $paginator = $query->orderByDesc('id')->paginate($this->perPage($request));
 
         $summaries = $this->shifts->summariesFor(collect($paginator->items()));
 
@@ -356,9 +359,8 @@ class ShiftController extends Controller
             'to' => ['nullable', 'date'],
         ]);
 
-        // No branch_id means the caller wants the full fleet ("All Terminals"),
-        // matching the unfiltered shift feed. Only narrow when one is supplied.
-        $branchId = $data['branch_id'] ?? null;
+        // Respect the active branch from the top-bar switcher; "All branches" leaves it null.
+        $branchId = $data['branch_id'] ?? TenantContext::branchId();
         $from = isset($data['from']) ? Carbon::parse($data['from'])->startOfDay() : null;
         $to = isset($data['to']) ? Carbon::parse($data['to'])->endOfDay() : null;
 

@@ -42,7 +42,7 @@ class CustomerController extends Controller
 
         $paginator = Customer::query()
             ->with('account')
-            ->withSum(['sales as total_purchases' => fn ($q) => $q->whereIn('status', ['completed', 'verified', 'partially_refunded'])], 'total')
+            ->withSum(['sales as total_purchases' => fn ($q) => $q->whereIn('status', ['completed', 'verified', 'partially_refunded'])->when(TenantContext::hasBranch(), fn ($x) => $x->where('branch_id', TenantContext::branchId()))], 'total')
             ->when($request->filled('search'), function ($query) use ($request) {
                 $term = '%'.$request->string('search').'%';
                 $query->where(fn ($q) => $q->where('name', 'like', $term)
@@ -166,7 +166,7 @@ class CustomerController extends Controller
                 'overall_credit' => round((float) ($ledgerTotals->get($customer->id)?->total_credit ?? 0), 2),
                 'overall_debit' => round((float) ($ledgerTotals->get($customer->id)?->total_debit ?? 0), 2),
                 'net_balance' => round((float) ($ledgerBalances->get($customer->id)?->balance_after ?? 0), 2),
-                'deposit_balance' => round((float) \App\Models\CustomerDeposit::query()->where('customer_id', $customer->id)->sum('available_balance'), 2),
+                'deposit_balance' => round((float) \App\Models\CustomerDeposit::query()->where('customer_id', $customer->id)->when(TenantContext::hasBranch(), fn ($q) => $q->where('branch_id', TenantContext::branchId()))->sum('available_balance'), 2),
                 'credit_remaining' => $limit === null ? null : round(max(0, $limit - $balance), 2),
                 'utilisation_pct' => $utilisation,
                 'over_limit' => $hasCredit && $balance > $limit,
@@ -239,7 +239,7 @@ class CustomerController extends Controller
         $from = $request->filled('from')
             ? Carbon::parse($request->query('from'))->startOfDay()
             : $to->copy()->subMonths(5)->startOfMonth();
-        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : TenantContext::branchId();
         $customerId = $request->filled('customer_id') ? (int) $request->query('customer_id') : null;
 
         $customers = Customer::query()->with('account')
@@ -256,6 +256,7 @@ class CustomerController extends Controller
         $activeCustomers = (int) CustomerTransaction::query()
             ->where('business_id', $businessId)
             ->when($customerId !== null, fn ($q) => $q->where('customer_id', $customerId))
+            ->when($branchId !== null, fn ($q) => $q->whereHas('session', fn ($s) => $s->where('branch_id', $branchId)))
             ->where('created_at', '>=', now()->subDays(30))
             ->distinct()
             ->count('customer_id');
@@ -451,7 +452,7 @@ class CustomerController extends Controller
             'stats' => [
                 'total_customers' => $totalCustomers,
                 'total_receivable' => $totalReceivable,
-                'total_deposits' => round((float) \App\Models\CustomerDeposit::query()->where('business_id', $businessId)->sum('available_balance'), 2),
+                'total_deposits' => round((float) \App\Models\CustomerDeposit::query()->where('business_id', $businessId)->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))->sum('available_balance'), 2),
                 'total_open_sessions' => $openSessions,
                 'total_active_customers' => $activeCustomers,
                 'ledger' => $ledgerStats,
@@ -499,6 +500,7 @@ class CustomerController extends Controller
             ->where('business_id', $businessId)
             ->whereIn('status', $statuses)
             ->whereNotNull('customer_id')
+            ->when(TenantContext::hasBranch(), fn ($q) => $q->where('branch_id', TenantContext::branchId()))
             ->when($from !== null, fn ($q) => $q->where('created_at', '>=', $from))
             ->when($to !== null, fn ($q) => $q->where('created_at', '<', $to))
             ->groupBy('customer_id')
@@ -619,15 +621,15 @@ class CustomerController extends Controller
 
         $customer = $this->find($customer);
 
-        $paginator = Sale::query()
+        $query = Sale::query()
             ->where('customer_id', $customer->id)
             ->whereIn('status', ['completed', 'verified', 'partially_refunded', 'refunded'])
             ->where(function ($q) {
                 $q->where('requires_approval', false)
                     ->orWhereIn('verification_status', ['verified', 'approved']);
-            })
-            ->orderByDesc('id')
-            ->paginate($this->perPage($request));
+            });
+        TenantContext::scopeToBranch($query);
+        $paginator = $query->orderByDesc('id')->paginate($this->perPage($request));
 
         return ApiResponse::paginator($paginator, map: fn (Sale $sale) => [
             'id' => $sale->id,

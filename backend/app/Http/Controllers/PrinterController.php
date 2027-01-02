@@ -57,8 +57,8 @@ class PrinterController extends Controller
         $businessId = $request->user()->business_id;
         $data = $this->validated($request);
 
-        $this->assertBranchBelongsToBusiness($businessId, $data['branch_id'] ?? null);
-        $this->assertNameAvailable($businessId, $data['branch_id'] ?? null, $data['name']);
+        $this->assertBranchBelongsToBusiness($businessId, $data['branch_id'] ?? \App\Support\TenantContext::branchId());
+        $this->assertNameAvailable($businessId, $data['branch_id'] ?? \App\Support\TenantContext::branchId(), $data['name']);
 
         $printer = Printer::query()->create([
             'business_id' => $businessId,

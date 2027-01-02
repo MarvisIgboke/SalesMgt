@@ -178,13 +178,16 @@ class SaleSessionController extends Controller
             $userId = (int) $actor->id;
         }
 
-        $paginator = SaleSession::query()
+        $query = SaleSession::query()
             ->with(['shift', 'branch', 'user', 'stockCounts'])
+            ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->integer('branch_id')))
             ->when($request->filled('shift_id'), fn ($q) => $q->where('shift_id', $request->integer('shift_id')))
             ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))
-            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
-            ->orderByDesc('id')
-            ->paginate($this->perPage($request));
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')));
+
+        \App\Support\TenantContext::scopeToBranch($query);
+
+        $paginator = $query->orderByDesc('id')->paginate($this->perPage($request));
 
         return ApiResponse::paginator($paginator, map: fn (SaleSession $session) => $this->sessions->present($session));
     }

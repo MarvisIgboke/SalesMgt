@@ -16,6 +16,7 @@ use App\Models\SaleItem;
 use App\Models\SaleStatusHistory;
 use App\Models\User;
 use App\Support\ReferenceGenerator;
+use App\Support\TenantContext;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 
@@ -81,12 +82,16 @@ class SalesService
 
     private function filteredQuery(array $filters): \Illuminate\Database\Eloquent\Builder
     {
-        return Sale::query()
-            ->with(['customer', 'branch', 'user', 'payments'])
+        $query = Sale::query()
+            ->with(['customer', 'branch', 'user', 'payments']);
+
+        TenantContext::scopeToBranch($query, 'sales.branch_id');
+
+        return $query
             ->when($filters['status'] ?? null, fn ($q, $v) => $q->where('sales.status', $v))
             ->when($filters['payment_status'] ?? null, fn ($q, $v) => $q->where('sales.payment_status', $v))
             ->when($filters['customer_id'] ?? null, fn ($q, $v) => $q->where('sales.customer_id', (int) $v))
-            ->when($filters['branch_id'] ?? null, fn ($q, $v) => $q->where('sales.branch_id', (int) $v))
+            ->when($filters['branch_id'] ?? \App\Support\TenantContext::branchId(), fn ($q, $v) => $q->where('sales.branch_id', (int) $v))
             ->when($filters['user_id'] ?? null, fn ($q, $v) => $q->where('sales.user_id', (int) $v))
             ->when($filters['payment_method'] ?? null, fn ($q, $v) => $q->whereHas('payments', fn ($p) => $p->where('method', $v)))
             ->when($filters['product_id'] ?? null, fn ($q, $v) => $q->whereHas('items', fn ($i) => $i->where('product_id', (int) $v)))

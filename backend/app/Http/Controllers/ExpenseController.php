@@ -121,7 +121,7 @@ class ExpenseController extends Controller
         };
 
         $base = fn () => Expense::query()
-            ->when($validated['branch_id'] ?? null, fn ($q, $branch) => $q->where('expenses.branch_id', $branch));
+            ->when($validated['branch_id'] ?? \App\Support\TenantContext::branchId(), fn ($q, $branch) => $q->where('expenses.branch_id', $branch));
 
         $periodBase = fn () => $base()->whereBetween('expenses.created_at', [$from, $to]);
 

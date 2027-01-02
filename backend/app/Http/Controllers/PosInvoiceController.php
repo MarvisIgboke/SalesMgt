@@ -25,12 +25,25 @@ class PosInvoiceController extends Controller
         abort_unless(collect($permissions)->contains(fn (string $permission) => $user->can($permission)), 403);
     }
 
+    private function scopedInvoice(int $id): PosInvoice
+    {
+        $query = PosInvoice::query();
+        \App\Support\TenantContext::scopeToBranch($query);
+
+        return $query->findOrFail($id);
+    }
+
     public function index(Request $request)
     {
         $this->authorize($request, ['sales.create', 'sales.view', 'finance.view']);
 
-        $paginator = PosInvoice::query()
+        $query = PosInvoice::query()
             ->with(['customer', 'branch', 'issuer', 'approver', 'sale'])
+            ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', (int) $request->query('branch_id')));
+
+        \App\Support\TenantContext::scopeToBranch($query);
+
+        $paginator = $query
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->query('status')))
             ->when($request->filled('customer_id'), fn ($q) => $q->where('customer_id', (int) $request->query('customer_id')))
             ->when($request->filled('from'), fn ($q) => $q->whereDate('issue_date', '>=', $request->query('from')))
@@ -64,7 +77,7 @@ class PosInvoiceController extends Controller
     {
         $this->authorize($request, ['sales.create', 'sales.view', 'finance.view']);
 
-        $model = PosInvoice::query()->with(['customer', 'branch', 'issuer', 'approver', 'sale', 'items'])->findOrFail($invoice);
+        $model = $this->scopedInvoice($invoice)->load(['customer', 'branch', 'issuer', 'approver', 'sale', 'items']);
 
         return ApiResponse::success($model->present(true));
     }
@@ -73,7 +86,7 @@ class PosInvoiceController extends Controller
     {
         $this->authorize($request, ['sales.create', 'sales.view', 'finance.view']);
 
-        $model = PosInvoice::query()->findOrFail($invoice);
+        $model = $this->scopedInvoice($invoice);
 
         return ApiResponse::success($this->invoices->document($model));
     }
@@ -87,7 +100,7 @@ class PosInvoiceController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $model = PosInvoice::query()->findOrFail($invoice);
+        $model = $this->scopedInvoice($invoice);
         $approval = FinanceApproval::query()
             ->where('subject_type', 'pos_invoice')
             ->where('subject_id', $model->id)
@@ -117,7 +130,7 @@ class PosInvoiceController extends Controller
 
         $data = $request->validate(['reason' => ['nullable', 'string', 'max:2000']]);
 
-        $model = PosInvoice::query()->findOrFail($invoice);
+        $model = $this->scopedInvoice($invoice);
         $approval = FinanceApproval::query()
             ->where('subject_type', 'pos_invoice')
             ->where('subject_id', $model->id)

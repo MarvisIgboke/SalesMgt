@@ -46,7 +46,10 @@ class CustomerSessionService
         // A customer may have only ONE open session at a time, across all branches.
         $existing = DB::transaction(function () use ($customer) {
             Customer::query()->whereKey($customer->id)->lockForUpdate()->first();
-            return CustomerSession::query()
+            $query = CustomerSession::query();
+        TenantContext::scopeToBranch($query);
+
+        return $query
                 ->where('customer_id', $customer->id)
                 ->where('status', 'open')
                 ->first();
@@ -171,12 +174,12 @@ class CustomerSessionService
     /** Sales and payments for the customer that are not yet grouped into a session. */
     public function eligibleItems(Customer $customer): array
     {
-        $groupedSales = CustomerSessionItem::query()
-            ->where('source_type', 'sale')
-            ->pluck('source_id')->all();
-        $groupedPayments = CustomerSessionItem::query()
-            ->where('source_type', 'payment')
-            ->pluck('source_id')->all();
+        $groupedSales = CustomerSessionItem::query()->where('source_type', 'sale');
+        TenantContext::scopeToBranch($groupedSales);
+        $groupedSales = $groupedSales->pluck('source_id')->all();
+        $groupedPayments = CustomerSessionItem::query()->where('source_type', 'payment');
+        TenantContext::scopeToBranch($groupedPayments);
+        $groupedPayments = $groupedPayments->pluck('source_id')->all();
 
         $sales = Sale::query()
             ->where('customer_id', $customer->id)
@@ -187,8 +190,9 @@ class CustomerSessionService
                     ->orWhereIn('verification_status', ['verified', 'approved']);
             })
             ->orderByDesc('created_at')
-            ->limit(100)
-            ->get()
+            ->limit(100);
+        TenantContext::scopeToBranch($sales);
+        $sales = $sales->get()
             ->map(fn (Sale $sale) => [
                 'source_type' => 'sale',
                 'source_id' => (int) $sale->id,

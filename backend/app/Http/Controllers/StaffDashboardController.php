@@ -21,12 +21,16 @@ class StaffDashboardController extends Controller
 
         $businessId = TenantContext::businessId();
         $staff = User::query()
-            ->where('business_id', $businessId)
+            ->where('business_id', $businessId);
+        \App\Support\TenantContext::scopeUsersToBranch($staff);
+        $staff = $staff
             ->whereDoesntHave('roles', fn ($q) => $q->where('name', 'Super Admin'))
             ->with(['roles', 'department'])
             ->get();
 
-        $openShifts = Shift::query()
+        $openShifts = Shift::query();
+        \App\Support\TenantContext::scopeToBranch($openShifts);
+        $openShifts = $openShifts
             ->where('business_id', $businessId)
             ->where('status', 'open')
             ->get(['id', 'user_id']);

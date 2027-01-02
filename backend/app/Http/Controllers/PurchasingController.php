@@ -34,7 +34,9 @@ class PurchasingController extends Controller
     {
         $this->authorize($request, ['purchases.create', 'purchases.approve', 'purchases.receive']);
 
-        $paginator = PurchaseRequisition::query()
+        $query = PurchaseRequisition::query();
+        \App\Support\TenantContext::scopeToBranch($query);
+        $paginator = $query
             ->with(['product', 'branch', 'requester'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->query('status')))
             ->orderByDesc('id')
@@ -82,7 +84,9 @@ class PurchasingController extends Controller
     {
         $this->authorize($request, ['purchases.create', 'purchases.approve', 'purchases.receive']);
 
-        $paginator = PurchaseOrder::query()
+        $query = PurchaseOrder::query();
+        \App\Support\TenantContext::scopeToBranch($query);
+        $paginator = $query
             ->with(['supplier', 'branch', 'creator', 'approver', 'storeApprover', 'items.product', 'evidences'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->query('status')))
             ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', (int) $request->query('supplier_id')))
@@ -372,7 +376,9 @@ class PurchasingController extends Controller
     {
         $this->authorize($request, ['purchases.create', 'purchases.approve', 'purchases.receive']);
 
-        $paginator = PurchaseReturn::query()
+        $query = PurchaseReturn::query();
+        \App\Support\TenantContext::scopeToBranch($query);
+        $paginator = $query
             ->with('supplier')
             ->orderByDesc('id')
             ->paginate($this->perPage($request));
